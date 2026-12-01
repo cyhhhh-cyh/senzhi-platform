@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#173e32" />
+    <title>森知 · 自然观察台</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+    <script defer src="/field.js"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="head-inner">
+        <a class="brand" href="#home" aria-label="森知首页"
+          ><img src="/mark.svg" alt="" /><span>森知</span><i></i><small>自然观察台</small></a
+        >
+        <nav id="nav" aria-label="主导航"></nav>
+        <div class="userbar" id="userbar"></div>
+      </div>
+    </header>
+    <main id="main" tabindex="-1" class="wrap"><p class="loading">正在打开观察台…</p></main>
+    <footer class="site-foot"><span>森知自然观察台</span><a href="#credits">图像来源与模型说明</a></footer>
+    <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>请启用 JavaScript 以使用观察工作台。</noscript>
+  </body>
+</html>

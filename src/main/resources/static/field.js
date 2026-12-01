@@ -1,0 +1,202 @@
+let viewTask = null;
+const sourceText = { GPS: "设备定位", MANUAL: "手工补位", DEMO: "教学模拟" };
+async function fieldPage() {
+  const intro = `<div class="panel"><h2>校园调查怎么做？</h2><p>例如沿着林缘走到水岸，记录两个地方分别看到了什么。带队人能逐点看到照片和定位证据。</p><div class="flow mt"><div><strong>带队人定点</strong><p>给队员一张带坐标的采集清单。</p></div><div><strong>队员到点拍照</strong><p>上报位置和证据，缺件可以补交。</p></div><div><strong>带队人验收</strong><p>核对定位例外，导出调查记录。</p></div></div></div>`;
+  const allowed = ["RANGER", "MANAGER", "ADMIN"].includes(state.user?.role);
+  let body;
+  if (!allowed) body = gate("用队员或带队人身份体验教学走查", ["ranger", "manager"]);
+  else {
+    const tasks = await api("/field/tasks");
+    body = `<div class="section-head"><h2>本单位任务</h2>${state.user.role !== "RANGER" ? '<button class="btn primary" data-act="new-task">发布走查任务</button>' : ""}</div><div class="entry-list">${tasks.map((t) => `<a class="entry" href="#task/${t.id}">${flowIcon("map")}<div class="names"><strong>${h(t.title)}</strong><small>${h(t.area_name)} · ${t.points} 个计划点</small></div>${badge(t.state_code)}${ico("arrow")}</a>`).join("") || '<p class="empty">本单位还没有任务。</p>'}</div>`;
+  }
+  return (
+    title("调查任务", "从一张点位清单开始，把每一次到访留下来。") +
+    intro +
+    `<section class="mt">${body}</section>`
+  );
+}
+function mapPoints(points) {
+  if (!points.length) return "";
+  const xs = points.map((p) => p.lng),
+    ys = points.map((p) => p.lat);
+  const midX = (Math.min(...xs) + Math.max(...xs)) / 2,
+    midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const spanX = Math.max(0.0001, Math.max(...xs) - Math.min(...xs)),
+    spanY = Math.max(0.0001, Math.max(...ys) - Math.min(...ys));
+  const coords = points.map((p) => [
+    Math.round(220 + ((p.lng - midX) / spanX) * 258),
+    Math.round(86 - ((p.lat - midY) / spanY) * 90),
+  ]);
+  return `<svg class="route-map" role="img" aria-label="计划点相对位置，北向上" viewBox="0 0 440 170"><defs><pattern id="grid-f" width="26" height="26" patternUnits="userSpaceOnUse"><path d="M26 0H0V26" stroke="#dbe4d3" fill="none" stroke-width="1"/></pattern></defs><rect width="440" height="170" fill="url(#grid-f)"/><polyline points="${coords.map((v) => v.join(",")).join(" ")}" fill="none" stroke="#608a65" stroke-width="3" stroke-dasharray="6 5"/>${coords.map(([x, y], i) => `<a href="#point-${i}" data-act="scroll-point" data-id="${h(points[i].id)}"><circle cx="${x}" cy="${y}" r="12" fill="#21583c"/><text x="${x}" y="${y + 4}" text-anchor="middle" fill="white" font-size="11">${i + 1}</text></a>`).join("")}<text x="12" y="19" font-size="10" fill="#5d705a">↑ 北</text></svg>`;
+}
+async function taskPage(id) {
+  if (!["MANAGER", "RANGER", "ADMIN"].includes(state.user?.role))
+    return title("走查任务") + gate("登录本单位的工作账号查看计划点", ["ranger", "manager"]);
+  const t = await api("/field/tasks/" + encodeURIComponent(id));
+  viewTask = t;
+  const mgr = ["MANAGER", "ADMIN"].includes(state.user.role),
+    active = ["ACTIVE", "RETURNED"].includes(t.state_code);
+  let buttons = "";
+  if (!mgr && t.state_code === "ASSIGNED")
+    buttons = `<button class="btn primary" data-act="task-start">接单并开始走查</button>`;
+  if (!mgr && active) buttons = `<button class="btn primary" data-act="task-submit">提交验收</button>`;
+  if (mgr && t.state_code === "SUBMITTED")
+    buttons = `<button class="btn primary" data-act="task-review">验收或退回</button>`;
+  if (mgr) buttons += `<a class="btn" href="/api/field/tasks/${t.id}/export">导出 CSV</a>`;
+  if (state.user.username === "ranger" || state.user.username === "manager")
+    buttons += `<button class="btn" data-act="switch" data-role="${mgr ? "ranger" : "manager"}" data-target="task/${t.id}">切换为${mgr ? "队员" : "带队人"}</button>`;
+  return (
+    back("field", "调查任务") +
+    title(t.title, t.area_name, badge(t.state_code)) +
+    `<div class="layout2"><section class="panel"><h2>计划路线</h2><p>${h(t.brief)}</p><div class="mt">${mapPoints(t.points)}</div><p class="hint">图示由计划点经纬度绘制，北向上。坐标系 WGS84。</p><div class="actions">${buttons}</div></section><section class="panel"><h2>点位与现场材料</h2>${t.points.map((p, i) => `<div id="p-${p.id}" class="point"><div class="section-head"><b>${i + 1}. ${h(p.label)}</b>${p.result_code ? badge(p.result_code) : '<span class="tag">待采集</span>'}</div><p>计划 ${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)} · 到达半径 ${p.radius} m</p>${p.visit_id ? `<p>位置来源为${h(sourceText[p.source_type])}，距计划点 ${Number(p.distance_m).toFixed(1)} m。${h(p.note)}</p>${p.check_note ? `<p>核验意见：${h(p.check_note)}</p>` : ""}<a target="_blank" href="/api/field/tasks/${t.id}/points/${p.id}/photo"><img class="point-photo" src="/api/field/tasks/${t.id}/points/${p.id}/photo" alt="现场证据照片"></a>` : ""}<div class="subbar">${!mgr && active ? `<button class="btn small" data-act="visit" data-id="${p.id}">${p.visit_id ? "补交现场材料" : "采集这个点"}</button>` : ""}${mgr && active && p.result_code === "EXCEPTION" ? `<button class="btn small" data-act="approve" data-id="${p.id}">核验定位例外</button>` : ""}</div></div>`).join("")}</section></div><section class="panel mt"><h2>任务记录</h2><ol class="timeline">${t.history.map((e) => `<li><b>${h(e.action_name)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p></li>`).join("") || "<li>已发布计划，等待队员接单。</li>"}</ol></section>`
+  );
+}
+function newTask() {
+  modal(
+    "发布校园走查",
+    `<form id="new-task-form" class="form-stack"><label class="field">任务名称<input name="title" required maxlength="120" placeholder="校园花坛观察"></label><label class="field">区域名称<input name="area" required maxlength="100" placeholder="教学楼东侧"></label><label class="field">任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label><label class="field">计划点（每行一个）<textarea name="points" required rows="3">林缘入口,40.00140,116.33840,80\n水岸步道,40.00210,116.33930,80</textarea></label><p class="hint">按“名称,纬度,经度,到达半径米”填写。预填为教学坐标。发布后指派给本单位队员，本次点位固定。</p><button class="btn primary">发布并分派</button></form>`,
+  );
+}
+function visitModal(id) {
+  const p = viewTask.points.find((p) => p.id === id);
+  modal(
+    "采集 · " + p.label,
+    `<form id="visit-form" class="form-stack" data-id="${p.id}"><div class="two-fields"><button class="btn small" type="button" data-act="gps">${ico("pin")}获取设备位置</button><button class="btn small" type="button" data-act="demo-coord">使用教学坐标</button></div><div class="two-fields"><label class="field">纬度<input name="lat" type="number" step="any" min="-90" max="90" required></label><label class="field">经度<input name="lng" type="number" step="any" min="-180" max="180" required></label></div><input type="hidden" name="source" value="MANUAL"><input type="hidden" name="accuracy"><p class="hint" id="geo-hint">可手填坐标并说明原因，带队人会核验补位记录。</p><label class="field">现场照片<input type="file" name="file" accept="image/jpeg,image/png"></label><label><input name="useSample" type="checkbox"> 桌面演示使用银杏样图</label><label class="field">观察说明／补位原因<textarea name="note" required maxlength="500"></textarea></label><button class="btn primary">保存点位材料</button></form>`,
+  );
+  const form = $("#visit-form");
+  [form.elements.lat, form.elements.lng].forEach((el) =>
+    el.addEventListener("input", () => {
+      form.elements.source.value = "MANUAL";
+      form.elements.accuracy.value = "";
+      $("#geo-hint").textContent = "当前为手工补位，需填写原因并经带队人核验。";
+    }),
+  );
+}
+function gpsPosition() {
+  if (window.SenzhiDevice?.requestLocation) {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => {
+        delete window.senzhiLocationResult;
+        reject(Error("定位超时，可补填坐标并记录原因。"));
+      }, 18000);
+      window.senzhiLocationResult = (data) => {
+        clearTimeout(t);
+        delete window.senzhiLocationResult;
+        data.error ? reject(Error(data.error)) : resolve(data);
+      };
+      window.SenzhiDevice.requestLocation();
+    });
+  }
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(Error("此环境无法获取位置，请手填或使用教学坐标。"));
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
+      () => reject(Error("设备未能定位。表单已保留，可重试或填写补位原因。")),
+      { enableHighAccuracy: true, timeout: 13000, maximumAge: 0 },
+    );
+  });
+}
+async function fieldClick(act, b) {
+  if (act === "new-task") {
+    newTask();
+    return;
+  }
+  if (act === "scroll-point") {
+    document.getElementById("p-" + b.dataset.id)?.scrollIntoView({ block: "center" });
+    return;
+  }
+  if (!viewTask) return;
+  const base = "/field/tasks/" + viewTask.id;
+  switch (act) {
+    case "task-start":
+      await post(base + "/start");
+      toast("任务已开始");
+      await render();
+      return;
+    case "task-submit":
+      await post(base + "/submit");
+      toast("任务已送验");
+      await render();
+      return;
+    case "visit":
+      visitModal(b.dataset.id);
+      return;
+    case "gps": {
+      const pos = await gpsPosition();
+      const f = $("#visit-form");
+      if (!f) return;
+      f.elements.lat.value = pos.lat;
+      f.elements.lng.value = pos.lng;
+      f.elements.accuracy.value = pos.accuracy;
+      f.elements.source.value = "GPS";
+      $("#geo-hint").textContent = "已获取设备位置，精度约 " + Math.round(pos.accuracy) + " 米。";
+      return;
+    }
+    case "demo-coord": {
+      const f = $("#visit-form"),
+        p = viewTask.points.find((x) => x.id === f.dataset.id);
+      f.elements.lat.value = p.lat;
+      f.elements.lng.value = p.lng;
+      f.elements.source.value = "DEMO";
+      f.elements.accuracy.value = "";
+      $("#geo-hint").textContent = "教学模拟坐标已填入。此记录需要带队人核验。";
+      return;
+    }
+    case "approve":
+      modal(
+        "核验定位例外",
+        `<form id="approve-form" class="form-stack" data-id="${h(b.dataset.id)}"><label class="field">核验依据<textarea name="note" required maxlength="400" placeholder="例如，已对照教学样片与计划点，接受此次教学补位。"></textarea></label><button class="btn primary">记录意见并通过例外</button></form>`,
+      );
+      return;
+    case "task-review":
+      modal(
+        "任务验收",
+        `<form id="task-review-form" class="form-stack"><label class="field">结论<select name="result"><option value="DONE">通过并归档</option><option value="RETURNED">退回补正</option></select></label><label class="field">验收意见<textarea name="note" required maxlength="400"></textarea></label><button class="btn primary">保存验收结论</button></form>`,
+      );
+      return;
+  }
+}
+async function fieldSubmit(form) {
+  const data = new FormData(form),
+    values = Object.fromEntries(data),
+    base = "/field/tasks/" + (viewTask?.id || "");
+  if (form.id === "new-task-form") {
+    const points = values.points
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((row) => {
+        const ps = row
+          .trim()
+          .split(/[,，]/)
+          .map((w) => w.trim());
+        if (ps.length !== 4 || ps.some((x) => !x)) throw Error("每个点请填写名称、纬度、经度和半径");
+        return { name: ps[0], lat: +ps[1], lng: +ps[2], radius: +ps[3] };
+      });
+    const t = await post("/field/tasks", {
+      title: values.title,
+      area: values.area,
+      note: values.note,
+      points,
+    });
+    closeModal();
+    go("task/" + t.id);
+    return;
+  }
+  if (form.id === "visit-form") {
+    if (values.useSample) {
+      data.delete("file");
+      data.set("sample", "ginkgo");
+    } else if (!values.file?.size) throw Error("请添加照片或勾选教学样图");
+    if (!data.get("accuracy")) data.delete("accuracy");
+    data.delete("useSample");
+    await api(`${base}/points/${form.dataset.id}/visit`, { method: "POST", body: data });
+  } else if (form.id === "approve-form") {
+    await post(`${base}/points/${form.dataset.id}/approve`, values);
+  } else if (form.id === "task-review-form") {
+    await post(base + "/review", values);
+  } else return;
+  closeModal();
+  toast("记录已保存");
+  await render();
+}

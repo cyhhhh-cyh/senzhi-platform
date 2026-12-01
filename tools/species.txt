@@ -1,0 +1,30 @@
+ginkgo|银杏|Ginkgo biloba|植物|银杏科|ginkgo tree|fan-shaped yellow or green ginkgo leaves|扇形叶片常从顶端浅裂。可补拍整片叶缘和着生枝条。|校园道路与庭园的栽植地
+lotus|莲|Nelumbo nucifera|植物|莲科|sacred lotus|a pink lotus flower among tall round lotus leaves above a pond|圆形叶常高出水面。花和莲蓬有助于和睡莲区分。|池塘及浅水区
+rose|月季|Rosa chinensis|植物|蔷薇科|China rose|a garden rose bush with layered red or pink rose petals|观察带锯齿的小叶、枝刺及花形。园艺品种之间的外观差异较大。|花坛与庭园
+sunflower|向日葵|Helianthus annuus|植物|菊科|sunflower|a large yellow sunflower with a dark central disk|头状花序边缘为黄色舌状花，中部密生小花。|向阳花圃与栽培地
+magnolia|玉兰|Magnolia denudata|植物|木兰科|white Yulan magnolia|white upright tulip-shaped magnolia blossoms on bare branches|白色花朵常先于叶开放。记录花形和枝条能提供更多线索。|公园与庭园
+maple|鸡爪槭|Acer palmatum|植物|无患子科|Japanese maple|deeply lobed red Japanese maple leaves|叶片呈掌状深裂。补拍叶柄、叶缘及对生枝条。|庭园与林缘
+persimmon|柿|Diospyros kaki|植物|柿科|persimmon tree|orange persimmon fruit with a large green calyx on a tree|果实顶部保留明显宿萼。无果时需同时观察叶和枝。|果园与庭院
+pine|白皮松|Pinus bungeana|植物|松科|lacebark pine tree|a Chinese lacebark pine tree with patchy pale white and green bark|成年树干有斑驳脱落的树皮。补拍针叶和球果更易判断。|庭园与山地
+redwood|水杉|Metasequoia glyptostroboides|植物|柏科|dawn redwood tree|soft flat paired green needles of a dawn redwood|线形叶多对生，秋冬可随小枝脱落。建议近拍叶序。|河岸与公园
+daisy|雏菊|Bellis perennis|植物|菊科|common daisy|a small daisy with white rays and a yellow center in grass|白色或粉色舌状花环绕黄色花心。补拍基生叶可辅助判断。|草坪与花坛
+coneflower|紫松果菊|Echinacea purpurea|植物|菊科|purple coneflower|purple reflexed petals around a raised orange spiny cone|花序中央呈突起的锥形，四周舌状花常向下展开。|向阳花境
+pomegranate|石榴|Punica granatum|植物|千屈菜科|pomegranate tree|a red pomegranate fruit with a crown-like calyx|花与果实均有显眼的萼筒，果顶常呈冠状。|庭园与果园
+crape|紫薇|Lagerstroemia indica|植物|千屈菜科|crape myrtle|pink crinkled crape myrtle flowers in clusters on a small tree|花瓣边缘皱曲，常形成花簇。树干和花序可分别拍摄。|道路与庭园
+willow|垂柳|Salix babylonica|植物|杨柳科|weeping willow|long pendulous thin willow branches beside a pond|枝条细长下垂，叶狭长。可用全株与枝叶两张照片记录。|河岸与湖畔
+dandelion|药用蒲公英|Taraxacum officinale|植物|菊科|common dandelion|a yellow dandelion flower or spherical white dandelion seed head|基生叶常有齿裂，成熟果序形成白色绒球。蒲公英属种级区分需更多证据。|草坪与路边
+kingfisher|普通翠鸟|Alcedo atthis|动物|翠鸟科|common kingfisher bird|a tiny bright turquoise blue and orange kingfisher with a long dark bill|背部蓝绿、腹部橙色，嘴尖长。可记录停栖位置和捕鱼行为。|河岸、池边与湿地
+sparrow|麻雀|Passer montanus|动物|雀科|Eurasian tree sparrow|a small brown tree sparrow with a chestnut cap and a black cheek spot|栗色头顶、白颊上的黑斑是常见线索。|校园林地与居民区
+bulbul|白头鹎|Pycnonotus sinensis|动物|鹎科|light-vented bulbul bird|a Chinese bulbul with a white patch behind its dark head|后枕部有显眼白斑，可同时观察背部和头部花纹。|林缘与庭园
+magpie|东方喜鹊|Pica serica|动物|鸦科|Oriental magpie bird|a black and white magpie with a very long iridescent tail|黑白相间，尾长，展开的翅上有大块白色。|林地、校园与田野
+dove|珠颈斑鸠|Spilopelia chinensis|动物|鸠鸽科|spotted dove|a brown dove with a black collar speckled with white pearls|颈侧黑底白点形成醒目的斑块，单张背面照可能看不清。|庭园与疏林
+mallard|绿头鸭|Anas platyrhynchos|动物|鸭科|mallard duck|a mallard duck with a glossy green head swimming in a pond|繁殖羽雄鸟头部呈绿色，雌鸟多褐色斑纹。记录翼镜和嘴色有帮助。|池塘、河流与湿地
+egret|白鹭|Egretta garzetta|动物|鹭科|little egret|a slender white egret with a black bill and yellow feet|白色羽毛，通常为黑嘴、黑腿、黄脚。注意与其他白色鹭类区分。|岸边与浅水区
+heron|苍鹭|Ardea cinerea|动物|鹭科|grey heron|a large grey heron with a long neck standing in shallow water|体型较大，背部灰色，站立时可收颈。|水岸与浅滩
+swallow|家燕|Hirundo rustica|动物|燕科|barn swallow|a blue barn swallow with a red throat and long forked tail|叉状尾及红褐色喉部常见于成鸟。记录飞行姿势或巢址有帮助。|屋檐、农田与水面附近
+hoopoe|戴胜|Upupa epops|动物|戴胜科|Eurasian hoopoe bird|a hoopoe with an orange feather crest and black and white striped wings|冠羽、长而微弯的嘴及黑白色翅纹有较强辨识度。|开阔草地与林缘
+squirrel|欧亚红松鼠|Sciurus vulgaris|动物|松鼠科|Eurasian red squirrel|a red squirrel with tufted ears and a bushy tail climbing a tree|蓬松尾巴明显，部分季节有耳簇。毛色不能单独作为种级依据。|林地与公园
+hedgehog|东北刺猬|Erinaceus amurensis|动物|猬科|Amur hedgehog|a small hedgehog covered in spines walking on the ground|背部密布硬刺，吻部突出。单凭模糊夜拍较难区分近似种。|灌丛与林缘
+ladybird|七星瓢虫|Coccinella septempunctata|动物|瓢虫科|seven-spot ladybird beetle|a small round red ladybug with seven black spots|红色鞘翅带黑斑，补拍完整背面以核对斑点布局。|草本植物与农田
+butterfly|菜粉蝶|Pieris rapae|动物|粉蝶科|small cabbage white butterfly|a white butterfly with dark wing tips resting on a flower|翅面白色，前翅端有暗斑。翅面与翅背照片应一起查看。|菜地、花园与草地
+dragonfly|红蜻|Crocothemis servilia|动物|蜻科|scarlet skimmer dragonfly|a bright scarlet red dragonfly perched on a reed beside a pond|成熟雄虫常呈红色，雌虫与未成熟个体颜色不同。|池塘与水边草丛
