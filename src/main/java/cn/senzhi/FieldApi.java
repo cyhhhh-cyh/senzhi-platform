@@ -90,6 +90,7 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
     var a = member(r);
     var t = new LinkedHashMap<>(task(id, a, false));
     t.put("points", points(id));
+    t.put("correction_required", needsCorrection(t));
     t.put(
         "history",
         db.queryForList(
@@ -237,15 +238,28 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
 
   @GetMapping("/tasks/{id}/points/{point}/photo")
   public ResponseEntity<byte[]> photo(
-      HttpServletRequest r, @PathVariable String id, @PathVariable String point) {
+      HttpServletRequest r,
+      @PathVariable String id,
+      @PathVariable String point,
+      @RequestParam(defaultValue = "") String visit) {
     task(id, member(r), false);
     var images =
         db.query(
-            "select v.image_data from field_visit v join field_point p on p.id=v.point_id where"
-                + " p.task_id=? and p.id=?",
+            """
+            select v.image_data from field_visit v join field_point p on p.id=v.point_id
+            where p.task_id=? and p.id=? and (?='' or v.id=?)
+            union all
+            select v.image_data from visit_archive v join field_point p on p.id=v.point_id
+            where p.task_id=? and p.id=? and v.id=?
+            """,
             (rs, n) -> rs.getBytes(1),
             id,
-            point);
+            point,
+            visit,
+            visit,
+            id,
+            point,
+            visit);
     if (images.isEmpty()) throw missing();
     return ResponseEntity.ok()
         .contentType(MediaType.IMAGE_JPEG)
@@ -265,16 +279,24 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
     var t = task(id, a, true);
     if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) throw conflict("当前阶段无法处理定位例外");
     String why = required(body.get("note"), 400, "请填写例外核验依据");
+    String visit = text(body.get("visitId"), 50);
+    // Older clients sent only the point ID. That identifies the evidence until the first
+    // replacement.
     int n =
         db.update(
-            "update field_visit set result_code='APPROVED',check_note=? where point_id=? and"
-                + " result_code='EXCEPTION' and exists(select 1 from field_point p where p.id=? and"
-                + " p.task_id=?)",
+            """
+            update field_visit v set result_code='APPROVED',check_note=?
+            where v.point_id=? and v.result_code='EXCEPTION'
+              and exists (select 1 from field_point p where p.id=v.point_id and p.task_id=?)
+              and (v.id=? or (?='' and not exists
+                   (select 1 from visit_archive h where h.point_id=v.point_id)))
+            """,
             why,
             point,
-            point,
-            id);
-    if (n != 1) throw conflict("没有待核验的点位记录");
+            id,
+            visit,
+            visit);
+    if (n != 1) throw conflict("点位材料已更新或已处理，请刷新后重新核对照片");
     event(id, a, "例外核验", why);
     return Map.of("ok", true);
   }
@@ -286,6 +308,7 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
     var a = require(r, "RANGER");
     var t = task(id, a, true);
     if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) throw conflict("当前状态不能送验");
+    if (needsCorrection(t)) throw conflict("请按本次退回意见补交点位材料，再提交验收");
     if (points(id).stream()
         .anyMatch(
             p -> !Set.of("VERIFIED", "APPROVED").contains(String.valueOf(p.get("result_code")))))
@@ -293,6 +316,19 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
     db.update("update field_task set state_code='SUBMITTED' where id=?", id);
     event(id, a, "送交验收", "所有计划点材料已提交");
     return Map.of("ok", true);
+  }
+
+  private boolean needsCorrection(Map<String, Object> task) {
+    if (!"RETURNED".equals(task.get("state_code"))) return false;
+    var last =
+        db.queryForList(
+            """
+            select action_name from field_event where task_id=? and action_name in ('退回补正','提交点位')
+            order by id desc limit 1
+            """,
+            String.class,
+            task.get("id"));
+    return !last.equals(List.of("提交点位"));
   }
 
   @PostMapping("/tasks/{id}/review")

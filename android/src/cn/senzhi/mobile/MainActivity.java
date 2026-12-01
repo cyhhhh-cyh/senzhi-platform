@@ -22,6 +22,7 @@ public class MainActivity extends Activity implements LocationListener {
   private final Handler handler = new Handler(Looper.getMainLooper());
   private LocationManager locations;
   private boolean locating = false;
+  private String locationRequest;
   private final Runnable timeout = () -> complete(null, "定位超时，可重试或保留补位原因。");
 
   @SuppressLint("SetJavaScriptEnabled")
@@ -149,7 +150,7 @@ public class MainActivity extends Activity implements LocationListener {
                 Toast.makeText(this, "请输入本机或局域网的服务地址。", Toast.LENGTH_LONG).show();
                 return;
               }
-              if (locating) complete(null, "连接地址已切换");
+              if (locationRequest != null) complete(null, "连接地址已切换");
               base = u.getScheme() + "://" + u.getAuthority();
               getPreferences(0).edit().putString("base", base).apply();
               web.loadUrl(base);
@@ -160,9 +161,20 @@ public class MainActivity extends Activity implements LocationListener {
   public class Device {
     @JavascriptInterface
     public void requestLocation() {
+      requestLocationFor("");
+    }
+
+    @JavascriptInterface
+    public void requestLocationFor(String requestId) {
+      if (requestId == null || requestId.length() > 64) return;
       runOnUiThread(
           () -> {
             if (!trusted(Uri.parse(web.getUrl() == null ? "" : web.getUrl()))) return;
+            if (locationRequest != null) {
+              sendLocation(requestId, null, "设备仍在定位，请稍后再试。");
+              return;
+            }
+            locationRequest = requestId;
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                     != PackageManager.PERMISSION_GRANTED
                 && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -180,7 +192,7 @@ public class MainActivity extends Activity implements LocationListener {
 
   @SuppressLint("MissingPermission")
   private void locate() {
-    if (locating) return;
+    if (locating || locationRequest == null) return;
     locating = true;
     boolean registered = false;
     for (String p : new String[] {LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
@@ -213,12 +225,18 @@ public class MainActivity extends Activity implements LocationListener {
   }
 
   private void complete(Location loc, String error) {
+    String requestId = locationRequest;
+    locationRequest = null;
     locating = false;
     handler.removeCallbacks(timeout);
     try {
       locations.removeUpdates(this);
     } catch (SecurityException ignored) {
     }
+    if (requestId != null) sendLocation(requestId, loc, error);
+  }
+
+  private void sendLocation(String requestId, Location loc, String error) {
     if (web == null || !trusted(Uri.parse(web.getUrl() == null ? "" : web.getUrl()))) return;
     String data =
         loc == null
@@ -230,7 +248,12 @@ public class MainActivity extends Activity implements LocationListener {
                 loc.getLongitude(),
                 loc.getAccuracy());
     web.evaluateJavascript(
-        "if(window.senzhiLocationResult)window.senzhiLocationResult(" + data + ")", null);
+        "if(window.senzhiLocationResult)window.senzhiLocationResult("
+            + data
+            + ","
+            + JSONObject.quote(requestId)
+            + ")",
+        null);
   }
 
   @Override

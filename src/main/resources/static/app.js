@@ -228,8 +228,8 @@ function accountForm(signup = false) {
     `<form class="form-stack" id="account-form" data-signup="${signup}"><label class="field">账号<input name="username" autocomplete="username" required maxlength="32"></label>${signup ? '<label class="field">显示姓名<input name="name" required maxlength="64"></label>' : ""}<label class="field">密码<input type="password" name="password" required ${signup ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}></label><button class="btn primary" type="submit">${signup ? "注册并登录" : "登录"}</button></form><button class="textlink mt" data-act="account" data-signup="${!signup}">${signup ? "已有账号，去登录" : "注册个人观察账号"}</button>`,
   );
 }
+const seedSample = "seed-closeup";
 let chosenFile = null,
-  challengeFile = null,
   chosenSample = "",
   tempUrl = "";
 function dropFile(file) {
@@ -249,7 +249,11 @@ function dropFile(file) {
   updatePick();
 }
 function updatePick() {
-  const src = chosenFile ? tempUrl : lookup(chosenSample)?.photo;
+  const src = chosenFile
+    ? tempUrl
+    : chosenSample === seedSample
+      ? "/challenge/seed.jpg"
+      : lookup(chosenSample)?.photo;
   const view = $("#drop-view");
   if (!view) return;
   view.innerHTML = src
@@ -257,17 +261,9 @@ function updatePick() {
     : `${ico("camera")}<strong>点击选择，或拖入照片</strong><small>JPG / PNG，最大 10 MB</small>`;
   document
     .querySelectorAll(".pick-samples button")
-    .forEach((b) =>
-      b.classList.toggle(
-        "on",
-        b.dataset.act === "pick-challenge"
-          ? Boolean(chosenFile && chosenFile === challengeFile)
-          : b.dataset.id === chosenSample,
-      ),
-    );
+    .forEach((button) => button.classList.toggle("on", button.dataset.id === chosenSample));
 }
 function upload(id = "") {
-  challengeFile = null;
   chosenSample = id;
   chosenFile = null;
   if (tempUrl) {
@@ -276,7 +272,7 @@ function upload(id = "") {
   }
   modal(
     "识别自然照片",
-    `<form id="upload-form" class="form-stack"><label class="drop" id="drop"><span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片"></label><div><span class="hint">或者用公开样片试试</span><div class="pick-samples">${["kingfisher", "ginkgo", "lotus", "hoopoe"].map((k) => `<button type="button" data-act="pick" data-id="${k}"><img src="${lookup(k).photo}" alt="">${h(lookup(k).cn)}</button>`).join("")}<button type="button" data-act="pick-challenge"><img src="/challenge/seed.jpg" alt="">种子特写</button></div></div><label class="field">观察说明（选填）<textarea name="note" maxlength="1200" placeholder="在哪里看到的？有什么特征？"></textarea></label><button class="btn primary" type="submit">${ico("scan")}${state.user ? "开始识别" : "以观察者身份识别"}</button><p class="hint" id="infer-hint">照片在本机识别，结果会存入当前账号的观察手记。</p></form>`,
+    `<form id="upload-form" class="form-stack"><label class="drop" id="drop"><span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片"></label><div><span class="hint">或者用公开样片试试</span><div class="pick-samples">${["kingfisher", "ginkgo", "lotus", "hoopoe"].map((k) => `<button type="button" data-act="pick" data-id="${k}"><img src="${lookup(k).photo}" alt="">${h(lookup(k).cn)}</button>`).join("")}<button type="button" data-act="pick" data-id="seed-closeup"><img src="/challenge/seed.jpg" alt="">种子特写</button></div></div><label class="field">观察说明（选填）<textarea name="note" maxlength="1200" placeholder="在哪里看到的？有什么特征？"></textarea></label><button class="btn primary" type="submit">${ico("scan")}${state.user ? "开始识别" : "以观察者身份识别"}</button><p class="hint" id="infer-hint">照片在本机识别，结果会存入当前账号的观察手记。</p></form>`,
   );
   updatePick();
   const drop = $("#drop");
@@ -293,26 +289,34 @@ function upload(id = "") {
   $("#photo-file").onchange = (e) => dropFile(e.target.files[0]);
 }
 async function submitUpload(form) {
-  if (!chosenFile && !chosenSample) throw Error("请先选择一张照片或样图");
+  const file = chosenFile;
+  const sample = chosenSample;
+  const note = form.elements.note.value;
+  if (!file && !sample) throw Error("请先选择一张照片或样图");
   $("#infer-hint").textContent = "正在本机分析照片并保存候选…";
+  const fd = new FormData();
+  if (file) {
+    fd.append("file", file);
+  } else if (sample === seedSample) {
+    const response = await fetch("/challenge/seed.jpg");
+    if (!response.ok) throw Error("读取种子样片失败，请重新选择");
+    fd.append("file", await response.blob(), "现场试传.jpg");
+  } else {
+    fd.append("sample", sample);
+  }
+  fd.append(
+    "note",
+    note ||
+      (sample === seedSample ? "种子特写 · 摄影 Douglas Goldman，CC BY-SA，iNaturalist 照片 343545534。" : ""),
+  );
   if (!state.user) {
     await post("/session/login", { username: "observer", password: "SenZhi2026!" });
     await refresh();
   }
-  const fd = new FormData();
-  if (chosenFile) fd.append("file", chosenFile);
-  else fd.append("sample", chosenSample);
-  const note = form.elements.note.value;
-  fd.append(
-    "note",
-    note ||
-      (chosenFile && chosenFile === challengeFile
-        ? "种子特写 · 摄影 Douglas Goldman，CC BY-SA，iNaturalist 照片 343545534。"
-        : ""),
-  );
   const o = await api("/observations", { method: "POST", body: fd });
-  closeModal();
   toast("识别完成，观察已保存");
+  if (!$("#dialog").open || form !== $("#upload-form")) return;
+  closeModal();
   go("obs/" + o.id);
 }
 async function recordList(queue) {
@@ -422,7 +426,7 @@ async function render() {
         html = await fieldPage();
         break;
       case "task":
-        html = await taskPage(id);
+        html = await taskPage(id, rev);
         break;
       case "admin":
         html = await admin();
@@ -485,15 +489,11 @@ document.addEventListener("click", (e) => {
       case "upload":
         upload(b.dataset.id || "");
         break;
-      case "pick-challenge": {
-        const response = await fetch("/challenge/seed.jpg");
-        if (!response.ok) throw Error("读取种子样片失败，请重新选择");
-        challengeFile = new File([await response.blob()], "现场试传.jpg", { type: "image/jpeg" });
-        dropFile(challengeFile);
-        break;
-      }
       case "pick":
         chosenFile = null;
+        $("#photo-file").value = "";
+        if (tempUrl) URL.revokeObjectURL(tempUrl);
+        tempUrl = "";
         chosenSample = b.dataset.id;
         updatePick();
         break;

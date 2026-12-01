@@ -54,6 +54,27 @@ assert call(ranger,'POST',pp+'/visit',data=form).json()['result']=='EXCEPTION'
 call(ranger,'POST',tp+'/submit',status=409,json={})
 call(manager,'POST',pp+'/approve',json={'note':'核对来源，接受本次教学补位。'})
 call(ranger,'POST',tp+'/submit',json={});call(manager,'POST',tp+'/review',json={'result':'RETURNED','note':'请补一张清晰的照片。'})
+assert call(ranger,'GET',tp).json()['correction_required']
+call(ranger,'POST',tp+'/submit',status=409,json={})
+
+# A second window can still have the previous photo open when a worker replaces it.
+first_visit = call(manager,'GET',tp).json()['points'][0]['visit_id']
+first_photo = call(manager,'GET',pp+'/photo',params={'visit':first_visit}).content
+call(ranger,'POST',pp+'/visit',data={**form, 'sample':'lotus', 'note':'补交另一张现场照片。'})
+current_visit = call(manager,'GET',tp).json()['points'][0]['visit_id']
+assert current_visit != first_visit
+assert call(manager,'GET',pp+'/photo',params={'visit':first_visit}).content == first_photo
+current_photo = call(manager,'GET',pp+'/photo',params={'visit':current_visit}).content
+assert current_photo != first_photo and current_photo == call(manager,'GET',pp+'/photo').content
+call(manager,'GET',pp+'/photo',params={'visit':'missing-visit'},status=404)
+call(manager,'POST',pp+'/approve',json={'visitId':first_visit,'note':'旧窗口'},status=409)
+call(manager,'POST',pp+'/approve',json={'note':'旧版客户端未指定照片'},status=409)
+assert call(manager,'GET',tp).json()['points'][0]['result_code'] == 'EXCEPTION'
+call(manager,'POST',pp+'/approve',json={'visitId':current_visit,'note':'已查看替换后的照片。'})
+assert not call(ranger,'GET',tp).json()['correction_required']
+call(ranger,'POST',tp+'/submit',json={})
+call(manager,'POST',tp+'/review',json={'result':'RETURNED','note':'请补充设备位置。'})
+call(ranger,'POST',tp+'/submit',status=409,json={})
 field=call(ranger,'POST',pp+'/visit',files={'file':('field.jpg',(photos/'lotus.jpg').read_bytes(),'image/jpeg')},data={'source':'GPS','lat':40.0014,'lng':116.3384,'accuracy':8,'note':'测试定位输入，验证服务端距离计算。'}).json()
 assert field['result']=='VERIFIED' and field['distance']<1
 call(ranger,'POST',tp+'/submit',json={});call(manager,'POST',tp+'/review',json={'result':'DONE','note':'资料齐全。'})
