@@ -4,6 +4,7 @@ var-qa/
 /runtime/
 /dist/
 /models/*.onnx
+/models/*.download
 *.p12
 *.jks
 *.mv.db

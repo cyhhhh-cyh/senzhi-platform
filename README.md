@@ -2,9 +2,9 @@
 
 这是 Java Web 课设选题一的可运行演示。一个人就能完成“现场传图 → 查看候选 → 请专家复核 → 收到答复”，也能演示一次两点校园调查。
 
-## 在这台电脑打开
+## 下载并启动
 
-双击 **启动森知.cmd**，它会运行本地服务并打开浏览器。也可以直接打开 [森知观察台](http://127.0.0.1:18761/)。Windows x64 的 Java 运行时、模型、30 种动植物图鉴和样片都已随项目附带。首次识别需要加载模型。结束后双击 **停止森知.cmd**。
+从发布页下载文件名以 `windows-x64.zip` 结尾的演示包，完整解压后双击 **启动森知.cmd**。浏览器会打开本机的森知观察台。包内有 Java 运行时、离线模型、30 种动植物图鉴和试传照片。结束后双击 **停止森知.cmd**。[下载演示包与 Android 安装包](https://github.com/LINRUILIU/senzhi/releases/latest) · [打开已启动的森知](http://127.0.0.1:18761/)
 
 记录、原图、专家意见和调查任务都保存在本机的 `var/senzhi.mv.db`。下次启动可以接着演。要备份记录，先正常停止服务，再复制整个 `var` 目录。要换电脑演示，把整个项目文件夹复制到另一台 Windows x64 电脑上。
 
@@ -21,7 +21,7 @@
 例如，带队老师想了解“林缘和水岸分别能看到什么”，先给两个地方各设一个采集点。队员到每个点拍照、记下看见的东西，再把两份记录交给老师。系统里的「校园林地两点走查」就是这样的教学任务，点位使用示例坐标。
 
 - **调查队员**打开「调查任务」，进入「校园林地两点走查」，点「接单并开始走查」。逐个点填照片和观察说明。手机端可申请系统定位，电脑演示可点「使用教学坐标」。
-- **带队人**逐点查看照片、距离、定位来源和时间。教学坐标、手工补位或定位异常会被列为例外，带队人可写明意见后接受。
+- **带队人**逐点查看照片、距离、定位来源和时间。教学坐标、手工补位或定位异常会被列为例外，带队人可写明意见后接受。如果队员刚换过照片，带队人要刷新后再核对新照片。
 - **调查队员**在各点材料齐全并经必要核验后提交。**带队人**可以退回补充，或验收并导出包含计划点、实际坐标、距离、观察说明和核验意见的 CSV。「发布走查任务」可以另建点位，不必复用样例。
  
 ## 演示身份
@@ -61,11 +61,14 @@ adb reverse tcp:18761 tcp:18761
 
 Java 17、Spring Boot、Spring MVC、MyBatis 和 H2 文件库提供业务与持久化。JDBC 事务处理专家与调查流转，Spring AOP 记录操作。Servlet 处理显示偏好。JSP / JavaBean 的「观察手记」位于 `/notebook`，登录观察者后可以查询和编辑说明。模型用 ONNX Runtime 的 Java 接口在 CPU 上推理。数据库首次启动自动建表导入资料。
 
-已有 JDK 17 和 Maven 时，在本目录执行以下命令重建可运行包。仅重新构建需要下载 Maven 依赖。模型、演示样片、原始 Android 工程和 Python 辅助构建脚本都保存在项目内。
+从 Git 克隆后，使用 JDK 17 和 Maven 在项目根目录执行下列命令。第一次构建会下载 Maven 依赖及固定版本的 CLIP 权重。模型脚本优先尝试用已登录的 GitHub CLI 读取发布附件，也可以从原模型库下载。如果已有便携包，可以在脚本命令末尾添加 `-From '便携包路径\models\clip-vision-int8.onnx'` 直接复用。三种方式均核对同一 SHA-256。源码树保留了模型提示向量、教学样片和 Android 工程。
 
 ```powershell
-mvn -DskipTests package
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-model.ps1
+mvn package
+New-Item -ItemType Directory -Force dist | Out-Null
 Copy-Item target/senzhi.war dist/senzhi.war
+.\启动森知.cmd
 ```
 
 独立测试可用下列命令另起服务。当前 PowerShell 的这三个环境变量只对测试启动有效，平时演示直接双击启动脚本。测试会创建观察、专家答复和走查任务，写入单独的测试数据库。
@@ -78,3 +81,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1 -NoBrowser
 python tools/smoke.py --url http://127.0.0.1:18762
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stop.ps1
 ```
+
+`tools/smoke.py` 使用 Python 的 `requests` 包。浏览器回归脚本覆盖快速换图、延迟定位、切换采集点和 Android 定位回调。在上述测试服务运行期间，使用已安装的 Node.js、Playwright 和 Chromium 执行 `node tools/ui-regression.cjs http://127.0.0.1:18762`。
