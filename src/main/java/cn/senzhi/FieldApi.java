@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/field")
@@ -32,7 +33,9 @@ public class FieldApi {
 
   private Map<String, Object> task(String id, Actor a, boolean lock) {
     var rows =
-        db.queryForList("select * from field_task where id=?" + (lock ? " for update" : ""), id);
+        db.queryForList(
+            "select * from field_task where id=? and deleted=false" + (lock ? " for update" : ""),
+            id);
     if (rows.isEmpty()) throw missing();
     var t = rows.get(0);
     if (!a.role().equals("ADMIN")
@@ -76,13 +79,47 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
     String base =
         "select t.id,t.title,t.area_name,t.state_code,t.brief,(select count(*) from field_point p"
             + " where p.task_id=t.id) as points from field_task t ";
-    if (a.role().equals("ADMIN")) return db.queryForList(base + "order by t.created_at desc");
+    if (a.role().equals("ADMIN"))
+      return db.queryForList(base + "where t.deleted=false order by t.created_at desc");
     return supervises(a)
-        ? db.queryForList(base + "where t.org_code=? order by t.created_at desc", a.org())
+        ? db.queryForList(base + "where t.org_code=? and t.deleted=false order by t.created_at desc", a.org())
         : db.queryForList(
-            base + "where t.org_code=? and t.worker_id=? order by t.created_at desc",
+            base + "where t.org_code=? and t.worker_id=? and t.deleted=false order by t.created_at desc",
             a.org(),
             a.id());
+  }
+
+  @PostMapping("/tasks/batch-delete")
+  @Transactional
+  @Audited("批量归档任务")
+  public Map<String, Object> deleteTasks(
+      HttpServletRequest r, @RequestBody Map<String, Object> b) {
+    var a = require(r, "MANAGER", "ADMIN");
+    Object ids = b.get("ids");
+    if (!(ids instanceof List<?> list) || list.isEmpty() || list.size() > 200)
+      throw bad("请先勾选要归档的任务");
+    var results = new ArrayList<Map<String, Object>>();
+    int ok = 0;
+    for (Object raw : list) {
+      String id = text(raw, 50);
+      var item = new LinkedHashMap<String, Object>();
+      item.put("id", id);
+      try {
+        var t = task(id, a, true);
+        if (!a.role().equals("ADMIN")
+            && (!a.org().equals(t.get("org_code")) || !supervises(a))) throw denied();
+        int n = db.update("update field_task set deleted=true where id=? and deleted=false", id);
+        if (n != 1) throw conflict("任务不存在或已归档");
+        event(id, a, "归档任务", "任务已归档，点位与采集证据保留在数据库中");
+        item.put("ok", true);
+        ok++;
+      } catch (ResponseStatusException e) {
+        item.put("ok", false);
+        item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
+      }
+      results.add(item);
+    }
+    return Map.of("results", results, "okCount", ok, "failCount", results.size() - ok);
   }
 
   @GetMapping("/tasks/{id}")

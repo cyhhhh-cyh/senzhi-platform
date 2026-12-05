@@ -7,7 +7,7 @@ public interface NatureMapper {
   @Select(
       """
 <script>SELECT id,cn,latin,kind,family,en,clue,habitat,photo,credit,source,photo_source,license FROM species
-<where><if test="kind != ''">kind=#{kind}</if>
+<where>deleted=false<if test="kind != ''">AND kind=#{kind}</if>
 <if test="q != ''">AND (LOWER(cn) LIKE CONCAT('%',LOWER(#{q}),'%') OR LOWER(latin) LIKE CONCAT('%',LOWER(#{q}),'%') OR family LIKE CONCAT('%',#{q},'%'))</if>
 </where> ORDER BY id LIMIT #{limit} OFFSET #{offset}</script>
 """)
@@ -17,14 +17,14 @@ public interface NatureMapper {
       @Param("limit") int limit,
       @Param("offset") int offset);
 
-  @Select("select * from species where id=#{id}")
+  @Select("select * from species where id=#{id} and deleted=false")
   Map<String, Object> species(String id);
 
   @Select(
       """
 select o.id,o.owner_id,o.sample_id,o.note,o.state_code,o.uncertain,o.original_data is not null as original_available,o.expert_id,o.conclusion_id,o.model_name,
  a.display_name as owner_name,cs.cn as conclusion_name,formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created
- from observation o join account a on a.id=o.owner_id left join species cs on cs.id=o.conclusion_id where o.id=#{id}
+ from observation o join account a on a.id=o.owner_id left join species cs on cs.id=o.conclusion_id where o.id=#{id} and o.deleted=false
 """)
   Map<String, Object> observation(String id);
 
@@ -49,7 +49,7 @@ select e.id,e.event_type,e.body,e.image_data is not null as has_photo,a.display_
  a.display_name as owner_name,formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created
  from observation o join account a on a.id=o.owner_id join candidate c on c.observation_id=o.id and c.rank_no=1
  join species s on s.id=c.species_id left join species cs on cs.id=o.conclusion_id
- <choose><when test="queue">where o.expert_id=#{actor}</when><otherwise>where o.owner_id=#{actor}</otherwise></choose>
+ <choose><when test="queue">where o.expert_id=#{actor} and o.deleted=false</when><otherwise>where o.owner_id=#{actor} and o.deleted=false</otherwise></choose>
  order by o.updated_at desc, o.id limit #{limit} offset #{offset}</script>
 """)
   List<Map<String, Object>> observations(

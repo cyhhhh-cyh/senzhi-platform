@@ -63,10 +63,12 @@ public class Accounts {
   }
 
   public Actor login(HttpServletRequest req, String username, String password) {
-    var rows = db.queryForList("select * from account where username=?", username);
+    var rows = db.queryForList("select * from account where username=? and deleted=false", username);
     if (rows.isEmpty() || !verify(password, (String) rows.get(0).get("password_hash")))
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "账号或密码不正确");
     var r = rows.get(0);
+    if (Boolean.TRUE.equals(r.get("disabled")))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "账号已被停用，请联系管理员");
     Actor a =
         new Actor(
             (String) r.get("id"),
@@ -85,7 +87,8 @@ public class Accounts {
     if (pass.length() < 8 || pass.length() > 100) throw bad("密码长度为 8–100 位");
     try {
       db.update(
-          "insert into account values(?,?,?,?,?,?)",
+          "insert into account(id,username,display_name,password_hash,role_code,org_code)"
+              + " values(?,?,?,?,?,?)",
           UUID.randomUUID().toString(),
           username,
           name,

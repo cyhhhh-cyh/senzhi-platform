@@ -65,7 +65,24 @@ const verbs = {
 };
 const badge = (k) =>
   `<span class="state ${["MORE", "PENDING", "EXCEPTION", "RETURNED", "UNRESOLVED"].includes(k) ? "warn" : ""}">${h(states[k] || k)}</span>`;
-const state = { user: null, catalog: [], stats: {}, filter: "", query: "", offset: 0, revision: 0 };
+const state = {
+  user: null,
+  catalog: [],
+  stats: {},
+  filter: "",
+  query: "",
+  offset: 0,
+  revision: 0,
+  taxonTree: null,
+  taxonSel: "",
+  taxonOpen: new Set(),
+  adminArea: "",
+  adminDb: "account",
+  adminAccQ: "",
+  adminAccOffset: 0,
+  selIds: new Set(),
+  pendingBatch: null,
+};
 let toastTimer;
 function toast(v) {
   $("#toast").textContent = v;
@@ -107,10 +124,12 @@ function header(page) {
   const nav = [
     ["home", "观察台"],
     ["atlas", "物种图鉴"],
+    ["taxonomy", "分类目录"],
     ["records", "我的观察"],
     ["expert", "专家复核"],
     ["field", "调查任务"],
   ];
+  if (state.user?.role === "ADMIN") nav.push(["admin", "系统概览"]);
   const active = { species: "atlas", obs: "records", task: "field" }[page] || page;
   $("#nav").innerHTML = nav
     .map(
@@ -159,8 +178,13 @@ const back = (to, label) => `<a class="backlink" href="#${to}">${ico("back")}${h
 function tile(s, sample = false) {
   return `<${sample ? "button" : "a"} class="tile" ${sample ? `data-act="upload" data-id="${h(s.id)}"` : `href="#species/${h(s.id)}"`}><div class="tile-image"><img src="${h(s.photo || "/mark.svg")}" alt="${h(s.cn)}" loading="lazy"><span class="tag">${h(s.kind)}</span></div><div class="tile-info"><div><b>${h(s.cn)}</b><span class="latin">${h(s.latin)}</span></div>${ico("diag")}</div></${sample ? "button" : "a"}>`;
 }
-function entries(items) {
-  return `<div class="entry-list">${items.map((o) => `<a class="entry" href="#obs/${h(o.id)}"><img alt="观察照片" src="/api/observations/${h(o.id)}/photo"><div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a>`).join("")}</div>`;
+function entries(items, selectable) {
+  return `<div class="entry-list">${items
+    .map(
+      (o) =>
+        `<div class="entry-row">${selectable ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(o.id)}" ${selectable.has(o.id) ? "checked" : ""} aria-label="选择记录"></label>` : ""}<a class="entry" href="#obs/${h(o.id)}"><img alt="观察照片" src="/api/observations/${h(o.id)}/photo"><div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a></div>`,
+    )
+    .join("")}</div>`;
 }
 function home() {
   const samples = ["ginkgo", "lotus", "hoopoe"].map(lookup).filter(Boolean);
@@ -175,7 +199,7 @@ function atlas() {
       (!state.filter || x.kind === state.filter) &&
       [x.cn, x.latin, x.family].some((f) => f.toLowerCase().includes(q)),
   );
-  return `${title("物种图鉴", `收录 ${state.catalog.length} 种动植物，查看辨认线索、原始照片与资料来源。`)}
+  return `${title("物种图鉴", `收录 ${state.catalog.length} 种动植物，查看辨认线索、原始照片与资料来源。`, `<a class="btn" href="#taxonomy">${ico("folder")}按生物分类浏览</a>`)}
  <div class="filters"><label class="search">${ico("search")}<input id="atlas-search" type="search" placeholder="搜索中文名、学名或科名" value="${h(state.query)}" aria-label="搜索物种"></label>${["", "植物", "动物"].map((k) => `<button data-act="filter" data-val="${k}" class="chip ${state.filter === k ? "on" : ""}">${k || "全部"}</button>`).join("")}</div><div class="atlas-grid">${list.map((x) => tile(x)).join("")}</div>${list.length ? "" : '<p id="atlas-empty" class="empty">没有找到匹配的物种。</p>'}`;
 }
 function atlasItem(id) {
@@ -185,6 +209,188 @@ function atlasItem(id) {
     back("atlas", "物种图鉴") +
     `<div class="layout2"><div><img class="species-cover" src="${h(s.photo)}" alt="${h(s.cn)}"><p class="caption">${h(s.credit)} · <a href="${h(s.photo_source)}" target="_blank" rel="noreferrer">照片来源</a></p></div><div class="pile"><div class="panel"><span class="tag">${h(s.kind)} · ${h(s.family)}</span><h1 class="page-title mt">${h(s.cn)}</h1><p class="latin">${h(s.latin)}</p><h3 class="mt">辨认线索</h3><p>${h(s.clue)}</p><h3 class="mt">常见环境</h3><p>${h(s.habitat)}</p><div class="actions"><button class="btn primary" data-act="upload" data-id="${h(s.id)}">${ico("scan")}用这张照片识别</button><a class="btn" href="${h(s.source)}" target="_blank" rel="noreferrer">物种资料 ${ico("diag")}</a></div></div></div></div>`
   );
+}
+function pathTo(nodes, id) {
+  for (const n of nodes) {
+    if (n.id === id) return [n];
+    const sub = pathTo(n.children || [], id);
+    if (sub) return [n, ...sub];
+  }
+  return null;
+}
+function findTaxonFirst(nodes, q) {
+  for (const n of nodes) {
+    if ((n.name + " " + n.latin).toLowerCase().includes(q)) return n;
+    const f = findTaxonFirst(n.children || [], q);
+    if (f) return f;
+  }
+  return null;
+}
+function taxNode(n, depth) {
+  const kids = n.children || [];
+  const open = state.taxonOpen.has(n.id);
+  const sel = state.taxonSel === n.id;
+  const leaf = !kids.length;
+  return `<div class="taxo-item ${sel ? "sel" : ""}" style="--depth:${depth}">
+  <div class="taxo-row"><button class="taxo-caret ${open ? "open" : ""} ${leaf ? "ghost" : ""}" data-act="taxon-toggle" data-id="${h(n.id)}" aria-label="展开或收起" ${leaf ? "disabled" : ""}>${ico("chev")}</button>
+  <button class="taxo-name" data-act="taxon-pick" data-id="${h(n.id)}"><span class="nm"><b>${h(n.name)}</b><i>${h(n.latin)}</i></span><span class="tag">${h(n.rank)} · ${n.count} 种</span></button></div>
+  ${open ? kids.map((k) => taxNode(k, depth + 1)).join("") : ""}</div>`;
+}
+function taxonBread(path) {
+  return `<div class="crumb">${path
+    .map((n, i) =>
+      i === path.length - 1
+        ? `<span class="cur"><b>${h(n.name)}</b><i>${h(n.latin)}</i></span>`
+        : `<button data-act="taxon-pick" data-id="${h(n.id)}">${h(n.name)}</button>`,
+    )
+    .join('<span class="sep">/</span>')}</div>`;
+}
+async function taxonomyPage() {
+  if (!state.taxonTree) state.taxonTree = await api("/taxon");
+  let main = "";
+  if (state.taxonSel) {
+    const path = pathTo(state.taxonTree, state.taxonSel) || [];
+    let list = [];
+    try {
+      list = await api(`/species?taxon=${encodeURIComponent(state.taxonSel)}&limit=80`);
+    } catch {
+      list = [];
+    }
+    const node = path[path.length - 1];
+    main = `${taxonBread(path)}
+      <div class="taxo-summary">${h(node?.name || "")} 下收录 <b>${list.length}</b> 种${node ? ` · ${h(node.rank)} · ${h(node.latin)}` : ""}</div>
+      <div class="atlas-grid">${list.map((x) => tile(x)).join("")}</div>${list.length ? "" : '<p class="empty">该分类下暂无物种档案。</p>'}`;
+  } else {
+    main = `<div class="taxo-summary">共收录 <b>${state.catalog.length}</b> 种。点击左侧分类节点按“界—门—纲—目—科—属—种”浏览，点击种级节点查看物种档案。</div><div class="atlas-grid">${state.catalog.map((x) => tile(x)).join("")}</div>`;
+  }
+  return (
+    title("分类目录", "生物分类目录来自数据库 taxon 表，物种经 Species ID 关联到种级叶节点。") +
+    `<div class="taxo-wrap"><aside class="taxo-tree"><div class="taxo-tools"><label class="search">${ico("search")}<input id="taxon-search" type="search" placeholder="搜索分类名或学名" aria-label="搜索分类"></label><button class="iconbtn tree-close" data-act="taxon-close" aria-label="收起分类目录">${ico("x")}</button></div><div class="taxo-scroll">${state.taxonTree.map((n) => taxNode(n, 0)).join("")}</div></aside><div class="taxo-main">${main}</div></div>
+    <button class="tree-fab" data-act="taxon-open">${ico("folder")} 打开分类目录</button>`
+  );
+}
+function updateTaxonSearch(input) {
+  const q = input.value.trim().toLowerCase();
+  if (!q) return;
+  const hit = findTaxonFirst(state.taxonTree, q);
+  if (!hit) {
+    toast("没有匹配的分类节点");
+    return;
+  }
+  const path = pathTo(state.taxonTree, hit.id) || [];
+  for (const n of path) if (n.id !== hit.id) state.taxonOpen.add(n.id);
+  state.taxonSel = hit.id;
+  void render();
+}
+function trialResult(d) {
+  return `<div class="trial-result"><div class="section-head"><h2>识别结果</h2><span class="tag">${h(d.model)}</span></div>${d.uncertain ? '<div class="notice">模型对这张照片不太确定，可能超出图鉴范围。登录后可保存观察并请专家复核。</div>' : ""}<div class="mt">${d.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint mt">游客试用仅展示候选，不写入任何业务数据。登录后可把结果保存为观察记录并申请专家复核。</p><div class="actions"><button class="btn" data-act="close">关闭</button><button class="btn primary" data-act="account">登录后保存</button></div></div>`;
+}
+function expertApply() {
+  modal(
+    "申请成为鉴定专家",
+    `<p class="hint">提交后由管理员审核专业方向与证明材料，审核通过后你的账号将获得专家权限。</p><form class="form-stack" id="expert-apply-form"><label class="field">专业方向<select name="direction"><option>植物分类</option><option>鸟类</option><option>昆虫</option><option>哺乳动物</option><option>两栖爬行</option></select></label><label class="field">专业经历或证明材料说明<textarea name="intro" required maxlength="600" placeholder="例如：参加过大创鸟类调查，可提供观测记录与照片……"></textarea></label><button class="btn primary" type="submit">提交申请</button></form>`,
+  );
+}
+const chartColors = ["#2f6f4f", "#c77d33", "#4f6fae", "#8a5a9e", "#b45555", "#5f9ea0"];
+function barChart(items) {
+  const max = Math.max(1, ...items.map((i) => i.qty));
+  const W = 480,
+    H = 170,
+    pad = 26,
+    gap = 10;
+  const bw = Math.min(64, (W - pad * 2 - gap * (items.length - 1)) / Math.max(1, items.length));
+  let bars = "";
+  items.forEach((it, i) => {
+    const hh = Math.max(2, ((it.qty / max) * (H - 46)).toFixed(1));
+    const x = pad + i * (bw + gap);
+    bars += `<rect x="${x}" y="${H - 24 - hh}" width="${bw}" height="${hh}" rx="4" fill="${chartColors[i % chartColors.length]}"><title>${h(it.label)} ${it.qty}</title></rect><text x="${x + bw / 2}" y="${H - 4}" class="axis">${h(it.label)} ${it.qty}</text>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="柱状图">${bars}</svg>`;
+}
+function donutChart(items) {
+  const total = Math.max(1, items.reduce((s, i) => s + i.qty, 0));
+  const R = 58,
+    C = 2 * Math.PI * R;
+  let offset = 0,
+    segs = "";
+  items.forEach((it, i) => {
+    const frac = it.qty / total;
+    segs += `<circle cx="90" cy="90" r="${R}" fill="none" stroke="${chartColors[i % chartColors.length]}" stroke-width="26" pathLength="100" stroke-dasharray="${(frac * 100).toFixed(2)} ${(100 - frac * 100).toFixed(2)}" stroke-dashoffset="${(-offset * 100).toFixed(2)}"><title>${h(it.label)} ${it.qty}</title></circle>`;
+    offset += frac;
+  });
+  const legend = items
+    .map(
+      (it, i) =>
+        `<span class="lg"><i style="background:${chartColors[i % chartColors.length]}"></i>${h(it.label)} · ${it.qty}</span>`,
+    )
+    .join("");
+  return `<div class="donut"><svg viewBox="0 0 180 180" role="img" aria-label="环形图">${segs}<text x="90" y="86" class="donut-num">${total}</text><text x="90" y="104" class="donut-cap">共 ${items.reduce((s, i) => s + i.qty, 0)}</text></svg><div class="legend">${legend}</div></div>`;
+}
+function lineChart(points) {
+  const W = 480,
+    H = 160,
+    pad = 30;
+  const max = Math.max(1, ...points.map((p) => p.qty));
+  const step = (W - pad * 2) / Math.max(1, points.length - 1);
+  const xy = points.map((p, i) => [pad + i * step, H - 24 - (p.qty / max) * (H - 50)]);
+  const path = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+  const dots = xy.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="#2f6f4f"><title>${points[i].day} ${points[i].qty}</title></circle>`).join("");
+  const labels = points
+    .map(
+      (p, i) =>
+        `<text x="${(pad + i * step).toFixed(1)}" y="${H - 4}" class="axis">${h(String(p.day).slice(5))}</text>`,
+    )
+    .join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="折线图"><path d="${path}" fill="none" stroke="#2f6f4f" stroke-width="2.5"/>${dots}${labels}</svg>`;
+}
+function adminMap(d, sel) {
+  const pts = d.points || [];
+  if (!pts.length) return '<p class="empty">暂无带坐标的作业区点位。</p>';
+  const lats = pts.map((p) => p.lat),
+    lngs = pts.map((p) => p.lng);
+  let minLat = Math.min(...lats),
+    maxLat = Math.max(...lats),
+    minLng = Math.min(...lngs),
+    maxLng = Math.max(...lngs);
+  if (maxLat - minLat < 0.002) {
+    minLat -= 0.001;
+    maxLat += 0.001;
+  }
+  if (maxLng - minLng < 0.002) {
+    minLng -= 0.001;
+    maxLng += 0.001;
+  }
+  const W = 640,
+    H = 340,
+    pad = 40;
+  const x = (lng) => pad + ((lng - minLng) / (maxLng - minLng)) * (W - pad * 2);
+  const y = (lat) => pad + ((maxLat - lat) / (maxLat - minLat)) * (H - pad * 2);
+  const byTask = {};
+  for (const p of pts) (byTask[p.task_id] ||= []).push(p);
+  const titles = {};
+  for (const a of d.areas || []) titles[a.task_id] = a.title;
+  const pal = ["#2f6f4f", "#c77d33", "#4f6fae", "#8a5a9e"];
+  let markers = "",
+    labels = "",
+    i = 0;
+  for (const [tid, list] of Object.entries(byTask)) {
+    const color = pal[i++ % pal.length];
+    list.forEach((p, j) => {
+      const fill = { VERIFIED: "#2f8f5f", EXCEPTION: "#d99a3e", APPROVED: "#4f6fae" }[p.result_code] || color;
+      const cx = x(p.lat ? p.lng : 0),
+        cy = y(p.lat);
+      markers += `<circle class="${sel === tid ? "hit" : ""}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7" fill="${fill}" stroke="#fff" stroke-width="2" data-act="area-pick" data-id="${h(tid)}"><title>${h(p.label)}（${h(states[p.result_code] || "未采集")}）</title></circle>`;
+      if (j === 0)
+        labels += `<text class="map-label ${sel === tid ? "hit" : ""}" x="${(cx + 8).toFixed(1)}" y="${(cy - 8).toFixed(1)}" data-act="area-pick" data-id="${h(tid)}">${h(titles[tid] || "")}</text>`;
+    });
+  }
+  return `<svg class="map" viewBox="0 0 ${W} ${H}" role="img" aria-label="作业区点位地图">${labels}${markers}</svg>`;
+}
+function areaPanel(d, id) {
+  const t = (d.areas || []).find((a) => a.task_id === id);
+  if (!t) return "";
+  const pts = (d.points || []).filter((p) => p.task_id === id);
+  return `<div class="area-detail"><div class="section-head"><h3>${h(t.title)}</h3>${badge(t.state_code)}</div><p class="hint">${h(t.area_name)} · 计划点 ${t.point_count} 个 · 已采集 ${t.visit_count} 个 · <a href="#task/${h(t.task_id)}">进入任务详情</a></p><div class="area-table">${pts.map((p) => `<div class="area-row"><span>${h(p.label)}</span><span class="mono">${Number(p.lng).toFixed(6)}, ${Number(p.lat).toFixed(6)}</span><span class="tag">${p.source_type ? h(states[p.source_type] || p.source_type) : "未采集"}</span><span class="tag ${["EXCEPTION", "RETURNED"].includes(p.result_code) ? "warn" : ""}">${p.result_code ? h(states[p.result_code] || p.result_code) : "—"}</span></div>`).join("")}</div></div>`;
 }
 function credits() {
   return (
@@ -209,7 +415,7 @@ function roles() {
       )
       .join(
         "",
-      )}</div><div class="actions"><button class="btn small" data-act="account">使用个人账号</button>${state.user ? '<button class="btn small" data-act="logout">退出登录</button>' : ""}${state.user?.role === "ADMIN" ? '<a class="btn small" href="#admin" data-act="close">统计与日志</a>' : ""}</div>`,
+      )}</div><div class="actions"><button class="btn small" data-act="account">使用个人账号</button>${state.user?.role === "OBSERVER" ? '<button class="btn small" data-act="expert-apply">申请成为专家</button>' : ""}${state.user ? '<button class="btn small" data-act="logout">退出登录</button>' : ""}${state.user?.role === "ADMIN" ? '<a class="btn small" href="#admin" data-act="close">统计与日志</a>' : ""}</div>`,
   );
 }
 async function switchRole(key, target) {
@@ -272,7 +478,7 @@ function upload(id = "") {
   }
   modal(
     "识别自然照片",
-    `<form id="upload-form" class="form-stack"><label class="drop" id="drop"><span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片"></label><div><span class="hint">或者用公开样片试试</span><div class="pick-samples">${["kingfisher", "ginkgo", "lotus", "hoopoe"].map((k) => `<button type="button" data-act="pick" data-id="${k}"><img src="${lookup(k).photo}" alt="">${h(lookup(k).cn)}</button>`).join("")}<button type="button" data-act="pick" data-id="seed-closeup"><img src="/challenge/seed.jpg" alt="">种子特写</button></div></div><label class="field">观察说明（选填）<textarea name="note" maxlength="1200" placeholder="在哪里看到的？有什么特征？"></textarea></label><button class="btn primary" type="submit">${ico("scan")}${state.user ? "开始识别" : "以观察者身份识别"}</button><p class="hint" id="infer-hint">照片在本机识别，结果会存入当前账号的观察手记。</p></form>`,
+    `<form id="upload-form" class="form-stack"><label class="drop" id="drop"><span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片"></label><div><span class="hint">或者用公开样片试试</span><div class="pick-samples">${["kingfisher", "ginkgo", "lotus", "hoopoe"].map((k) => `<button type="button" data-act="pick" data-id="${k}"><img src="${lookup(k).photo}" alt="">${h(lookup(k).cn)}</button>`).join("")}<button type="button" data-act="pick" data-id="seed-closeup"><img src="/challenge/seed.jpg" alt="">种子特写</button></div></div>${state.user ? '<label class="field">观察说明（选填）<textarea name="note" maxlength="1200" placeholder="在哪里看到的？有什么特征？"></textarea></label>' : ""}<button class="btn primary" type="submit">${ico("scan")}${state.user ? "开始识别" : "试用识别（不保存）"}</button><p class="hint" id="infer-hint">${state.user ? "照片在本机识别，结果会存入当前账号的观察手记。" : "游客试用仅在本机计算候选，不写入任何业务数据；登录后可保存观察并请专家复核。"}</p></form>`,
   );
   updatePick();
   const drop = $("#drop");
@@ -291,9 +497,9 @@ function upload(id = "") {
 async function submitUpload(form) {
   const file = chosenFile;
   const sample = chosenSample;
-  const note = form.elements.note.value;
+  const note = form.elements.note?.value || "";
   if (!file && !sample) throw Error("请先选择一张照片或样图");
-  $("#infer-hint").textContent = "正在本机分析照片并保存候选…";
+  $("#infer-hint").textContent = "正在本机分析照片…";
   const fd = new FormData();
   if (file) {
     fd.append("file", file);
@@ -304,15 +510,17 @@ async function submitUpload(form) {
   } else {
     fd.append("sample", sample);
   }
+  if (!state.user) {
+    const d = await api("/try", { method: "POST", body: fd });
+    const formEl = $("#upload-form");
+    if (formEl) formEl.outerHTML = trialResult(d);
+    return;
+  }
   fd.append(
     "note",
     note ||
       (sample === seedSample ? "种子特写 · 摄影 Douglas Goldman，CC BY-SA，iNaturalist 照片 343545534。" : ""),
   );
-  if (!state.user) {
-    await post("/session/login", { username: "observer", password: "SenZhi2026!" });
-    await refresh();
-  }
   const o = await api("/observations", { method: "POST", body: fd });
   toast("识别完成，观察已保存");
   if (!$("#dialog").open || form !== $("#upload-form")) return;
@@ -328,6 +536,12 @@ async function recordList(queue) {
       ])
     );
   const data = await api(`/observations?queue=${queue}&offset=${state.offset}`);
+  const sel = state.selIds;
+  const selCount = data.items.filter((o) => sel.has(o.id)).length;
+  const allChecked = data.items.length > 0 && data.items.every((o) => sel.has(o.id));
+  const selBar = queue
+    ? ""
+    : `<div class="selbar"><label class="checkline"><input type="checkbox" id="sel-all" ${allChecked ? "checked" : ""} aria-label="全选本页">全选本页</label><span class="hint">已选 ${selCount} 条</span><button class="btn small danger" data-act="batch-del" data-kind="观察记录" data-path="/observations/batch-delete" data-note="删除后记录不再显示，历史复核事件与证据仍保留在数据库中。" ${selCount ? "" : "disabled"}>批量删除</button></div>`;
   return (
     title(
       queue ? "专家复核" : "我的观察",
@@ -337,7 +551,7 @@ async function recordList(queue) {
       queue ? "" : `<button class="btn primary" data-act="upload">${ico("upload")}上传照片</button>`,
     ) +
     (data.items.length
-      ? entries(data.items)
+      ? selBar + entries(data.items, queue ? null : sel)
       : `<div class="empty">${flowIcon(queue ? "check" : "book")}<b>${queue ? "暂时没有送来的观察" : "还没有观察记录"}</b><p>${queue ? "观察者可以从任一识别结果发起复核。" : "用一张自己的照片，或从教学样片开始。"}</p><button class="btn" data-act="${queue ? "switch" : "upload"}" ${queue ? 'data-role="observer" data-target="home"' : ""}>${queue ? "切换到观察者" : "选择照片"}</button></div>`) +
     `<div class="subbar"><span class="hint">共 ${data.total} 条</span>${state.offset ? '<button class="chip" data-act="prev">上一页</button>' : ""}${data.total > state.offset + 20 ? '<button class="chip" data-act="next">下一页</button>' : ""}${!queue ? '<a class="textlink" href="/notebook">查看可编辑的 JSP 手记</a>' : ""}</div>`
   );
@@ -364,6 +578,21 @@ function observation(o) {
     `<div class="layout2"><div class="pile"><section class="panel"><img class="detail-img" src="/api/observations/${o.id}/photo" alt="原始观察照片"><p class="caption">${sample ? `教学样片 · ${h(sample.credit)} · <a href="${h(sample.photo_source)}" target="_blank" rel="noreferrer">原图</a>` : "观察者上传的照片"}${o.original_available ? ' · <a href="/api/observations/' + o.id + '/original">下载原文件</a>' : ""}</p>${o.note ? `<h3 class="mt">观察说明</h3><p>${h(o.note)}</p>` : ""}</section><section class="panel"><h2>处理记录</h2><ol class="timeline">${o.events.map((e) => `<li><b>${h(verbs[e.event_type] || e.event_type)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p>${e.has_photo ? `<a target="_blank" href="/api/observations/${o.id}/photo?event=${e.id}"><img src="/api/observations/${o.id}/photo?event=${e.id}" alt="补充照片"></a>` : ""}</li>`).join("")}</ol></section></div><div class="pile"><section class="panel"><div class="section-head"><h2>识别候选</h2><span class="tag">本地 CLIP</span></div>${o.uncertain ? '<div class="notice">这张照片可能超出图鉴范围，或几个候选难以区分。建议补拍细节或请专家复核。</div>' : ""}<div>${o.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint">分数是图像与物种描述的余弦相似度。候选范围为本地图鉴 ${state.catalog.length} 种。</p></section><section class="panel"><h2>专家复核</h2>${o.conclusion_name ? `<p>专家确认物种为 <strong>${h(o.conclusion_name)}</strong>。原始模型候选保留在上方。</p>` : `<p>${h({ SAVED: "有疑问可以连同原图发给鉴定专家。", PENDING: "已送达周老师的复核工作台。", MORE: "请根据处理记录里的意见补材料。", UNRESOLVED: "现有证据尚不足以确认到物种。" }[o.state_code] || "")}</p>`}${actions}${switcher ? `<div class="actions">${switcher}</div>` : ""}</section></div></div>`
   );
 }
+function confirmBatch(kind, count, note, path, ids) {
+  modal(
+    "确认批量删除",
+    `<p class="hint">即将删除 <b>${count}</b> 条${h(kind)}。${h(note)}</p><p class="hint">服务端将逐项校验角色、数据归属与关联约束，并返回成功与失败明细。</p><div class="actions"><button class="btn" data-act="close">取消</button><button class="btn danger" data-act="do-batch">确认删除</button></div>`,
+  );
+  const cleanPath = String(path).replace(/^\/api/, "");
+  state.pendingBatch = async () => {
+    const res = await post(cleanPath, { ids });
+    const bad = (res.results || []).find((r) => !r.ok);
+    toast(`成功 ${res.okCount} 条${res.failCount ? `，失败 ${res.failCount} 条：${h(bad?.reason || "")}` : ""}`);
+    state.selIds.clear();
+    closeModal();
+    await render();
+  };
+}
 async function notices() {
   if (!state.user) {
     roles();
@@ -373,24 +602,44 @@ async function notices() {
   modal(
     "站内通知",
     list.length
-      ? `<div class="role-list">${list.map((n) => `<button class="role-card" data-act="notice-open" data-id="${n.id}" data-target="obs/${h(n.target_id)}"><span class="tag">${n.is_read ? "已读" : "未读"}</span><span><b>${h(n.body)}</b><small>${h(n.created)}</small></span></button>`).join("")}</div>`
+      ? `<div class="role-list">${list.map((n) => `<div class="role-card"><button class="role-main" data-act="notice-open" data-id="${n.id}" data-target="obs/${h(n.target_id)}"><span class="tag">${n.is_read ? "已读" : "未读"}</span><span><b>${h(n.body)}</b><small>${h(n.created)}</small></span></button><button class="iconbtn" data-act="notice-del" data-id="${n.id}" aria-label="删除通知">${ico("x")}</button></div>`).join("")}</div>`
       : '<p class="hint">专家答复及补材料提醒会出现在这里。</p>',
   );
 }
 async function admin() {
-  if (state.user?.role !== "ADMIN") return title("统计与日志") + gate("管理员可查看全局数据", ["admin"]);
-  const d = await api("/admin");
+  if (state.user?.role !== "ADMIN") return title("系统概览") + gate("管理员可查看全局数据", ["admin"]);
+  const [d, applies, dbv, acc] = await Promise.all([
+    api("/admin"),
+    api("/admin/applies"),
+    api(`/admin/db?table=${encodeURIComponent(state.adminDb)}`),
+    api(`/admin/accounts?q=${encodeURIComponent(state.adminAccQ)}&offset=${state.adminAccOffset}`),
+  ]);
+  if (!state.adminArea && d.areas?.length) state.adminArea = d.areas[0].task_id;
+  const day = 7;
+  const trend = Array.from({ length: day }, (_, i) => {
+    const dt = new Date(Date.now() - (day - 1 - i) * 86400000);
+    const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+    return { day: key, qty: (d.trend || []).find((t) => t.ds === key)?.qty || 0 };
+  });
   return (
-    title("统计与日志", "数字来自当前演示库。") +
+    title("系统概览", `统计口径来自本机演示库 · 统计时间 ${h(d.statTime)}`) +
     `<div class="metric-grid">${[
-      ["物种", d.species],
-      ["观察", d.records],
+      ["物种档案", `${d.species}<small>动物 ${d.animals} · 植物 ${d.plants}</small>`],
+      ["观察记录", `${d.records}<small>待复核 ${d.pending}</small>`],
       ["调查任务", d.tasks],
+      ["注册账号", d.accounts],
     ]
-      .map((v) => `<div class="panel"><small>${v[0]}</small><b>${v[1]}</b></div>`)
-      .join(
-        "",
-      )}</div><section class="panel mt"><h2>观察状态</h2><div class="subbar">${d.statuses.map((s) => `<span class="tag">${h(states[s.state_code])} · ${s.qty}</span>`).join("") || "尚无观察"}</div></section><section class="panel mt"><h2>最近操作</h2><ol class="timeline">${d.logs.map((l) => `<li><b>${h(l.action_name)}</b><p>${h(l.who)} · ${h(l.created)}</p></li>`).join("") || "<li>尚无记录</li>"}</ol></section>`
+      .map((v) => `<div class="panel stat"><small>${v[0]}</small><b>${v[1]}</b></div>`)
+      .join("")}</div>
+    <div class="chart-row"><section class="panel chart-card"><h2>动物 / 植物占比</h2>${donutChart([{ label: "动物", qty: d.animals }, { label: "植物", qty: d.plants }])}</section><section class="panel chart-card"><h2>观察记录状态分布</h2>${barChart((d.statuses || []).map((s) => ({ label: states[s.state_code] || s.state_code, qty: s.qty })))}</section></div>
+    <div class="chart-row"><section class="panel chart-card"><h2>近 7 日新增观察</h2>${lineChart(trend)}</section><section class="panel chart-card"><h2>任务状态</h2>${barChart((d.taskStatuses || []).map((s) => ({ label: states[s.state_code] || s.state_code, qty: s.qty })))}</section></div>
+    <section class="panel mt"><h2>作业区点位分布</h2><p class="hint">点位坐标来自数据库 field_point 表（WGS84）。点击点位或名称可联动下方明细。</p>${adminMap(d, state.adminArea)}${areaPanel(d, state.adminArea)}</section>
+    <section class="panel mt"><h2>专家申请审核</h2>${applies.length ? applies.map((p) => `<div class="apply-row"><div class="names"><strong>${h(p.display_name)} · ${h(p.direction)}</strong><small>${h(p.intro)}</small><small class="hint">${h(p.created)}${p.review_note ? " · 意见：" + h(p.review_note) : ""}</small></div>${p.state_code === "PENDING" ? `<div class="actions"><button class="btn small" data-act="apply-review" data-id="${p.id}" data-approve="1">通过授权</button><button class="btn small" data-act="apply-review" data-id="${p.id}" data-approve="0">退回</button></div>` : `<span class="tag">${p.state_code === "APPROVED" ? "已授权" : "已退回"}</span>`}</div>`).join("") : '<p class="hint">暂无专家申请。注册用户在角色菜单中可提交申请。</p>'}</section>
+    <section class="panel mt"><div class="section-head"><h2>账号管理</h2><label class="search">${ico("search")}<input id="acc-search" type="search" placeholder="搜索账号或姓名，回车查询" value="${h(state.adminAccQ)}"></label></div><div class="selbar"><span class="hint">已选 ${acc.items.filter((x) => state.selIds.has(x.id)).length} 个</span><button class="btn small danger" data-act="batch-del" data-kind="账号" data-path="/api/admin/accounts/batch-delete" data-note="删除后账号无法登录，其历史记录保留；不能删除最后一个有效超级管理员。" ${acc.items.some((x) => state.selIds.has(x.id)) ? "" : "disabled"}>批量删除</button></div><div class="acc-list">${acc.items.map((row) => `<div class="acc-row"><label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(row.id)}" ${state.selIds.has(row.id) ? "checked" : ""} aria-label="选择账号"></label><span class="names"><strong>${h(row.display_name)} <small class="latin">${h(row.username)}</small></strong><small>${h(roleName[row.role_code] || row.role_code)} · ${h(row.org_code)} · ${h(row.created)}</small></span>${row.deleted ? '<span class="tag">已删除</span>' : row.disabled ? '<span class="tag warn">已停用</span>' : ""}<button class="btn small" data-act="acc-toggle" data-id="${h(row.id)}" data-disabled="${row.disabled}" ${row.deleted ? "disabled" : ""}>${row.disabled ? "恢复" : "停用"}</button><button class="btn small danger" data-act="acc-del-one" data-id="${h(row.id)}" ${row.deleted ? "disabled" : ""}>删除</button></div>`).join("") || '<p class="hint">没有匹配的账号。</p>'}</div><div class="subbar"><span class="hint">共 ${acc.total} 个账号</span>${state.adminAccOffset ? '<button class="chip" data-act="acc-prev">上一页</button>' : ""}${acc.total > state.adminAccOffset + 20 ? '<button class="chip" data-act="acc-next">下一页</button>' : ""}</div></section>
+    <section class="panel mt"><div class="section-head"><h2>物种档案管理</h2><span class="hint">逻辑删除，历史候选与观察不受影响</span></div><div class="selbar"><span class="hint">已选 ${state.catalog.filter((s) => state.selIds.has(s.id)).length} 种</span><button class="btn small danger" data-act="batch-del" data-kind="物种档案" data-path="/api/admin/species/batch-delete" data-note="删除后物种不再出现在图鉴与分类目录，已产生的识别候选与观察记录保留。" ${state.catalog.some((s) => state.selIds.has(s.id)) ? "" : "disabled"}>批量删除</button></div><div class="acc-list">${state.catalog.map((s) => `<div class="acc-row"><label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(s.id)}" ${state.selIds.has(s.id) ? "checked" : ""} aria-label="选择物种"></label><img class="acc-img" src="${h(s.photo)}" alt=""><span class="names"><strong>${h(s.cn)} <small class="latin">${h(s.latin)}</small></strong><small>${h(s.kind)} · ${h(s.family)}</small></span><a class="textlink" href="#species/${h(s.id)}">查看档案</a></div>`).join("")}</div></section>
+    <section class="panel mt"><div class="section-head"><h2>数据库浏览</h2><span class="hint">查询时间 ${h(dbv.time)} · <button class="textlink" data-act="refresh-db">刷新数据</button></span></div><label class="field">选择数据表 <select id="db-table">${dbv.tables.map((t) => `<option value="${h(t)}" ${t === dbv.name ? "selected" : ""}>${h(t)}</option>`).join("")}</select></label><div class="db-scroll"><table class="db-table"><thead><tr>${Object.keys(dbv.rows[0] || {}).map((k) => `<th>${h(k)}</th>`).join("")}</tr></thead><tbody>${dbv.rows.map((row) => `<tr>${Object.keys(row).map((k) => `<td>${h(row[k])}</td>`).join("")}</tr>`).join("")}</tbody></table><p class="hint">${dbv.rows.length ? `显示 ${dbv.rows.length} 行（最多 100 行）· BLOB 为二进制图片数据` : "该表暂无数据"}</p></div></section>
+    <section class="panel mt"><h2>最近观察</h2><div class="entry-list">${(d.recent || []).map((o) => `<a class="entry" href="#obs/${h(o.id)}"><div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a>`).join("") || '<p class="hint">暂无观察记录</p>'}</div></section>
+    <section class="panel mt"><h2>最近操作</h2><ol class="timeline">${d.logs.map((l) => `<li><b>${h(l.action_name)}</b><p>${h(l.who)} · ${h(l.created)}</p></li>`).join("") || "<li>尚无记录</li>"}</ol></section>`
   );
 }
 async function render() {
@@ -406,6 +655,9 @@ async function render() {
         break;
       case "atlas":
         html = atlas();
+        break;
+      case "taxonomy":
+        html = await taxonomyPage();
         break;
       case "species":
         html = atlasItem(id);
@@ -501,6 +753,79 @@ document.addEventListener("click", (e) => {
         state.filter = b.dataset.val;
         await render();
         break;
+      case "taxon-toggle":
+        if (state.taxonOpen.has(b.dataset.id)) state.taxonOpen.delete(b.dataset.id);
+        else state.taxonOpen.add(b.dataset.id);
+        await render();
+        break;
+      case "taxon-pick":
+        state.taxonSel = state.taxonSel === b.dataset.id ? "" : b.dataset.id;
+        await render();
+        break;
+      case "taxon-open":
+        document.querySelector(".taxo-wrap")?.classList.add("open");
+        break;
+      case "taxon-close":
+        document.querySelector(".taxo-wrap")?.classList.remove("open");
+        break;
+      case "area-pick":
+        state.adminArea = b.dataset.id;
+        await render();
+        break;
+      case "apply-review":
+        await post(`/admin/applies/${b.dataset.id}/review`, {
+          approve: b.dataset.approve === "1",
+          note: b.dataset.approve === "1" ? "管理员已审核专业方向" : window.prompt("退回原因（可空）") || "",
+        });
+        toast(b.dataset.approve === "1" ? "已授权该账号为鉴定专家" : "申请已退回");
+        await render();
+        break;
+      case "expert-apply":
+        expertApply();
+        break;
+      case "refresh-db":
+        await render();
+        break;
+      case "sel-one": {
+        const sid = b.dataset.id;
+        if (state.selIds.has(sid)) state.selIds.delete(sid);
+        else state.selIds.add(sid);
+        await render();
+        break;
+      }
+      case "batch-del": {
+        const ids = [...state.selIds];
+        if (!ids.length) return;
+        confirmBatch(b.dataset.kind, ids.length, b.dataset.note || "", b.dataset.path, ids);
+        break;
+      }
+      case "do-batch": {
+        const fn = state.pendingBatch;
+        state.pendingBatch = null;
+        if (fn) await fn();
+        break;
+      }
+      case "notice-del":
+        await post("/notices/batch-delete", { ids: [b.dataset.id] });
+        toast("通知已删除");
+        await notices();
+        break;
+      case "acc-toggle":
+        await post(`/admin/accounts/${b.dataset.id}/toggle`, { disabled: b.dataset.disabled !== "true" });
+        toast(b.dataset.disabled === "true" ? "账号已恢复" : "账号已停用");
+        await render();
+        break;
+      case "acc-del-one":
+        confirmBatch("账号", 1, "删除后账号无法登录，其历史记录保留；不能删除最后一个有效超级管理员。", "/api/admin/accounts/batch-delete", [b.dataset.id]);
+        break;
+      case "acc-prev":
+        state.adminAccOffset = Math.max(0, state.adminAccOffset - 20);
+        await render();
+        break;
+      case "acc-next":
+        state.adminAccOffset += 20;
+        await render();
+        break;
       case "prev":
         state.offset = Math.max(0, state.offset - 20);
         await render();
@@ -536,9 +861,33 @@ document.addEventListener("input", (e) => {
 document.addEventListener("compositionend", (e) => {
   if (e.target.id === "atlas-search") updateAtlasResults(e.target);
 });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.id === "taxon-search") {
+    e.preventDefault();
+    if (!e.isComposing) updateTaxonSearch(e.target);
+  }
+  if (e.key === "Enter" && e.target.id === "acc-search") {
+    e.preventDefault();
+    if (!e.isComposing) {
+      state.adminAccQ = e.target.value;
+      state.adminAccOffset = 0;
+      void render();
+    }
+  }
+});
 document.addEventListener("change", (e) => {
   if (e.target.closest("#reply-form") && e.target.name === "action")
     $("#conclusion-field").hidden = e.target.value !== "CONFIRMED";
+  if (e.target.id === "db-table") {
+    state.adminDb = e.target.value;
+    void render();
+  }
+  if (e.target.id === "sel-all") {
+    const ids = [...document.querySelectorAll('[data-act="sel-one"]')].map((c) => c.dataset.id);
+    if (e.target.checked) ids.forEach((id) => state.selIds.add(id));
+    else ids.forEach((id) => state.selIds.delete(id));
+    void render();
+  }
 });
 document.addEventListener("submit", (e) => {
   const form = e.target;
@@ -570,6 +919,11 @@ document.addEventListener("submit", (e) => {
         await api("/observations/" + id + "/supplement", { method: "POST", body: new FormData(form) });
         toast("补充材料已送达");
         break;
+      case "expert-apply-form":
+        await post("/expert/apply", values);
+        toast("申请已提交，等待管理员审核");
+        closeModal();
+        return;
       default:
         await fieldSubmit(form);
         return;
@@ -580,6 +934,7 @@ document.addEventListener("submit", (e) => {
 });
 window.addEventListener("hashchange", () => {
   state.offset = 0;
+  state.selIds.clear();
   closeModal();
   window.scrollTo(0, 0);
   void render();

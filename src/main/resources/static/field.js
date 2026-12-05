@@ -7,7 +7,13 @@ async function fieldPage() {
   if (!allowed) body = gate("用队员或带队人身份体验教学走查", ["ranger", "manager"]);
   else {
     const tasks = await api("/field/tasks");
-    body = `<div class="section-head"><h2>本单位任务</h2>${state.user.role !== "RANGER" ? '<button class="btn primary" data-act="new-task">发布走查任务</button>' : ""}</div><div class="entry-list">${tasks.map((t) => `<a class="entry" href="#task/${t.id}">${flowIcon("map")}<div class="names"><strong>${h(t.title)}</strong><small>${h(t.area_name)} · ${t.points} 个计划点</small></div>${badge(t.state_code)}${ico("arrow")}</a>`).join("") || '<p class="empty">本单位还没有任务。</p>'}</div>`;
+    const mgr = state.user.role !== "RANGER";
+    const selCount = tasks.filter((t) => state.selIds.has(t.id)).length;
+    const allChecked = tasks.length > 0 && tasks.every((t) => state.selIds.has(t.id));
+    const selBar = mgr
+      ? `<div class="selbar"><label class="checkline"><input type="checkbox" id="sel-all" ${allChecked ? "checked" : ""} aria-label="全选本页">全选本页</label><span class="hint">已选 ${selCount} 项</span><button class="btn small danger" data-act="batch-del" data-kind="调查任务（归档）" data-path="/api/field/tasks/batch-delete" data-note="归档后任务不再显示，点位、采集证据与事件记录仍保留在数据库中。" ${selCount ? "" : "disabled"}>批量归档</button></div>`
+      : "";
+    body = `<div class="section-head"><h2>本单位任务</h2>${state.user.role !== "RANGER" ? '<button class="btn primary" data-act="new-task">发布走查任务</button>' : ""}</div>${selBar}<div class="entry-list">${tasks.map((t) => `<div class="entry-row">${mgr ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(t.id)}" ${state.selIds.has(t.id) ? "checked" : ""} aria-label="选择任务"></label>` : ""}<a class="entry" href="#task/${t.id}">${flowIcon("map")}<div class="names"><strong>${h(t.title)}</strong><small>${h(t.area_name)} · ${t.points} 个计划点</small></div>${badge(t.state_code)}${ico("arrow")}</a></div>`).join("") || '<p class="empty">本单位还没有任务。</p>'}</div>`;
   }
   return (
     title("调查任务", "从一张点位清单开始，把每一次到访留下来。") + intro + `<section class="mt">${body}</section>`

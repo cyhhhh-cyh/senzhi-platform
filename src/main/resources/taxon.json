@@ -1,0 +1,212 @@
+[
+  {"id":"plantae","name":"植物界","latin":"Plantae","rank":"界","source":"中国生物物种名录(2024版)","children":[
+    {"id":"ginkgophyta","name":"银杏门","latin":"Ginkgophyta","rank":"门","children":[
+      {"id":"ginkgopsida","name":"银杏纲","latin":"Ginkgopsida","rank":"纲","children":[
+        {"id":"ginkgoales","name":"银杏目","latin":"Ginkgoales","rank":"目","children":[
+          {"id":"ginkgoaceae","name":"银杏科","latin":"Ginkgoaceae","rank":"科","children":[
+            {"id":"ginkgo-gen","name":"银杏属","latin":"Ginkgo","rank":"属","children":[
+              {"id":"sp-ginkgo","species":"ginkgo","name":"银杏","latin":"Ginkgo biloba","rank":"种"}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]},
+    {"id":"angiospermae","name":"被子植物门","latin":"Angiospermae","rank":"门","children":[
+      {"id":"magnoliopsida","name":"木兰纲","latin":"Magnoliopsida","rank":"纲","children":[
+        {"id":"proteales","name":"山龙眼目","latin":"Proteales","rank":"目","children":[
+          {"id":"nelumbonaceae","name":"莲科","latin":"Nelumbonaceae","rank":"科","children":[
+            {"id":"nelumbo-gen","name":"莲属","latin":"Nelumbo","rank":"属","children":[
+              {"id":"sp-lotus","species":"lotus","name":"莲","latin":"Nelumbo nucifera","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"magnoliales","name":"木兰目","latin":"Magnoliales","rank":"目","children":[
+          {"id":"magnoliaceae","name":"木兰科","latin":"Magnoliaceae","rank":"科","children":[
+            {"id":"yulania-gen","name":"玉兰属","latin":"Yulania","rank":"属","children":[
+              {"id":"sp-magnolia","species":"magnolia","name":"玉兰","latin":"Magnolia denudata","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"rosales","name":"蔷薇目","latin":"Rosales","rank":"目","children":[
+          {"id":"rosaceae","name":"蔷薇科","latin":"Rosaceae","rank":"科","children":[
+            {"id":"rosa-gen","name":"蔷薇属","latin":"Rosa","rank":"属","children":[
+              {"id":"sp-rose","species":"rose","name":"月季","latin":"Rosa chinensis","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"myrtales","name":"桃金娘目","latin":"Myrtales","rank":"目","children":[
+          {"id":"lythraceae","name":"千屈菜科","latin":"Lythraceae","rank":"科","children":[
+            {"id":"lagerstroemia-gen","name":"紫薇属","latin":"Lagerstroemia","rank":"属","children":[
+              {"id":"sp-crape","species":"crape","name":"紫薇","latin":"Lagerstroemia indica","rank":"种"}
+            ]},
+            {"id":"punica-gen","name":"石榴属","latin":"Punica","rank":"属","children":[
+              {"id":"sp-pomegranate","species":"pomegranate","name":"石榴","latin":"Punica granatum","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"sapindales","name":"无患子目","latin":"Sapindales","rank":"目","children":[
+          {"id":"sapindaceae","name":"无患子科","latin":"Sapindaceae","rank":"科","children":[
+            {"id":"acer-gen","name":"槭属","latin":"Acer","rank":"属","children":[
+              {"id":"sp-maple","species":"maple","name":"鸡爪槭","latin":"Acer palmatum","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"ericales","name":"杜鹃花目","latin":"Ericales","rank":"目","children":[
+          {"id":"ebenaceae","name":"柿科","latin":"Ebenaceae","rank":"科","children":[
+            {"id":"diospyros-gen","name":"柿属","latin":"Diospyros","rank":"属","children":[
+              {"id":"sp-persimmon","species":"persimmon","name":"柿","latin":"Diospyros kaki","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"asterales","name":"菊目","latin":"Asterales","rank":"目","children":[
+          {"id":"asteraceae","name":"菊科","latin":"Asteraceae","rank":"科","children":[
+            {"id":"helianthus-gen","name":"向日葵属","latin":"Helianthus","rank":"属","children":[
+              {"id":"sp-sunflower","species":"sunflower","name":"向日葵","latin":"Helianthus annuus","rank":"种"}
+            ]},
+            {"id":"bellis-gen","name":"雏菊属","latin":"Bellis","rank":"属","children":[
+              {"id":"sp-daisy","species":"daisy","name":"雏菊","latin":"Bellis perennis","rank":"种"}
+            ]},
+            {"id":"taraxacum-gen","name":"蒲公英属","latin":"Taraxacum","rank":"属","children":[
+              {"id":"sp-dandelion","species":"dandelion","name":"药用蒲公英","latin":"Taraxacum officinale","rank":"种"}
+            ]},
+            {"id":"echinacea-gen","name":"松果菊属","latin":"Echinacea","rank":"属","children":[
+              {"id":"sp-coneflower","species":"coneflower","name":"紫松果菊","latin":"Echinacea purpurea","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"malpighiales","name":"金虎尾目","latin":"Malpighiales","rank":"目","children":[
+          {"id":"salicaceae","name":"杨柳科","latin":"Salicaceae","rank":"科","children":[
+            {"id":"salix-gen","name":"柳属","latin":"Salix","rank":"属","children":[
+              {"id":"sp-willow","species":"willow","name":"垂柳","latin":"Salix babylonica","rank":"种"}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]},
+    {"id":"gymnospermae","name":"裸子植物门","latin":"Gymnospermae","rank":"门","children":[
+      {"id":"pinopsida","name":"松纲","latin":"Pinopsida","rank":"纲","children":[
+        {"id":"pinales","name":"松目","latin":"Pinales","rank":"目","children":[
+          {"id":"pinaceae","name":"松科","latin":"Pinaceae","rank":"科","children":[
+            {"id":"pinus-gen","name":"松属","latin":"Pinus","rank":"属","children":[
+              {"id":"sp-pine","species":"pine","name":"白皮松","latin":"Pinus bungeana","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"cupressales","name":"柏目","latin":"Cupressales","rank":"目","children":[
+          {"id":"cupressaceae","name":"柏科","latin":"Cupressaceae","rank":"科","children":[
+            {"id":"metasequoia-gen","name":"水杉属","latin":"Metasequoia","rank":"属","children":[
+              {"id":"sp-redwood","species":"redwood","name":"水杉","latin":"Metasequoia glyptostroboides","rank":"种"}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]}
+  ]},
+  {"id":"animalia","name":"动物界","latin":"Animalia","rank":"界","source":"中国生物物种名录(2024版)","children":[
+    {"id":"chordata","name":"脊索动物门","latin":"Chordata","rank":"门","children":[
+      {"id":"aves","name":"鸟纲","latin":"Aves","rank":"纲","children":[
+        {"id":"coraciiformes","name":"佛法僧目","latin":"Coraciiformes","rank":"目","children":[
+          {"id":"alcedinidae","name":"翠鸟科","latin":"Alcedinidae","rank":"科","children":[
+            {"id":"alcedo-gen","name":"翠鸟属","latin":"Alcedo","rank":"属","children":[
+              {"id":"sp-kingfisher","species":"kingfisher","name":"普通翠鸟","latin":"Alcedo atthis","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"passeriformes","name":"雀形目","latin":"Passeriformes","rank":"目","children":[
+          {"id":"pycnonotidae","name":"鹎科","latin":"Pycnonotidae","rank":"科","children":[
+            {"id":"pycnonotus-gen","name":"鹎属","latin":"Pycnonotus","rank":"属","children":[
+              {"id":"sp-bulbul","species":"bulbul","name":"白头鹎","latin":"Pycnonotus sinensis","rank":"种"}
+            ]}
+          ]},
+          {"id":"corvidae","name":"鸦科","latin":"Corvidae","rank":"科","children":[
+            {"id":"pica-gen","name":"鹊属","latin":"Pica","rank":"属","children":[
+              {"id":"sp-magpie","species":"magpie","name":"东方喜鹊","latin":"Pica serica","rank":"种"}
+            ]}
+          ]},
+          {"id":"passeridae","name":"雀科","latin":"Passeridae","rank":"科","children":[
+            {"id":"passer-gen","name":"麻雀属","latin":"Passer","rank":"属","children":[
+              {"id":"sp-sparrow","species":"sparrow","name":"麻雀","latin":"Passer montanus","rank":"种"}
+            ]}
+          ]},
+          {"id":"hirundinidae","name":"燕科","latin":"Hirundinidae","rank":"科","children":[
+            {"id":"hirundo-gen","name":"燕属","latin":"Hirundo","rank":"属","children":[
+              {"id":"sp-swallow","species":"swallow","name":"家燕","latin":"Hirundo rustica","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"columbiformes","name":"鸽形目","latin":"Columbiformes","rank":"目","children":[
+          {"id":"columbidae","name":"鸠鸽科","latin":"Columbidae","rank":"科","children":[
+            {"id":"spilopelia-gen","name":"珠颈斑鸠属","latin":"Spilopelia","rank":"属","children":[
+              {"id":"sp-dove","species":"dove","name":"珠颈斑鸠","latin":"Spilopelia chinensis","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"anseriformes","name":"雁形目","latin":"Anseriformes","rank":"目","children":[
+          {"id":"anatidae","name":"鸭科","latin":"Anatidae","rank":"科","children":[
+            {"id":"anas-gen","name":"鸭属","latin":"Anas","rank":"属","children":[
+              {"id":"sp-mallard","species":"mallard","name":"绿头鸭","latin":"Anas platyrhynchos","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"pelecaniformes","name":"鹈形目","latin":"Pelecaniformes","rank":"目","children":[
+          {"id":"ardeidae","name":"鹭科","latin":"Ardeidae","rank":"科","children":[
+            {"id":"egretta-gen","name":"白鹭属","latin":"Egretta","rank":"属","children":[
+              {"id":"sp-egret","species":"egret","name":"白鹭","latin":"Egretta garzetta","rank":"种"}
+            ]},
+            {"id":"ardea-gen","name":"鹭属","latin":"Ardea","rank":"属","children":[
+              {"id":"sp-heron","species":"heron","name":"苍鹭","latin":"Ardea cinerea","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"bucerotiformes","name":"犀鸟目","latin":"Bucerotiformes","rank":"目","children":[
+          {"id":"upupidae","name":"戴胜科","latin":"Upupidae","rank":"科","children":[
+            {"id":"upupa-gen","name":"戴胜属","latin":"Upupa","rank":"属","children":[
+              {"id":"sp-hoopoe","species":"hoopoe","name":"戴胜","latin":"Upupa epops","rank":"种"}
+            ]}
+          ]}
+        ]}
+      ]},
+      {"id":"mammalia","name":"哺乳纲","latin":"Mammalia","rank":"纲","children":[
+        {"id":"rodentia","name":"啮齿目","latin":"Rodentia","rank":"目","children":[
+          {"id":"sciuridae","name":"松鼠科","latin":"Sciuridae","rank":"科","children":[
+            {"id":"sciurus-gen","name":"松鼠属","latin":"Sciurus","rank":"属","children":[
+              {"id":"sp-squirrel","species":"squirrel","name":"欧亚红松鼠","latin":"Sciurus vulgaris","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"erinaceomorpha","name":"猬形目","latin":"Erinaceomorpha","rank":"目","children":[
+          {"id":"erinaceidae","name":"猬科","latin":"Erinaceidae","rank":"科","children":[
+            {"id":"erinaceus-gen","name":"猬属","latin":"Erinaceus","rank":"属","children":[
+              {"id":"sp-hedgehog","species":"hedgehog","name":"东北刺猬","latin":"Erinaceus amurensis","rank":"种"}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]},
+    {"id":"arthropoda","name":"节肢动物门","latin":"Arthropoda","rank":"门","children":[
+      {"id":"insecta","name":"昆虫纲","latin":"Insecta","rank":"纲","children":[
+        {"id":"odonata","name":"蜻蜓目","latin":"Odonata","rank":"目","children":[
+          {"id":"libellulidae","name":"蜻科","latin":"Libellulidae","rank":"科","children":[
+            {"id":"crocothemis-gen","name":"红蜻属","latin":"Crocothemis","rank":"属","children":[
+              {"id":"sp-dragonfly","species":"dragonfly","name":"红蜻","latin":"Crocothemis servilia","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"lepidoptera","name":"鳞翅目","latin":"Lepidoptera","rank":"目","children":[
+          {"id":"pieridae","name":"粉蝶科","latin":"Pieridae","rank":"科","children":[
+            {"id":"pieris-gen","name":"粉蝶属","latin":"Pieris","rank":"属","children":[
+              {"id":"sp-butterfly","species":"butterfly","name":"菜粉蝶","latin":"Pieris rapae","rank":"种"}
+            ]}
+          ]}
+        ]},
+        {"id":"coleoptera","name":"鞘翅目","latin":"Coleoptera","rank":"目","children":[
+          {"id":"coccinellidae","name":"瓢虫科","latin":"Coccinellidae","rank":"科","children":[
+            {"id":"coccinella-gen","name":"瓢虫属","latin":"Coccinella","rank":"属","children":[
+              {"id":"sp-ladybird","species":"ladybird","name":"七星瓢虫","latin":"Coccinella septempunctata","rank":"种"}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]}
+  ]}
+]
