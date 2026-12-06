@@ -478,11 +478,14 @@ public class NatureApi {
       HttpServletRequest r,
       @RequestParam(required = false) MultipartFile file,
       @RequestParam(required = false) String sample,
-      @RequestParam(defaultValue = "") String note) {
+      @RequestParam(defaultValue = "") String note,
+      @RequestParam(defaultValue = "GENERAL") String taskType) {
     var a = require(r);
+    if (!Set.of("GENERAL", "ANIMAL", "PLANT", "INDIVIDUAL", "COUNT").contains(taskType))
+      throw bad("未知的任务类型");
     String memo = text(note, 1200);
     var photo = photos.read(file, sample);
-    String id = observations.create(a, photo, clip.predict(photo.pixels()), memo);
+    String id = observations.create(a, photo, clip.predict(photo.pixels()), memo, taskType);
     return observations.detail(id, a);
   }
 
