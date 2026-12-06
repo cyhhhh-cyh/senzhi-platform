@@ -84,3 +84,7 @@ CREATE INDEX IF NOT EXISTS idx_obs_expert ON observation(expert_id,state_code);
 CREATE INDEX IF NOT EXISTS idx_events_obs ON review_event(observation_id,id);
 CREATE INDEX IF NOT EXISTS idx_field_org ON field_task(org_code,created_at);
 CREATE TABLE IF NOT EXISTS visit_archive AS SELECT v.*,CURRENT_TIMESTAMP AS archived_at FROM field_visit v WHERE 1=0;
+CREATE TABLE IF NOT EXISTS favorite (
+ user_id VARCHAR(50) NOT NULL REFERENCES account(id), species_id VARCHAR(40) NOT NULL REFERENCES species(id),
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, species_id)
+);

@@ -5,6 +5,7 @@ import static cn.senzhi.Accounts.*;
 import cn.senzhi.store.NatureMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.*;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -115,6 +116,36 @@ public class NatureApi {
     var item = store.species(id);
     if (item == null) throw missing();
     return item;
+  }
+
+  @PostMapping("/favorites/{speciesId}")
+  public Map<String, Boolean> addFavorite(HttpServletRequest r, @PathVariable String speciesId) {
+    var a = require(r);
+    if (store.species(speciesId) == null) throw missing();
+    try {
+      db.update("insert into favorite(user_id,species_id) values(?,?)", a.id(), speciesId);
+    } catch (DuplicateKeyException e) {
+      throw conflict("已收藏过");
+    }
+    return Map.of("ok", true);
+  }
+
+  @DeleteMapping("/favorites/{speciesId}")
+  public Map<String, Boolean> removeFavorite(HttpServletRequest r, @PathVariable String speciesId) {
+    var a = require(r);
+    db.update("delete from favorite where user_id=? and species_id=?", a.id(), speciesId);
+    return Map.of("ok", true);
+  }
+
+  @GetMapping("/favorites")
+  public List<?> favorites(HttpServletRequest r) {
+    var a = require(r);
+    return db.queryForList(
+        "select s.id,s.cn,s.latin,s.kind,s.photo,"
+            + "formatdatetime(f.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " from favorite f join species s on s.id=f.species_id"
+            + " where f.user_id=? and s.deleted=false order by f.created_at desc",
+        a.id());
   }
 
   @GetMapping("/taxon")
