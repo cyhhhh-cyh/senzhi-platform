@@ -564,6 +564,12 @@ public class NatureApi {
     return Map.of("ok", true);
   }
 
+  @PostMapping("/notices/read-all")
+  public Map<String, Boolean> readAll(HttpServletRequest r) {
+    db.update("update notice set is_read=true where recipient=? and is_read=false", require(r).id());
+    return Map.of("ok", true);
+  }
+
   @GetMapping("/admin")
   public Map<String, Object> admin(HttpServletRequest r) {
     require(r, "ADMIN");

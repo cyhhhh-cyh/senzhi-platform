@@ -623,7 +623,8 @@ async function notices() {
   modal(
     "站内通知",
     list.length
-      ? `<div class="role-list">${list.map((n) => `<div class="role-card"><button class="role-main" data-act="notice-open" data-id="${n.id}" data-target="obs/${h(n.target_id)}"><span class="tag">${n.is_read ? "已读" : "未读"}</span><span><b>${h(n.body)}</b><small>${h(n.created)}</small></span></button><button class="iconbtn" data-act="notice-del" data-id="${n.id}" aria-label="删除通知">${ico("x")}</button></div>`).join("")}</div>`
+      ? `<button class="btn small" data-act="notices-read-all">全部标记已读</button>
+        <div class="role-list">${list.map((n) => `<div class="role-card"><button class="role-main" data-act="notice-open" data-id="${n.id}" data-target="obs/${h(n.target_id)}"><span class="tag">${n.is_read ? "已读" : "未读"}</span><span><b>${h(n.body)}</b><small>${h(n.created)}</small></span></button><button class="iconbtn" data-act="notice-del" data-id="${n.id}" aria-label="删除通知">${ico("x")}</button></div>`).join("")}</div>`
       : '<p class="hint">专家答复及补材料提醒会出现在这里。</p>',
   );
 }
@@ -829,6 +830,12 @@ document.addEventListener("click", (e) => {
       case "notice-del":
         await post("/notices/batch-delete", { ids: [b.dataset.id] });
         toast("通知已删除");
+        await notices();
+        break;
+      case "notices-read-all":
+        await post("/notices/read-all");
+        await refresh();
+        header(pathNow().split("/")[0]);
         await notices();
         break;
       case "acc-toggle":
