@@ -22,7 +22,7 @@ public interface NatureMapper {
 
   @Select(
       """
-select o.id,o.owner_id,o.sample_id,o.note,o.state_code,o.uncertain,o.original_data is not null as original_available,o.expert_id,o.conclusion_id,o.model_name,
+select o.id,o.owner_id,o.sample_id,o.note,o.state_code,o.uncertain,o.original_data is not null as original_available,o.expert_id,o.conclusion_id,o.model_name,o.task_type,
  a.display_name as owner_name,cs.cn as conclusion_name,formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created
  from observation o join account a on a.id=o.owner_id left join species cs on cs.id=o.conclusion_id where o.id=#{id} and o.deleted=false
 """)

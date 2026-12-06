@@ -63,6 +63,13 @@ const verbs = {
   CONFIRMED: "专家确认",
   UNRESOLVED: "暂无法确定",
 };
+const taskTypeLabels = {
+  GENERAL: "通用识别",
+  ANIMAL: "动物识别",
+  PLANT: "植物识别",
+  INDIVIDUAL: "个体比对",
+  COUNT: "无人机计数",
+};
 const badge = (k) =>
   `<span class="state ${["MORE", "PENDING", "EXCEPTION", "RETURNED", "UNRESOLVED"].includes(k) ? "warn" : ""}">${h(states[k] || k)}</span>`;
 const state = {
@@ -476,9 +483,16 @@ function upload(id = "") {
     URL.revokeObjectURL(tempUrl);
     tempUrl = "";
   }
+  const observationFields = state.user
+    ? `<label class="field">任务类型<select name="taskType" aria-describedby="task-type-hint">
+        ${Object.entries(taskTypeLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
+      </select></label>
+      <p class="hint" id="task-type-hint">当前各任务类型共用本地 CLIP 物种候选。</p>
+      <label class="field">观察说明（选填）<textarea name="note" maxlength="1200" placeholder="在哪里看到的？有什么特征？"></textarea></label>`
+    : "";
   modal(
     "识别自然照片",
-    `<form id="upload-form" class="form-stack"><label class="drop" id="drop"><span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片"></label><div><span class="hint">或者用公开样片试试</span><div class="pick-samples">${["kingfisher", "ginkgo", "lotus", "hoopoe"].map((k) => `<button type="button" data-act="pick" data-id="${k}"><img src="${lookup(k).photo}" alt="">${h(lookup(k).cn)}</button>`).join("")}<button type="button" data-act="pick" data-id="seed-closeup"><img src="/challenge/seed.jpg" alt="">种子特写</button></div></div>${state.user ? '<label class="field">观察说明（选填）<textarea name="note" maxlength="1200" placeholder="在哪里看到的？有什么特征？"></textarea></label>' : ""}<button class="btn primary" type="submit">${ico("scan")}${state.user ? "开始识别" : "试用识别（不保存）"}</button><p class="hint" id="infer-hint">${state.user ? "照片在本机识别，结果会存入当前账号的观察手记。" : "游客试用仅在本机计算候选，不写入任何业务数据；登录后可保存观察并请专家复核。"}</p></form>`,
+    `<form id="upload-form" class="form-stack"><label class="drop" id="drop"><span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片"></label><div><span class="hint">或者用公开样片试试</span><div class="pick-samples">${["kingfisher", "ginkgo", "lotus", "hoopoe"].map((k) => `<button type="button" data-act="pick" data-id="${k}"><img src="${lookup(k).photo}" alt="">${h(lookup(k).cn)}</button>`).join("")}<button type="button" data-act="pick" data-id="seed-closeup"><img src="/challenge/seed.jpg" alt="">种子特写</button></div></div>${observationFields}<button class="btn primary" type="submit">${ico("scan")}${state.user ? "开始识别" : "试用识别（不保存）"}</button><p class="hint" id="infer-hint">${state.user ? "照片在本机识别，结果会存入当前账号的观察手记。" : "游客试用仅在本机计算候选，不写入任何业务数据；登录后可保存观察并请专家复核。"}</p></form>`,
   );
   updatePick();
   const drop = $("#drop");
@@ -498,6 +512,7 @@ async function submitUpload(form) {
   const file = chosenFile;
   const sample = chosenSample;
   const note = form.elements.note?.value || "";
+  const taskType = form.elements.taskType?.value || "GENERAL";
   if (!file && !sample) throw Error("请先选择一张照片或样图");
   $("#infer-hint").textContent = "正在本机分析照片…";
   const fd = new FormData();
@@ -516,6 +531,7 @@ async function submitUpload(form) {
     if (formEl) formEl.outerHTML = trialResult(d);
     return;
   }
+  fd.append("taskType", taskType);
   fd.append(
     "note",
     note ||
@@ -572,9 +588,14 @@ function observation(o) {
   if (expert && o.owner_id === "observer")
     switcher = `<button class="btn" data-act="switch" data-role="observer" data-target="obs/${o.id}">以观察者身份查看 ${ico("arrow")}</button>`;
   const sample = lookup(o.sample_id);
+  const taskTypeLabel = taskTypeLabels[o.task_type] ?? taskTypeLabels.GENERAL;
   return (
     back(expert ? "expert" : "records", expert ? "专家复核" : "我的观察") +
-    title("观察详情", `${o.owner_name} · ${o.created}`, badge(o.state_code)) +
+    title(
+      "观察详情",
+      `${o.owner_name} · ${o.created}`,
+      `<div class="chips"><span class="tag">${h(taskTypeLabel)}</span>${badge(o.state_code)}</div>`,
+    ) +
     `<div class="layout2"><div class="pile"><section class="panel"><img class="detail-img" src="/api/observations/${o.id}/photo" alt="原始观察照片"><p class="caption">${sample ? `教学样片 · ${h(sample.credit)} · <a href="${h(sample.photo_source)}" target="_blank" rel="noreferrer">原图</a>` : "观察者上传的照片"}${o.original_available ? ' · <a href="/api/observations/' + o.id + '/original">下载原文件</a>' : ""}</p>${o.note ? `<h3 class="mt">观察说明</h3><p>${h(o.note)}</p>` : ""}</section><section class="panel"><h2>处理记录</h2><ol class="timeline">${o.events.map((e) => `<li><b>${h(verbs[e.event_type] || e.event_type)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p>${e.has_photo ? `<a target="_blank" href="/api/observations/${o.id}/photo?event=${e.id}"><img src="/api/observations/${o.id}/photo?event=${e.id}" alt="补充照片"></a>` : ""}</li>`).join("")}</ol></section></div><div class="pile"><section class="panel"><div class="section-head"><h2>识别候选</h2><span class="tag">本地 CLIP</span></div>${o.uncertain ? '<div class="notice">这张照片可能超出图鉴范围，或几个候选难以区分。建议补拍细节或请专家复核。</div>' : ""}<div>${o.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint">分数是图像与物种描述的余弦相似度。候选范围为本地图鉴 ${state.catalog.length} 种。</p></section><section class="panel"><h2>专家复核</h2>${o.conclusion_name ? `<p>专家确认物种为 <strong>${h(o.conclusion_name)}</strong>。原始模型候选保留在上方。</p>` : `<p>${h({ SAVED: "有疑问可以连同原图发给鉴定专家。", PENDING: "已送达周老师的复核工作台。", MORE: "请根据处理记录里的意见补材料。", UNRESOLVED: "现有证据尚不足以确认到物种。" }[o.state_code] || "")}</p>`}${actions}${switcher ? `<div class="actions">${switcher}</div>` : ""}</section></div></div>`
   );
 }

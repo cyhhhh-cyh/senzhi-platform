@@ -20,12 +20,13 @@ public class ObservationService {
 
   @Transactional
   public String create(
-      Actor actor, PhotoService.Photo photo, ClipClassifier.Result result, String note) {
+      Actor actor, PhotoService.Photo photo, ClipClassifier.Result result, String note,
+      String taskType) {
     String id = UUID.randomUUID().toString();
     db.update(
         "insert into"
-            + " observation(id,owner_id,note,sample_id,image_data,state_code,model_name,uncertain,original_data,original_mime)"
-            + " values(?,?,?,?,?,'SAVED',?,?,?,?)",
+            + " observation(id,owner_id,note,sample_id,image_data,state_code,model_name,uncertain,original_data,original_mime,task_type)"
+            + " values(?,?,?,?,?,'SAVED',?,?,?,?,?)",
         id,
         actor.id(),
         note,
@@ -34,7 +35,8 @@ public class ObservationService {
         ClipClassifier.NAME,
         result.uncertain(),
         photo.original(),
-        photo.mime());
+        photo.mime(),
+        taskType);
     int rank = 1;
     for (var cand : result.candidates())
       db.update("insert into candidate values(?,?,?,?)", id, rank++, cand.id(), cand.similarity());
