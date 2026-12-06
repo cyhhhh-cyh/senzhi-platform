@@ -1,7 +1,8 @@
 package cn.senzhi;
 
 import static cn.senzhi.Accounts.*;
-
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -17,10 +18,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class FieldApi {
   private final JdbcTemplate db;
   private final PhotoService photos;
+  private final ObjectMapper json;
 
-  public FieldApi(JdbcTemplate db, PhotoService photos) {
+  public FieldApi(JdbcTemplate db, PhotoService photos, ObjectMapper json) {
     this.db = db;
     this.photos = photos;
+    this.json = json;
   }
 
   private boolean supervises(Actor a) {
@@ -29,6 +32,91 @@ public class FieldApi {
 
   private Actor member(HttpServletRequest r) {
     return require(r, "MANAGER", "RANGER", "ADMIN");
+  }
+
+  @GetMapping("/areas")
+  public List<?> areas(HttpServletRequest r) {
+    var a = require(r, "MANAGER", "RANGER", "ADMIN");
+    String base =
+        "select id,name,org_code,habitat,center_lat,center_lng,boundary_json,state_code,"
+            + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+            + " from work_area where deleted=false";
+    if (a.role().equals("ADMIN"))
+      return db.queryForList(base + " order by created_at desc");
+    return db.queryForList(base + " and org_code=? order by created_at desc", a.org());
+  }
+
+  public record AreaForm(
+      String name, String habitat, Double centerLat, Double centerLng, String boundary) {}
+
+  @PostMapping("/areas")
+  @Transactional
+  @Audited("新建作业区")
+  public Map<String, String> createArea(HttpServletRequest r, @RequestBody AreaForm f) {
+    var a = require(r, "MANAGER", "ADMIN");
+    String name = required(f.name(), 100, "请填写作业区名称");
+    String habitat = text(f.habitat(), 200);
+    double lat = coord(f.centerLat(), -90, 90);
+    double lng = coord(f.centerLng(), -180, 180);
+    String raw = required(f.boundary(), 1000, "请填写边界参数");
+
+    JsonNode b;
+    try {
+      b = json.readTree(raw);
+    } catch (Exception e) {
+      throw bad("边界不是有效的 JSON");
+    }
+    if (b == null || !b.isObject()) throw bad("边界必须是 JSON 对象");
+    String type = text(b.path("type").asText(""), 20);
+    if (!Set.of("rect", "circle", "polygon").contains(type))
+      throw bad("边界类型只能是 rect / circle / polygon");
+
+    switch (type) {
+      case "rect" -> {
+        double lat1 = coord(b.path("lat1").asText(null), -90, 90);
+        double lng1 = coord(b.path("lng1").asText(null), -180, 180);
+        double lat2 = coord(b.path("lat2").asText(null), -90, 90);
+        double lng2 = coord(b.path("lng2").asText(null), -180, 180);
+        if (lat1 == lat2 || lng1 == lng2) throw bad("矩形的两个对角点不能重合");
+      }
+      case "circle" -> {
+        double radius;
+        try {
+          radius = Double.parseDouble(b.path("radius").asText());
+        } catch (NumberFormatException e) {
+          throw bad("圆形边界需填写半径");
+        }
+        if (!(radius >= 10 && radius <= 5000)) throw bad("半径需在 10–5000 米");
+      }
+      case "polygon" -> {
+        var vs = b.path("vertices");
+        if (!vs.isArray() || vs.size() < 3) throw bad("多边形至少需要 3 个顶点");
+        for (var v : vs) {
+          coord(v.path("lat").asText(null), -90, 90);
+          coord(v.path("lng").asText(null), -180, 180);
+        }
+        var first = vs.get(0);
+        var last = vs.get(vs.size() - 1);
+        if (Math.abs(first.path("lat").asDouble() - last.path("lat").asDouble()) > 1e-9
+            || Math.abs(first.path("lng").asDouble() - last.path("lng").asDouble()) > 1e-9)
+          throw bad("多边形首尾点必须闭合");
+      }
+      default -> throw bad("未知的边界类型");
+    }
+
+    String id = UUID.randomUUID().toString();
+    db.update(
+        "insert into work_area(id,name,org_code,manager_id,habitat,center_lat,center_lng,"
+            + " boundary_json,state_code) values(?,?,?,?,?,?,?,?,'ACTIVE')",
+        id,
+        name,
+        a.org(),
+        a.id(),
+        habitat,
+        lat,
+        lng,
+        raw);
+    return Map.of("id", id);
   }
 
   private Map<String, Object> task(String id, Actor a, boolean lock) {
