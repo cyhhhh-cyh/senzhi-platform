@@ -209,12 +209,14 @@ function atlas() {
   return `${title("物种图鉴", `收录 ${state.catalog.length} 种动植物，查看辨认线索、原始照片与资料来源。`, `<a class="btn" href="#taxonomy">${ico("folder")}按生物分类浏览</a>`)}
  <div class="filters"><label class="search">${ico("search")}<input id="atlas-search" type="search" placeholder="搜索中文名、学名或科名" value="${h(state.query)}" aria-label="搜索物种"></label>${["", "植物", "动物"].map((k) => `<button data-act="filter" data-val="${k}" class="chip ${state.filter === k ? "on" : ""}">${k || "全部"}</button>`).join("")}</div><div class="atlas-grid">${list.map((x) => tile(x)).join("")}</div>${list.length ? "" : '<p id="atlas-empty" class="empty">没有找到匹配的物种。</p>'}`;
 }
-function atlasItem(id) {
+async function atlasItem(id) {
   const s = lookup(id);
   if (!s) return '<p class="empty">找不到这个物种。</p>';
+  const favs = state.user ? await api("/favorites") : [];
+  const fav = favs.some((f) => f.id === s.id);
   return (
     back("atlas", "物种图鉴") +
-    `<div class="layout2"><div><img class="species-cover" src="${h(s.photo)}" alt="${h(s.cn)}"><p class="caption">${h(s.credit)} · <a href="${h(s.photo_source)}" target="_blank" rel="noreferrer">照片来源</a></p></div><div class="pile"><div class="panel"><span class="tag">${h(s.kind)} · ${h(s.family)}</span><h1 class="page-title mt">${h(s.cn)}</h1><p class="latin">${h(s.latin)}</p><h3 class="mt">辨认线索</h3><p>${h(s.clue)}</p><h3 class="mt">常见环境</h3><p>${h(s.habitat)}</p><div class="actions"><button class="btn primary" data-act="upload" data-id="${h(s.id)}">${ico("scan")}用这张照片识别</button><a class="btn" href="${h(s.source)}" target="_blank" rel="noreferrer">物种资料 ${ico("diag")}</a></div></div></div></div>`
+    `<div class="layout2"><div><img class="species-cover" src="${h(s.photo)}" alt="${h(s.cn)}"><p class="caption">${h(s.credit)} · <a href="${h(s.photo_source)}" target="_blank" rel="noreferrer">照片来源</a></p></div><div class="pile"><div class="panel"><span class="tag">${h(s.kind)} · ${h(s.family)}</span><h1 class="page-title mt">${h(s.cn)}</h1><p class="latin">${h(s.latin)}</p><h3 class="mt">辨认线索</h3><p>${h(s.clue)}</p><h3 class="mt">常见环境</h3><p>${h(s.habitat)}</p><div class="actions"><button class="btn primary" data-act="upload" data-id="${h(s.id)}">${ico("scan")}用这张照片识别</button><button class="btn" data-act="fav-toggle" data-id="${h(s.id)}">${fav ? "已收藏" : "收藏"}</button><a class="btn" href="${h(s.source)}" target="_blank" rel="noreferrer">物种资料 ${ico("diag")}</a></div></div></div></div>`
   );
 }
 function pathTo(nodes, id) {
@@ -681,7 +683,7 @@ async function render() {
         html = await taxonomyPage();
         break;
       case "species":
-        html = atlasItem(id);
+        html = await atlasItem(id);
         break;
       case "credits":
         html = credits();
@@ -770,6 +772,25 @@ document.addEventListener("click", (e) => {
         chosenSample = b.dataset.id;
         updatePick();
         break;
+      case "fav-toggle": {
+        const fid = b.dataset.id;
+        const favs = state.user ? await api("/favorites") : [];
+        const on = favs.some((f) => f.id === fid);
+        try {
+          if (on) {
+            await api("/favorites/" + encodeURIComponent(fid), { method: "DELETE" });
+            toast("已取消收藏");
+          } else {
+            await api("/favorites/" + encodeURIComponent(fid), { method: "POST" });
+            toast("已收藏");
+          }
+        } catch (err) {
+          if (err.status === 409) toast("已收藏过");
+          else throw err;
+        }
+        await render();
+        break;
+      }
       case "filter":
         state.filter = b.dataset.val;
         await render();
