@@ -137,6 +137,17 @@ public class NatureApi {
     return Map.of("ok", true);
   }
 
+  @GetMapping("/favorites")
+  public List<?> favorites(HttpServletRequest r) {
+    var a = require(r);
+    return db.queryForList(
+        "select s.id,s.cn,s.latin,s.kind,s.photo,"
+            + "formatdatetime(f.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " from favorite f join species s on s.id=f.species_id"
+            + " where f.user_id=? and s.deleted=false order by f.created_at desc",
+        a.id());
+  }
+
   @GetMapping("/taxon")
   public List<Map<String, Object>> taxon() {
     var rows = db.queryForList("select id,parent_id,name,latin,rank_code,ord from taxon order by ord");
