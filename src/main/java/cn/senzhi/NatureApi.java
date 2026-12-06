@@ -11,6 +11,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.InputStream;
+import java.io.IOException;
 
 @RestController
 @RequestMapping("/api")
@@ -36,7 +40,140 @@ public class NatureApi {
     this.clip = clip;
     this.observations = observations;
   }
+  @PostMapping("/chat")
+  public Map<String, Object> chat(
+          HttpServletRequest r,
+          @RequestBody Map<String, Object> body) {
 
+    // 1. 验证用户是否登录
+    var a = require(r);
+
+    // 2. 获取并检查用户问题
+    Object rawQuestion = body == null ? null : body.get("question");
+
+    if (rawQuestion == null) {
+      throw bad("请输入问题");
+    }
+
+    String question = rawQuestion.toString().trim();
+
+    if (question.isBlank()) {
+      throw bad("请输入问题");
+    }
+
+    if (question.length() > 200) {
+      throw bad("问题不能超过200字");
+    }
+
+    // 3. 读取 chat-qa.json
+    ObjectMapper mapper = new ObjectMapper();
+
+    List<Map<String, Object>> qaList;
+
+    try (InputStream in =
+                 getClass().getClassLoader().getResourceAsStream("chat-qa.json")) {
+
+      if (in == null) {
+        throw new IllegalStateException("找不到 chat-qa.json");
+      }
+
+      qaList = mapper.readValue(
+              in,
+              new TypeReference<List<Map<String, Object>>>() {}
+      );
+
+    } catch (IOException e) {
+      throw new IllegalStateException("读取问答知识库失败", e);
+    }
+
+    // 4. 关键词匹配
+    Map<String, Object> best = null;
+    int maxMatches = 0;
+
+    for (Map<String, Object> item : qaList) {
+
+      Object rawKeywords = item.get("keywords");
+
+      if (!(rawKeywords instanceof List<?> keywords)) {
+        continue;
+      }
+
+      int matches = 0;
+
+      for (Object keyword : keywords) {
+        if (keyword != null
+                && !keyword.toString().isBlank()
+                && question.contains(keyword.toString())) {
+          matches++;
+        }
+      }
+
+      // 取命中关键词最多的一条
+      if (matches > maxMatches) {
+        maxMatches = matches;
+        best = item;
+      }
+    }
+
+    // 5. 生成答案
+    String answer;
+    String mode;
+    String ref;
+
+    if (best != null) {
+
+      answer = String.valueOf(best.get("answer"));
+      ref = String.valueOf(best.get("ref"));
+
+      answer += "（来源：" + ref + "）";
+
+      mode = "KEYWORD";
+
+    } else {
+
+      answer = "抱歉，这个问题超出我目前的知识范围。"
+              + "你可以到物种图鉴搜索，或提交给专家解答。";
+
+      mode = "OUT_OF_SCOPE";
+      ref = "";
+    }
+
+    // 6. 保存问答记录
+    db.update(
+            "insert into chat_message(user_id,question,answer,mode)"
+                    + " values(?,?,?,?)",
+            a.id(),
+            question,
+            answer,
+            mode
+    );
+
+    // 7. 返回结果
+    Map<String, Object> result = new LinkedHashMap<>();
+
+    result.put("answer", answer);
+    result.put("mode", mode);
+    result.put("ref", ref);
+
+    return result;
+  }
+  @GetMapping("/chat/history")
+  public List<Map<String, Object>> chatHistory(HttpServletRequest r) {
+
+    // 验证登录
+    var a = require(r);
+
+    // 查询当前用户最近20条问答记录
+    return db.queryForList(
+            "select id,question,answer,mode,"
+                    + "formatdatetime(created_at,'yyyy-MM-dd HH:mm:ss') as created_at "
+                    + "from chat_message "
+                    + "where user_id=? "
+                    + "order by created_at desc,id desc "
+                    + "limit 20",
+            a.id()
+    );
+  }
   @GetMapping("/bootstrap")
   public Map<String, Object> bootstrap(HttpServletRequest r) {
     var a = current(r);

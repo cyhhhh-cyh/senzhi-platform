@@ -78,6 +78,7 @@ const state = {
   stats: {},
   filter: "",
   query: "",
+  qaAnswer: null,
   offset: 0,
   revision: 0,
   taxonTree: null,
@@ -197,7 +198,83 @@ function home() {
   const samples = ["ginkgo", "lotus", "hoopoe"].map(lookup).filter(Boolean);
   return `<section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="line"></span>自然影像识别</div><h1>从一张照片，<br>认识身边的自然。</h1><p>上传花鸟、树叶或昆虫照片，查看图鉴中的候选物种。<br class="desktop-only">拿不准的观察，可以交给专家复核。</p><div class="actions"><button class="btn accent" data-act="upload">${ico("upload")}上传照片</button><button class="btn glass" data-act="upload" data-id="kingfisher">${ico("scan")}试用翠鸟样图</button></div></div><div class="hero-photo"><img src="/photos/kingfisher.jpg" alt="停在枝条上的普通翠鸟，背部蓝绿、腹部橙色"><a href="#species/kingfisher" class="spec-label"><strong>普通翠鸟</strong><i>Alcedo atthis</i></a></div></section>
  <div class="home-grid"><section><div class="section-head"><h2>用样片开始</h2><a class="textlink" href="#atlas">全部 ${state.catalog.length} 种 ${ico("arrow")}</a></div><div class="sample-grid">${samples.map((s) => tile(s, true)).join("")}</div></section><aside class="how">${flowIcon("map")}<h2>校园调查怎么做？</h2><p>带队人指定两个点，队员到点拍照。回到工作台，一眼看出哪里已经走到、哪里还需补拍。</p><a class="textlink" href="#field">查看走查示例 ${ico("arrow")}</a></aside></div>
+  <section class="panel qa-entry">
+    <div class="section-head">
+      <div>
+        <h2>知道问答</h2>
+        <p class="hint">探索野生动植物知识，了解观察记录与平台使用方法。</p>
+      </div>
+      <a class="btn primary" href="#qa">进入问答 ${ico("arrow")}</a>
+    </div>
+  </section>
  <section class="recent-block"><div class="section-head"><h2>我的观察</h2><a class="textlink" href="#records">查看记录 ${ico("arrow")}</a></div><div id="recent" class="empty-line">${flowIcon("book")}<div><b>${state.user ? "观察手记" : "你的第一条观察"}</b><p>${state.user ? "从一张照片开始，候选与专家回复会保存在这里。" : "上传一张照片，或选一张样图试试。"}</p></div></div></section>`;
+}
+async function qaPage() {
+  if (!state.user) {
+    return title("知道 · 智能问答", "野生动植物知识服务") +
+      gate("请先登录，再使用智能问答", ["observer"]);
+  }
+
+  const history = await api("/chat/history");
+
+  return `
+    ${title("知道 · 智能问答", "关于野生动植物、观察记录和平台操作，有问题可以问我。")}
+
+    <section class="panel">
+      <h2>有什么可以帮你？</h2>
+      <p class="hint">请输入你的问题，系统将根据平台知识库为你提供回答。</p>
+
+      <form id="qa-form" class="form-stack">
+        <label class="field">
+          输入问题
+          <textarea
+            name="question"
+            required
+            maxlength="200"
+            placeholder="例如：如何提交有效的野外观察记录？"
+          ></textarea>
+        </label>
+
+        <button class="btn primary" type="submit">
+          提问
+        </button>
+      </form>
+    </section>
+
+    <section class="panel mt" id="qa-answer">
+      <h2>回答区域</h2>
+
+      ${state.qaAnswer ? `
+        <p>${h(state.qaAnswer.answer)}</p>
+        <p class="hint">
+          回答方式：${h(state.qaAnswer.mode)}
+        </p>
+        ${state.qaAnswer.ref ? `
+          <p class="hint">来源：${h(state.qaAnswer.ref)}</p>
+        ` : ""}
+      ` : `
+        <p class="hint">你提出的问题及回答将在这里显示。</p>
+      `}
+    </section>
+
+    <section class="panel mt">
+      <h2>最近问答记录</h2>
+
+      <div class="qa-history">
+        ${history.length ? history.map(item => `
+          <div class="entry-row">
+            <div class="names">
+              <strong>${h(item.question)}</strong>
+              <small>${h(item.created_at)}</small>
+              <p>${h(item.answer)}</p>
+            </div>
+          </div>
+        `).join("") : `
+          <p class="hint">暂无问答历史。</p>
+        `}
+      </div>
+    </section>
+  `;
 }
 function atlas() {
   const q = state.query.toLowerCase();
@@ -674,6 +751,9 @@ async function render() {
       case "home":
         html = home();
         break;
+      case "qa":
+          html = await qaPage();
+          break;
       case "atlas":
         html = atlas();
         break;
@@ -919,6 +999,18 @@ document.addEventListener("submit", (e) => {
     const values = Object.fromEntries(new FormData(form));
     const id = form.dataset.id;
     switch (form.id) {
+      case "qa-form": {
+          const result = await post("/chat", {
+              question: values.question
+          });
+
+          state.qaAnswer = result;
+
+          toast("回答已生成");
+
+          await render();
+          return;
+      }
       case "account-form":
         await post("/session/" + (form.dataset.signup === "true" ? "register" : "login"), values);
         await refresh();
