@@ -219,6 +219,16 @@ async function atlasItem(id) {
     `<div class="layout2"><div><img class="species-cover" src="${h(s.photo)}" alt="${h(s.cn)}"><p class="caption">${h(s.credit)} · <a href="${h(s.photo_source)}" target="_blank" rel="noreferrer">照片来源</a></p></div><div class="pile"><div class="panel"><span class="tag">${h(s.kind)} · ${h(s.family)}</span><h1 class="page-title mt">${h(s.cn)}</h1><p class="latin">${h(s.latin)}</p><h3 class="mt">辨认线索</h3><p>${h(s.clue)}</p><h3 class="mt">常见环境</h3><p>${h(s.habitat)}</p><div class="actions"><button class="btn primary" data-act="upload" data-id="${h(s.id)}">${ico("scan")}用这张照片识别</button><button class="btn" data-act="fav-toggle" data-id="${h(s.id)}">${fav ? "已收藏" : "收藏"}</button><a class="btn" href="${h(s.source)}" target="_blank" rel="noreferrer">物种资料 ${ico("diag")}</a></div></div></div></div>`
   );
 }
+async function favoritesPage() {
+  if (!state.user) return title("我的收藏") + gate("登录后查看收藏的物种", ["observer"]);
+  const items = await api("/favorites");
+  return (
+    title("我的收藏", `共 ${items.length} 个物种，点卡片回到物种详情页。`) +
+    (items.length
+      ? `<div class="atlas-grid">${items.map((s) => tile(s)).join("")}</div>`
+      : `<div class="empty">${flowIcon("leaf")}<b>还没有收藏，去图鉴逛逛</b><p>在物种详情页点“收藏”，喜欢的物种就会出现在这里。</p><a class="btn" href="#atlas">去物种图鉴</a></div>`)
+  );
+}
 function pathTo(nodes, id) {
   for (const n of nodes) {
     if (n.id === id) return [n];
@@ -571,7 +581,7 @@ async function recordList(queue) {
     (data.items.length
       ? selBar + entries(data.items, queue ? null : sel)
       : `<div class="empty">${flowIcon(queue ? "check" : "book")}<b>${queue ? "暂时没有送来的观察" : "还没有观察记录"}</b><p>${queue ? "观察者可以从任一识别结果发起复核。" : "用一张自己的照片，或从教学样片开始。"}</p><button class="btn" data-act="${queue ? "switch" : "upload"}" ${queue ? 'data-role="observer" data-target="home"' : ""}>${queue ? "切换到观察者" : "选择照片"}</button></div>`) +
-    `<div class="subbar"><span class="hint">共 ${data.total} 条</span>${state.offset ? '<button class="chip" data-act="prev">上一页</button>' : ""}${data.total > state.offset + 20 ? '<button class="chip" data-act="next">下一页</button>' : ""}${!queue ? '<a class="textlink" href="/notebook">查看可编辑的 JSP 手记</a>' : ""}</div>`
+    `<div class="subbar"><span class="hint">共 ${data.total} 条</span>${state.offset ? '<button class="chip" data-act="prev">上一页</button>' : ""}${data.total > state.offset + 20 ? '<button class="chip" data-act="next">下一页</button>' : ""}${!queue ? '<a class="textlink" href="/notebook">查看可编辑的 JSP 手记</a><a class="textlink" href="#favorites">我的收藏</a>' : ""}</div>`
   );
 }
 function observation(o) {
@@ -691,6 +701,9 @@ async function render() {
       case "records":
       case "expert":
         html = await recordList(page === "expert");
+        break;
+      case "favorites":
+        html = await favoritesPage();
         break;
       case "obs":
         html = state.user
