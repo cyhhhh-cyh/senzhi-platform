@@ -93,3 +93,5 @@ CREATE TABLE IF NOT EXISTS work_area (
  deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE INDEX IF NOT EXISTS idx_area_org ON work_area(org_code,deleted);
+ALTER TABLE field_task ADD COLUMN IF NOT EXISTS area_id VARCHAR(50) REFERENCES work_area(id);
+CREATE INDEX IF NOT EXISTS idx_field_area ON field_task(area_id);

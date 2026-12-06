@@ -1,4 +1,5 @@
 let viewTask = null;
+let viewAreas = [];
 const sourceText = { GPS: "设备定位", MANUAL: "手工补位", DEMO: "教学模拟" };
 async function fieldPage() {
   const intro = `<div class="panel"><h2>校园调查怎么做？</h2><p>例如沿着林缘走到水岸，记录两个地方分别看到了什么。带队人能逐点看到照片和定位证据。</p><div class="flow mt"><div><strong>带队人定点</strong><p>给队员一张带坐标的采集清单。</p></div><div><strong>队员到点拍照</strong><p>上报位置和证据，缺件可以补交。</p></div><div><strong>带队人验收</strong><p>核对定位例外，导出调查记录。</p></div></div></div>`;
@@ -8,6 +9,7 @@ async function fieldPage() {
   else {
     const tasks = await api("/field/tasks");
     const areas = await api("/field/areas");
+    viewAreas = areas;
     const mgr = state.user.role !== "RANGER";
     const selCount = tasks.filter((t) => state.selIds.has(t.id)).length;
     const allChecked = tasks.length > 0 && tasks.every((t) => state.selIds.has(t.id));
@@ -59,14 +61,29 @@ async function taskPage(id, revision) {
     buttons += `<button class="btn" data-act="switch" data-role="${mgr ? "ranger" : "manager"}" data-target="task/${t.id}">切换为${mgr ? "队员" : "带队人"}</button>`;
   return (
     back("field", "调查任务") +
-    title(t.title, t.area_name, badge(t.state_code)) +
+    title(
+      t.title,
+      t.area_id
+        ? t.area_name + " · 作业区 " + (viewAreas.find((a) => a.id === t.area_id)?.name || "已关联")
+        : t.area_name,
+      badge(t.state_code),
+    ) +
     `<div class="layout2"><section class="panel"><h2>计划路线</h2><p>${h(t.brief)}</p><div class="mt">${mapPoints(t.points)}</div><p class="hint">图示由计划点经纬度绘制，北向上。坐标系 WGS84。</p><div class="actions">${buttons}</div></section><section class="panel"><h2>点位与现场材料</h2>${t.points.map((p, i) => `<div id="p-${p.id}" class="point"><div class="section-head"><b>${i + 1}. ${h(p.label)}</b>${p.result_code ? badge(p.result_code) : '<span class="tag">待采集</span>'}</div><p>计划 ${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)} · 到达半径 ${p.radius} m</p>${p.visit_id ? `<p>位置来源为${h(sourceText[p.source_type])}，距计划点 ${Number(p.distance_m).toFixed(1)} m。${h(p.note)}</p>${p.check_note ? `<p>核验意见：${h(p.check_note)}</p>` : ""}<a target="_blank" href="/api/field/tasks/${t.id}/points/${p.id}/photo?visit=${encodeURIComponent(p.visit_id)}"><img class="point-photo" src="/api/field/tasks/${t.id}/points/${p.id}/photo?visit=${encodeURIComponent(p.visit_id)}" alt="现场证据照片"></a>` : ""}<div class="subbar">${!mgr && active ? `<button class="btn small" data-act="visit" data-id="${p.id}">${p.visit_id ? "补交现场材料" : "采集这个点"}</button>` : ""}${mgr && active && p.result_code === "EXCEPTION" ? `<button class="btn small" data-act="approve" data-id="${p.id}" data-visit="${h(p.visit_id)}">核验定位例外</button>` : ""}</div></div>`).join("")}</section></div><section class="panel mt"><h2>任务记录</h2><ol class="timeline">${t.history.map((e) => `<li><b>${h(e.action_name)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p></li>`).join("") || "<li>已发布计划，等待队员接单。</li>"}</ol></section>`
   );
 }
-function newTask() {
+function newTask(areas) {
+  const options = (areas || [])
+    .map((a) => `<option value="${h(a.id)}">${h(a.name)}</option>`)
+    .join("");
   modal(
     "发布校园走查",
-    `<form id="new-task-form" class="form-stack"><label class="field">任务名称<input name="title" required maxlength="120" placeholder="校园花坛观察"></label><label class="field">区域名称<input name="area" required maxlength="100" placeholder="教学楼东侧"></label><label class="field">任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label><label class="field">计划点（每行一个）<textarea name="points" required rows="3">林缘入口,40.00140,116.33840,80\n水岸步道,40.00210,116.33930,80</textarea></label><p class="hint">按“名称,纬度,经度,到达半径米”填写。预填为教学坐标。发布后指派给本单位队员，本次点位固定。</p><button class="btn primary">发布并分派</button></form>`,
+    `<form id="new-task-form" class="form-stack"><label class="field">任务名称<input name="title" required maxlength="120" placeholder="校园花坛观察"></label><label class="field">区域名称<input name="area" required maxlength="100" placeholder="教学楼东侧"></label>${
+      options
+        ? `<label class="field">所属作业区<select name="areaId"><option value="">不关联（仅用区域名称）</option>${options}</select></label>`
+        : ""
+    }<label class="field">任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label><label class="field">计划点（每行一个）<textarea name="points" required rows="3">林缘入口,40.00140,116.33840,80\n水岸步道,40.00210,116.33930,80</textarea></label><p class="hint">按“名称,纬度,经度,到达半径米”填写。预填为教学坐标。发布后指派给本单位队员，本次点位固定。${
+      options ? "选择作业区后，所有计划点必须落在该作业区边界内。" : ""
+    }</p><button class="btn primary">发布并分派</button></form>`,
   );
 }
 function newArea() {
@@ -152,7 +169,7 @@ function gpsPosition(request) {
 }
 async function fieldClick(act, b) {
   if (act === "new-task") {
-    newTask();
+    newTask(viewAreas);
     return;
   }
   if (act === "new-area") {
@@ -277,6 +294,7 @@ async function fieldSubmit(form) {
       area: values.area,
       note: values.note,
       points,
+      areaId: values.areaId || null,
     });
     closeModal();
     go("task/" + t.id);

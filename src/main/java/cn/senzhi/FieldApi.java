@@ -91,15 +91,24 @@ public class FieldApi {
       case "polygon" -> {
         var vs = b.path("vertices");
         if (!vs.isArray() || vs.size() < 3) throw bad("多边形至少需要 3 个顶点");
+        if (vs.size() > 64) throw bad("多边形顶点数不能超过 64");
+        var ring = new ArrayList<double[]>();
         for (var v : vs) {
-          coord(v.path("lat").asText(null), -90, 90);
-          coord(v.path("lng").asText(null), -180, 180);
+          double vLat = coord(v.path("lat").asText(null), -90, 90);
+          double vLng = coord(v.path("lng").asText(null), -180, 180);
+          ring.add(new double[] {vLat, vLng});
         }
         var first = vs.get(0);
         var last = vs.get(vs.size() - 1);
-        if (Math.abs(first.path("lat").asDouble() - last.path("lat").asDouble()) > 1e-9
-            || Math.abs(first.path("lng").asDouble() - last.path("lng").asDouble()) > 1e-9)
-          throw bad("多边形首尾点必须闭合");
+        boolean closed =
+            Math.abs(first.path("lat").asDouble() - last.path("lat").asDouble()) <= 1e-9
+                && Math.abs(first.path("lng").asDouble() - last.path("lng").asDouble()) <= 1e-9;
+        if (!closed) throw bad("多边形首尾点必须闭合");
+        // 首尾闭合后去掉重复的收尾点，用纯环做几何判定
+        ring.remove(ring.size() - 1);
+        if (ring.size() < 3) throw bad("多边形至少需要 3 个不同顶点");
+        if (ringSelfIntersects(ring)) throw bad("多边形的边不能自相交，请按顺时针或逆时针顺序描绘");
+        if (Math.abs(ringArea(ring)) < 1e-13) throw bad("多边形面积过小，请检查顶点顺序");
       }
       default -> throw bad("未知的边界类型");
     }
@@ -117,6 +126,104 @@ public class FieldApi {
         lng,
         raw);
     return Map.of("id", id);
+  }
+
+  /**
+   * 判定闭合环是否存在自相交（8 字形）。相邻边共享端点属正常，跳过；非相邻边相交即为自交。 把经纬度当作平面坐标处理：作业区尺度在公里级以内，墨卡托形变对自交判定无影响。
+   */
+  private static boolean ringSelfIntersects(List<double[]> ring) {
+    int n = ring.size();
+    for (int i = 0; i < n; i++) {
+      double[] a1 = ring.get(i), a2 = ring.get((i + 1) % n);
+      for (int j = i + 2; j < n; j++) {
+        if (i == 0 && j == n - 1) continue; // 首边与末边相邻
+        double[] b1 = ring.get(j), b2 = ring.get((j + 1) % n);
+        if (segmentsCross(a1, a2, b1, b2)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** 两条线段是否真交叉（不含仅在端点相触的外包情形，端点接触按相交处理以从严）。 */
+  private static boolean segmentsCross(double[] p1, double[] p2, double[] p3, double[] p4) {
+    double d1 = cross(p3, p4, p1), d2 = cross(p3, p4, p2);
+    double d3 = cross(p1, p2, p3), d4 = cross(p1, p2, p4);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0))
+        && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+    return (d1 == 0 && onSegment(p3, p4, p1))
+        || (d2 == 0 && onSegment(p3, p4, p2))
+        || (d3 == 0 && onSegment(p1, p2, p3))
+        || (d4 == 0 && onSegment(p1, p2, p4));
+  }
+
+  /** 三点叉积：>0 逆时针，<0 顺时针，=0 共线。参数为 [lat, lng]。 */
+  private static double cross(double[] o, double[] a, double[] b) {
+    return (a[1] - o[1]) * (b[0] - o[0]) - (a[0] - o[0]) * (b[1] - o[1]);
+  }
+
+  /** 共线时判断点 p 是否落在线段 ab 的包围盒内。 */
+  private static boolean onSegment(double[] a, double[] b, double[] p) {
+    return Math.min(a[0], b[0]) <= p[0]
+        && p[0] <= Math.max(a[0], b[0])
+        && Math.min(a[1], b[1]) <= p[1]
+        && p[1] <= Math.max(a[1], b[1]);
+  }
+
+  /** 鞋带公式算环面积（经纬度平面近似），用于挡掉面积趋近于 0 的退化多边形。 */
+  private static double ringArea(List<double[]> ring) {
+    double sum = 0;
+    int n = ring.size();
+    for (int i = 0; i < n; i++) {
+      double[] cur = ring.get(i), nxt = ring.get((i + 1) % n);
+      sum += cur[1] * nxt[0] - nxt[1] * cur[0];
+    }
+    return sum / 2;
+  }
+
+  /** 判断一个坐标是否落在作业区边界内，支持 rect / circle / polygon 三类。 */
+  private boolean insideBoundary(JsonNode b, double cLat, double cLng, double lat, double lng) {
+    if (b == null || !b.isObject()) return true; // 边界缺失时不拦截，避免历史数据无法发布
+    String type = b.path("type").asText("");
+    switch (type) {
+      case "rect" -> {
+        double lat1 = b.path("lat1").asDouble(), lat2 = b.path("lat2").asDouble();
+        double lng1 = b.path("lng1").asDouble(), lng2 = b.path("lng2").asDouble();
+        return lat >= Math.min(lat1, lat2)
+            && lat <= Math.max(lat1, lat2)
+            && lng >= Math.min(lng1, lng2)
+            && lng <= Math.max(lng1, lng2);
+      }
+      case "circle" -> {
+        double radius = b.path("radius").asDouble();
+        return meters(cLat, cLng, lat, lng) <= radius;
+      }
+      case "polygon" -> {
+        var vs = b.path("vertices");
+        var ring = new ArrayList<double[]>();
+        for (var v : vs) ring.add(new double[] {v.path("lat").asDouble(), v.path("lng").asDouble()});
+        if (!ring.isEmpty()) {
+          var first = ring.get(0);
+          var last = ring.get(ring.size() - 1);
+          if (Math.abs(first[0] - last[0]) <= 1e-9 && Math.abs(first[1] - last[1]) <= 1e-9)
+            ring.remove(ring.size() - 1);
+        }
+        if (ring.size() < 3) return true;
+        // 射线法：从被测点向右发水平射线，统计与各边的交点个数，奇数则在内部
+        boolean inside = false;
+        for (int i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+          double[] pi = ring.get(i), pj = ring.get(j);
+          boolean straddles = (pi[0] > lat) != (pj[0] > lat);
+          if (straddles) {
+            double x = (pj[1] - pi[1]) * (lat - pi[0]) / (pj[0] - pi[0]) + pi[1];
+            if (lng < x) inside = !inside;
+          }
+        }
+        return inside;
+      }
+      default -> {
+        return true; // 未知类型不拦截
+      }
+    }
   }
 
   private Map<String, Object> task(String id, Actor a, boolean lock) {
@@ -229,7 +336,8 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
 
   public record PlanPoint(String name, Double lat, Double lng, Integer radius) {}
 
-  public record Plan(String title, String area, String note, List<PlanPoint> points) {}
+  public record Plan(
+      String title, String area, String note, List<PlanPoint> points, String areaId) {}
 
   @PostMapping("/tasks")
   @Transactional
@@ -240,6 +348,30 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
         area = required(plan.area(), 100, "请填写作业地点");
     if (plan.points() == null || plan.points().isEmpty() || plan.points().size() > 12)
       throw bad("请设置 1–12 个计划点");
+    // 可选关联作业区：给了 areaId 就必须是本单位在档的作业区，且每个计划点都要落在边界内
+    String areaId = text(plan.areaId(), 50);
+    if (areaId != null) {
+      var rows =
+          db.queryForList(
+              "select * from work_area where id=? and deleted=false and state_code='ACTIVE'",
+              areaId);
+      if (rows.isEmpty()) throw missing();
+      var wa = rows.get(0);
+      if (!a.role().equals("ADMIN") && !a.org().equals(wa.get("org_code"))) throw denied();
+      JsonNode boundary;
+      try {
+        boundary = json.readTree(String.valueOf(wa.get("boundary_json")));
+      } catch (Exception e) {
+        throw bad("作业区边界数据已损坏，请先修复作业区");
+      }
+      double cLat = ((Number) wa.get("center_lat")).doubleValue();
+      double cLng = ((Number) wa.get("center_lng")).doubleValue();
+      for (var p : plan.points()) {
+        if (p == null || p.lat() == null || p.lng() == null) continue;
+        if (!insideBoundary(boundary, cLat, cLng, p.lat(), p.lng()))
+          throw bad("计划点「" + text(p.name(), 100) + "」不在所选作业区边界内");
+      }
+    }
     String id = UUID.randomUUID().toString();
     String worker =
         db.queryForObject(
@@ -248,15 +380,16 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
             a.org());
     if (worker == null) throw bad("本单位没有可分配的队员");
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code)"
-            + " values(?,?,?,?,?,?,?,'ASSIGNED')",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,area_id)"
+            + " values(?,?,?,?,?,?,?,'ASSIGNED',?)",
         id,
         title,
         area,
         a.org(),
         a.id(),
         worker,
-        text(plan.note(), 400));
+        text(plan.note(), 400),
+        areaId);
     int ord = 0;
     for (var p : plan.points()) {
       if (p == null) throw bad("计划点不能为空");
@@ -272,7 +405,13 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
           coord(p.lng(), -180, 180),
           radius);
     }
-    event(id, a, "发布任务", "已锁定本次走查的点位与到达半径");
+    event(
+        id,
+        a,
+        "发布任务",
+        areaId == null
+            ? "已锁定本次走查的点位与到达半径"
+            : "已锁定本次走查的点位与到达半径，并关联作业区");
     return Map.of("id", id);
   }
 
