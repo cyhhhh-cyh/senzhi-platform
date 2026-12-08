@@ -1,3 +1,4 @@
+﻿/* 蔡元涵负责部分：账号管理（.acc-row/.acc-list）、批量删除（.selbar/.checkline/.danger）、数据库浏览（.db-scroll/.db-table）等后台样式；分类目录样式为张悦文负责 */
 :root {
   --ink: #1f322b;
   --green: #19523d;

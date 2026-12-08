@@ -53,17 +53,18 @@ public class NatureApi {
           db.queryForObject(
               "select count(*) from observation where owner_id=? and deleted=false",
               Integer.class,
-              a.id()));
+              a.getId()));
       out.put(
           "unread",
           db.queryForObject(
               "select count(*) from notice where recipient=? and is_read=false",
               Integer.class,
-              a.id()));
+              a.getId()));
     }
     return out;
   }
 
+  // —— 蔡元涵负责：登录 / 注册 / 退出接口 ——
   @PostMapping("/session/login")
   public Actor login(HttpServletRequest r, @RequestBody Map<String, Object> body) {
     return accounts.login(r, text(body.get("username"), 50), text(body.get("password"), 100));
@@ -161,17 +162,17 @@ public class NatureApi {
       @RequestParam(required = false) MultipartFile file,
       @RequestParam(required = false) String sample) {
     var photo = photos.read(file, sample);
-    var result = clip.predict(photo.pixels());
+    var result = clip.predict(photo.getPixels());
     var out = new LinkedHashMap<String, Object>();
     out.put("model", ClipClassifier.NAME);
-    out.put("uncertain", result.uncertain());
+    out.put("uncertain", result.isUncertain());
     out.put("trial", true);
     var candidates = new ArrayList<Map<String, Object>>();
-    for (var c : result.candidates()) {
-      var s = store.species(c.id());
+    for (var c : result.getCandidates()) {
+      var s = store.species(c.getId());
       if (s == null) continue;
       var m = new LinkedHashMap<String, Object>(s);
-      m.put("similarity", c.similarity());
+      m.put("similarity", c.getSimilarity());
       candidates.add(m);
     }
     out.put("candidates", candidates);
@@ -182,23 +183,24 @@ public class NatureApi {
   @Audited("申请专家")
   public Map<String, Boolean> apply(HttpServletRequest r, @RequestBody Map<String, Object> b) {
     var a = require(r);
-    if ("EXPERT".equals(a.role())) throw conflict("你已经是鉴定专家");
+    if ("EXPERT".equals(a.getRole())) throw conflict("你已经是鉴定专家");
     String direction = required(b.get("direction"), 60, "请选择专业方向");
     String intro = required(b.get("intro"), 600, "请填写专业经历或证明材料说明");
     int n =
         db.queryForObject(
             "select count(*) from expert_apply where user_id=? and state_code='PENDING'",
             Integer.class,
-            a.id());
+            a.getId());
     if (n > 0) throw conflict("已有一份待审核的申请");
     db.update(
         "insert into expert_apply(user_id,direction,intro,state_code) values(?,?,?,'PENDING')",
-        a.id(),
+        a.getId(),
         direction,
         intro);
     return Map.of("ok", true);
   }
 
+  // —— 蔡元涵负责：专家申请列表 ——
   @GetMapping("/admin/applies")
   public List<?> applies(HttpServletRequest r) {
     require(r, "ADMIN");
@@ -209,6 +211,7 @@ public class NatureApi {
             + " order by case when p.state_code='PENDING' then 0 else 1 end, p.id desc limit 50");
   }
 
+  // —— 蔡元涵负责：数据库浏览（管理员实时查看表数据，BLOB 以字节数显示）——
   @GetMapping("/admin/db")
   public Map<String, Object> dbView(
       HttpServletRequest r, @RequestParam(defaultValue = "account") String table) {
@@ -233,6 +236,7 @@ public class NatureApi {
         db.queryForObject("select formatdatetime(current_timestamp,'yyyy-MM-dd HH:mm:ss')", String.class));
   }
 
+  // —— 蔡元涵负责：专家申请审核（通过后把账号角色改为 EXPERT）——
   @PostMapping("/admin/applies/{id}/review")
   @Transactional
   @Audited("专家申请审核")
@@ -271,7 +275,7 @@ public class NatureApi {
       item.put("id", id);
       try {
         var row = observations.visible(id, a);
-        if (!a.id().equals(row.get("owner_id")) && !"ADMIN".equals(a.role())) throw denied();
+        if (!a.getId().equals(row.get("owner_id")) && !"ADMIN".equals(a.getRole())) throw denied();
         int n = db.update("update observation set deleted=true where id=? and deleted=false", id);
         if (n != 1) throw conflict("记录不存在或已删除");
         item.put("ok", true);
@@ -300,7 +304,7 @@ public class NatureApi {
             db.update(
                 "delete from notice where id=? and recipient=?",
                 Long.parseLong(id),
-                a.id());
+                a.getId());
         if (n != 1) throw missing();
         item.put("ok", true);
         ok++;
@@ -313,6 +317,7 @@ public class NatureApi {
     return batchResult(results, ok);
   }
 
+  // —— 蔡元涵负责：账号列表（搜索 + 分页）——
   @GetMapping("/admin/accounts")
   public Map<String, Object> accountsAdmin(
       HttpServletRequest r,
@@ -346,6 +351,7 @@ public class NatureApi {
     return Map.of("items", items, "total", total, "offset", start);
   }
 
+  // —— 蔡元涵负责：账号停用 / 恢复（不能停用自己、不能停用最后一个有效超级管理员）——
   @PostMapping("/admin/accounts/{id}/toggle")
   @Transactional
   @Audited("账号停用调整")
@@ -355,7 +361,7 @@ public class NatureApi {
     boolean disable = Boolean.TRUE.equals(b.get("disabled"));
     var row = accountRow(id);
     if (row == null) throw missing();
-    if (id.equals(admin.id()) && disable) throw conflict("不能停用自己的账号");
+    if (id.equals(admin.getId()) && disable) throw conflict("不能停用自己的账号");
     if ("ADMIN".equals(row.get("role_code")) && disable) {
       int active =
           db.queryForObject(
@@ -367,6 +373,7 @@ public class NatureApi {
     return Map.of("ok", true);
   }
 
+  // —— 蔡元涵负责：批量删除账号（逻辑删除，历史记录保留）——
   @PostMapping("/admin/accounts/batch-delete")
   @Transactional
   @Audited("批量删除账号")
@@ -382,7 +389,7 @@ public class NatureApi {
       try {
         var row = accountRow(id);
         if (row == null) throw missing();
-        if (id.equals(admin.id())) throw conflict("不能删除自己的账号");
+        if (id.equals(admin.getId())) throw conflict("不能删除自己的账号");
         if ("ADMIN".equals(row.get("role_code"))
             && (Boolean.TRUE.equals(row.get("deleted")) || !Boolean.TRUE.equals(row.get("disabled")))) {
           int active =
@@ -404,6 +411,7 @@ public class NatureApi {
     return batchResult(results, ok);
   }
 
+  // —— 蔡元涵负责：批量删除物种（逻辑删除，历史候选与观察不受影响）——
   @PostMapping("/admin/species/batch-delete")
   @Transactional
   @Audited("批量删除物种")
@@ -467,9 +475,9 @@ public class NatureApi {
                 + (queue ? "expert_id" : "owner_id")
                 + "=? and deleted=false",
             Integer.class,
-            a.id());
+            a.getId());
     return Map.of(
-        "items", store.observations(a.id(), queue, 20, start), "total", total, "offset", start);
+        "items", store.observations(a.getId(), queue, 20, start), "total", total, "offset", start);
   }
 
   @PostMapping("/observations")
@@ -482,7 +490,7 @@ public class NatureApi {
     var a = require(r);
     String memo = text(note, 1200);
     var photo = photos.read(file, sample);
-    String id = observations.create(a, photo, clip.predict(photo.pixels()), memo);
+    String id = observations.create(a, photo, clip.predict(photo.getPixels()), memo);
     return observations.detail(id, a);
   }
 
@@ -494,12 +502,12 @@ public class NatureApi {
   @GetMapping("/observations/{id}/original")
   public ResponseEntity<byte[]> original(HttpServletRequest r, @PathVariable String id) {
     var source = observations.original(id, require(r));
-    String extension = "image/png".equals(source.mime()) ? ".png" : ".jpg";
+    String extension = "image/png".equals(source.getMime()) ? ".png" : ".jpg";
     return ResponseEntity.ok()
-        .contentType(MediaType.parseMediaType(source.mime()))
+        .contentType(MediaType.parseMediaType(source.getMime()))
         .cacheControl(CacheControl.noStore())
         .header("Content-Disposition", "attachment; filename=observation-" + id + extension)
-        .body(source.data());
+        .body(source.getData());
   }
 
   @GetMapping("/observations/{id}/photo")
@@ -552,15 +560,16 @@ public class NatureApi {
     return db.queryForList(
         "select id,target_id,body,is_read,formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
             + " from notice where recipient=? order by id desc limit 50",
-        require(r).id());
+        require(r).getId());
   }
 
   @PostMapping("/notices/{id}/read")
   public Map<String, Boolean> mark(HttpServletRequest r, @PathVariable long id) {
-    db.update("update notice set is_read=true where id=? and recipient=?", id, require(r).id());
+    db.update("update notice set is_read=true where id=? and recipient=?", id, require(r).getId());
     return Map.of("ok", true);
   }
 
+  // —— 蔡元涵负责：管理员概览聚合（统计卡片 / 图表 / 地图点位数据）——
   @GetMapping("/admin")
   public Map<String, Object> admin(HttpServletRequest r) {
     require(r, "ADMIN");

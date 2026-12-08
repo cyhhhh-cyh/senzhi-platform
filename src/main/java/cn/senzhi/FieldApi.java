@@ -24,7 +24,7 @@ public class FieldApi {
   }
 
   private boolean supervises(Actor a) {
-    return a.role().equals("MANAGER") || a.role().equals("ADMIN");
+    return a.getRole().equals("MANAGER") || a.getRole().equals("ADMIN");
   }
 
   private Actor member(HttpServletRequest r) {
@@ -38,9 +38,9 @@ public class FieldApi {
             id);
     if (rows.isEmpty()) throw missing();
     var t = rows.get(0);
-    if (!a.role().equals("ADMIN")
-        && !(a.org().equals(t.get("org_code"))
-            && (supervises(a) || a.id().equals(t.get("worker_id"))))) throw denied();
+    if (!a.getRole().equals("ADMIN")
+        && !(a.getOrg().equals(t.get("org_code"))
+            && (supervises(a) || a.getId().equals(t.get("worker_id"))))) throw denied();
     return t;
   }
 
@@ -59,7 +59,7 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
     db.update(
         "insert into field_event(task_id,actor_id,action_name,body) values(?,?,?,?)",
         id,
-        a.id(),
+        a.getId(),
         action,
         body);
   }
@@ -79,14 +79,14 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
     String base =
         "select t.id,t.title,t.area_name,t.state_code,t.brief,(select count(*) from field_point p"
             + " where p.task_id=t.id) as points from field_task t ";
-    if (a.role().equals("ADMIN"))
+    if (a.getRole().equals("ADMIN"))
       return db.queryForList(base + "where t.deleted=false order by t.created_at desc");
     return supervises(a)
-        ? db.queryForList(base + "where t.org_code=? and t.deleted=false order by t.created_at desc", a.org())
+        ? db.queryForList(base + "where t.org_code=? and t.deleted=false order by t.created_at desc", a.getOrg())
         : db.queryForList(
             base + "where t.org_code=? and t.worker_id=? and t.deleted=false order by t.created_at desc",
-            a.org(),
-            a.id());
+            a.getOrg(),
+            a.getId());
   }
 
   @PostMapping("/tasks/batch-delete")
@@ -106,8 +106,8 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
       item.put("id", id);
       try {
         var t = task(id, a, true);
-        if (!a.role().equals("ADMIN")
-            && (!a.org().equals(t.get("org_code")) || !supervises(a))) throw denied();
+        if (!a.getRole().equals("ADMIN")
+            && (!a.getOrg().equals(t.get("org_code")) || !supervises(a))) throw denied();
         int n = db.update("update field_task set deleted=true where id=? and deleted=false", id);
         if (n != 1) throw conflict("任务不存在或已归档");
         event(id, a, "归档任务", "任务已归档，点位与采集证据保留在数据库中");
@@ -157,7 +157,7 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
         db.queryForObject(
             "select min(id) from account where role_code='RANGER' and org_code=?",
             String.class,
-            a.org());
+            a.getOrg());
     if (worker == null) throw bad("本单位没有可分配的队员");
     db.update(
         "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code)"
@@ -165,8 +165,8 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
         id,
         title,
         area,
-        a.org(),
-        a.id(),
+        a.getOrg(),
+        a.getId(),
         worker,
         text(plan.note(), 400));
     int ord = 0;
@@ -179,7 +179,7 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
           UUID.randomUUID().toString(),
           id,
           ++ord,
-          required(p.name(), 100, "请填写点位名称"),
+          required(p.getName(), 100, "请填写点位名称"),
           coord(p.lat(), -90, 90),
           coord(p.lng(), -180, 180),
           radius);
@@ -260,7 +260,7 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
             + " values(?,?,?,?,?,?,?,?,?,?,?)",
         visitId,
         point,
-        a.id(),
+        a.getId(),
         lat,
         lng,
         source.equals("GPS") ? accuracy : null,
@@ -268,7 +268,7 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
         Math.round(dist * 10) / 10.0,
         outcome,
         why,
-        photo.jpeg());
+        photo.getJpeg());
     event(id, a, "提交点位", p.get("label") + " · " + source + " · " + (good ? "定位通过" : "等待带队人核验"));
     return Map.of("result", outcome, "distance", dist);
   }

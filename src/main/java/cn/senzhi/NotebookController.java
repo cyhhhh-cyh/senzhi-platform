@@ -30,7 +30,7 @@ public class NotebookController {
 select o.id,o.note,o.state_code,s.cn from observation o join candidate k on k.observation_id=o.id and k.rank_no=1
 join species s on s.id=k.species_id where o.owner_id=? order by o.created_at desc
 """)) {
-      ps.setString(1, actor.id());
+      ps.setString(1, actor.getId());
       try (ResultSet rs = ps.executeQuery()) {
         while (rs.next()) {
           var row = new Notebook();
@@ -43,7 +43,7 @@ join species s on s.id=k.species_id where o.owner_id=? order by o.created_at des
       }
     }
     req.getServletContext().setAttribute("platformTitle", "森知自然观察台");
-    req.getSession().setAttribute("notebookOwner", actor.name());
+    req.getSession().setAttribute("notebookOwner", actor.getName());
     model.addAttribute("entries", list);
     return "notebook";
   }
@@ -57,7 +57,7 @@ join species s on s.id=k.species_id where o.owner_id=? order by o.created_at des
             c.prepareStatement(
                 "select id,note,state_code from observation where id=? and owner_id=?")) {
       ps.setString(1, id);
-      ps.setString(2, actor.id());
+      ps.setString(2, actor.getId());
       try (ResultSet rs = ps.executeQuery()) {
         if (!rs.next()) throw missing();
         var entry = new Notebook();
@@ -81,7 +81,7 @@ join species s on s.id=k.species_id where o.owner_id=? order by o.created_at des
                     + " owner_id=? and state_code='SAVED'")) {
       ps.setString(1, text(note, 1200));
       ps.setString(2, id);
-      ps.setString(3, actor.id());
+      ps.setString(3, actor.getId());
       if (ps.executeUpdate() != 1) throw conflict("仅可编辑自己尚未送审的观察笔记");
     }
     return "redirect:/notebook";

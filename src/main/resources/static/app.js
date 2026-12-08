@@ -84,12 +84,14 @@ const state = {
   pendingBatch: null,
 };
 let toastTimer;
+// —— 蔡元涵负责：全局提示条 ——
 function toast(v) {
   $("#toast").textContent = v;
   $("#toast").classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $("#toast").classList.remove("show"), 3400);
 }
+// —— 蔡元涵负责：请求基础函数（统一加 /api 前缀、JSON 处理、错误转中文提示）——
 async function api(path, options = {}) {
   const init = { credentials: "same-origin", ...options };
   if (init.json !== undefined) {
@@ -120,6 +122,7 @@ function go(path) {
 function flowIcon(k) {
   return `<span class="round-ico">${ico(k)}</span>`;
 }
+// —— 蔡元涵负责：顶部导航与用户栏（admin 显示“系统概览”入口）——
 function header(page) {
   const nav = [
     ["home", "观察台"],
@@ -403,6 +406,7 @@ function licenseURL(code) {
     ? "https://creativecommons.org/publicdomain/zero/1.0/"
     : `https://creativecommons.org/licenses/${encodeURIComponent(String(code).replace("cc-", ""))}/4.0/`;
 }
+// —— 蔡元涵负责：演示登录 / 切换身份弹窗 ——
 function roles() {
   modal(
     "切换演示身份",
@@ -418,6 +422,7 @@ function roles() {
       )}</div><div class="actions"><button class="btn small" data-act="account">使用个人账号</button>${state.user?.role === "OBSERVER" ? '<button class="btn small" data-act="expert-apply">申请成为专家</button>' : ""}${state.user ? '<button class="btn small" data-act="logout">退出登录</button>' : ""}${state.user?.role === "ADMIN" ? '<a class="btn small" href="#admin" data-act="close">统计与日志</a>' : ""}</div>`,
   );
 }
+// —— 蔡元涵负责：一键切换演示账号 ——
 async function switchRole(key, target) {
   if (!roleData[key]) return;
   await post("/session/login", { username: key, password: "SenZhi2026!" });
@@ -428,6 +433,7 @@ async function switchRole(key, target) {
   if (next.startsWith("obs/") && !target) go(key === "expert" ? "expert" : "records");
   else go(next);
 }
+// —— 蔡元涵负责：登录 / 注册表单 ——
 function accountForm(signup = false) {
   modal(
     signup ? "注册观察账号" : "登录个人账号",
@@ -578,6 +584,7 @@ function observation(o) {
     `<div class="layout2"><div class="pile"><section class="panel"><img class="detail-img" src="/api/observations/${o.id}/photo" alt="原始观察照片"><p class="caption">${sample ? `教学样片 · ${h(sample.credit)} · <a href="${h(sample.photo_source)}" target="_blank" rel="noreferrer">原图</a>` : "观察者上传的照片"}${o.original_available ? ' · <a href="/api/observations/' + o.id + '/original">下载原文件</a>' : ""}</p>${o.note ? `<h3 class="mt">观察说明</h3><p>${h(o.note)}</p>` : ""}</section><section class="panel"><h2>处理记录</h2><ol class="timeline">${o.events.map((e) => `<li><b>${h(verbs[e.event_type] || e.event_type)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p>${e.has_photo ? `<a target="_blank" href="/api/observations/${o.id}/photo?event=${e.id}"><img src="/api/observations/${o.id}/photo?event=${e.id}" alt="补充照片"></a>` : ""}</li>`).join("")}</ol></section></div><div class="pile"><section class="panel"><div class="section-head"><h2>识别候选</h2><span class="tag">本地 CLIP</span></div>${o.uncertain ? '<div class="notice">这张照片可能超出图鉴范围，或几个候选难以区分。建议补拍细节或请专家复核。</div>' : ""}<div>${o.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint">分数是图像与物种描述的余弦相似度。候选范围为本地图鉴 ${state.catalog.length} 种。</p></section><section class="panel"><h2>专家复核</h2>${o.conclusion_name ? `<p>专家确认物种为 <strong>${h(o.conclusion_name)}</strong>。原始模型候选保留在上方。</p>` : `<p>${h({ SAVED: "有疑问可以连同原图发给鉴定专家。", PENDING: "已送达周老师的复核工作台。", MORE: "请根据处理记录里的意见补材料。", UNRESOLVED: "现有证据尚不足以确认到物种。" }[o.state_code] || "")}</p>`}${actions}${switcher ? `<div class="actions">${switcher}</div>` : ""}</section></div></div>`
   );
 }
+// —— 蔡元涵负责：批量删除确认弹窗（统一组件，各列表共用）——
 function confirmBatch(kind, count, note, path, ids) {
   modal(
     "确认批量删除",
@@ -606,6 +613,7 @@ async function notices() {
       : '<p class="hint">专家答复及补材料提醒会出现在这里。</p>',
   );
 }
+// —— 蔡元涵负责：系统概览页（统计卡片、专家申请审核、账号管理、物种档案管理、数据库浏览）——
 async function admin() {
   if (state.user?.role !== "ADMIN") return title("系统概览") + gate("管理员可查看全局数据", ["admin"]);
   const [d, applies, dbv, acc] = await Promise.all([
