@@ -1416,3 +1416,17 @@ summary {
 .acc-img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; }
 .role-main { flex: 1; display: flex; align-items: center; gap: 10px; border: 0; background: none; text-align: left; cursor: pointer; padding: 0; }
 .role-main span:nth-child(2) { flex: 1; }
+
+/* ===== 社区 / 问答 / 知音 / 知识图谱 / 样本 ===== */
+.post-list { display: grid; gap: 10px; }
+.post-card { display: block; border: 1px solid var(--line, #e3ddc8); border-radius: 12px; padding: 14px 16px; background: #fff; }
+.post-card h2 { font-size: 16px; margin: 6px 0; color: #22372a; }
+.post-card p { font-size: 13px; color: #5c6152; margin: 0 0 6px; }
+.post-card small { color: #7d8071; }
+.post-card .checkline { margin-bottom: 6px; }
+.post-img { max-width: 100%; border-radius: 10px; margin-top: 10px; }
+.kgraph { width: 100%; max-width: 460px; height: auto; background: #f7f8f2; border: 1px solid #dfe4d2; border-radius: 12px; display: block; }
+.sample-grid2 { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sample-thumb { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line, #e3ddc8); }
+.sample-grid2 audio { height: 40px; }
+#sound-form .chips { margin-top: 8px; }

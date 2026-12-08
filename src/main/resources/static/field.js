@@ -58,16 +58,21 @@ async function taskPage(id, revision) {
   if (mgr) buttons += `<a class="btn" href="/api/field/tasks/${t.id}/export">导出 CSV</a>`;
   if (state.user.username === "ranger" || state.user.username === "manager")
     buttons += `<button class="btn" data-act="switch" data-role="${mgr ? "ranger" : "manager"}" data-target="task/${t.id}">切换为${mgr ? "队员" : "带队人"}</button>`;
+  // 无人机巡查：架次记录区块（加分项）
+  const droneBlock =
+    t.task_mode === "DRONE"
+      ? `<section class="panel mt"><div class="section-head"><h2>无人机架次记录</h2>${!mgr && active ? '<button class="btn small" data-act="new-flight">记录架次</button>' : ""}</div><ol class="timeline">${t.flights.map((f) => `<li><b>架次 ${h(f.start_time)} → ${h(f.end_time)}</b> <small>${h(f.pilot)} · ${h(f.created)}</small><p>${h(f.note)}</p>${f.has_image ? `<a target="_blank" href="/api/field/tasks/${t.id}/flights/${h(f.id)}/image"><img src="/api/field/tasks/${t.id}/flights/${h(f.id)}/image" alt="架次影像" class="point-photo"></a>` : ""}</li>`).join("") || "<li>还没有架次记录。</li>"}</ol></section>`
+      : "";
   return (
     back("field", "调查任务") +
     title(t.title, t.area_name, badge(t.state_code)) +
-    `<div class="layout2"><section class="panel"><h2>计划路线</h2><p>${h(t.brief)}</p><div class="mt">${mapPoints(t.points)}</div><p class="hint">图示由计划点经纬度绘制，北向上。坐标系 WGS84。</p><div class="actions">${buttons}</div></section><section class="panel"><h2>点位与现场材料</h2>${t.points.map((p, i) => `<div id="p-${p.id}" class="point"><div class="section-head"><b>${i + 1}. ${h(p.label)}</b>${p.result_code ? badge(p.result_code) : '<span class="tag">待采集</span>'}</div><p>计划 ${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)} · 到达半径 ${p.radius} m</p>${p.visit_id ? `<p>位置来源为${h(sourceText[p.source_type])}，距计划点 ${Number(p.distance_m).toFixed(1)} m。${h(p.note)}</p>${p.check_note ? `<p>核验意见：${h(p.check_note)}</p>` : ""}<a target="_blank" href="/api/field/tasks/${t.id}/points/${p.id}/photo?visit=${encodeURIComponent(p.visit_id)}"><img class="point-photo" src="/api/field/tasks/${t.id}/points/${p.id}/photo?visit=${encodeURIComponent(p.visit_id)}" alt="现场证据照片"></a>` : ""}<div class="subbar">${!mgr && active ? `<button class="btn small" data-act="visit" data-id="${p.id}">${p.visit_id ? "补交现场材料" : "采集这个点"}</button>` : ""}${mgr && active && p.result_code === "EXCEPTION" ? `<button class="btn small" data-act="approve" data-id="${p.id}" data-visit="${h(p.visit_id)}">核验定位例外</button>` : ""}</div></div>`).join("")}</section></div><section class="panel mt"><h2>任务记录</h2><ol class="timeline">${t.history.map((e) => `<li><b>${h(e.action_name)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p></li>`).join("") || "<li>已发布计划，等待队员接单。</li>"}</ol></section>`
+    `<div class="layout2"><section class="panel"><h2>计划路线</h2><p>${h(t.brief)}</p><div class="mt">${mapPoints(t.points)}</div><p class="hint">图示由计划点经纬度绘制，北向上。坐标系 WGS84。${t.task_mode === "DRONE" ? " 本任务为无人机巡查。" : ""}</p><div class="actions">${buttons}</div></section><section class="panel"><h2>点位与现场材料</h2>${t.points.map((p, i) => `<div id="p-${p.id}" class="point"><div class="section-head"><b>${i + 1}. ${h(p.label)}</b>${p.result_code ? badge(p.result_code) : '<span class="tag">待采集</span>'}</div><p>计划 ${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)} · 到达半径 ${p.radius} m</p>${p.visit_id ? `<p>位置来源为${h(sourceText[p.source_type])}，距计划点 ${Number(p.distance_m).toFixed(1)} m。${h(p.note)}</p>${p.check_note ? `<p>核验意见：${h(p.check_note)}</p>` : ""}<a target="_blank" href="/api/field/tasks/${t.id}/points/${p.id}/photo?visit=${encodeURIComponent(p.visit_id)}"><img class="point-photo" src="/api/field/tasks/${t.id}/points/${p.id}/photo?visit=${encodeURIComponent(p.visit_id)}" alt="现场证据照片"></a>` : ""}<div class="subbar">${!mgr && active ? `<button class="btn small" data-act="visit" data-id="${p.id}">${p.visit_id ? "补交现场材料" : "采集这个点"}</button>` : ""}${mgr && active && p.result_code === "EXCEPTION" ? `<button class="btn small" data-act="approve" data-id="${p.id}" data-visit="${h(p.visit_id)}">核验定位例外</button>` : ""}</div></div>`).join("")}</section></div>${droneBlock}<section class="panel mt"><h2>任务记录</h2><ol class="timeline">${t.history.map((e) => `<li><b>${h(e.action_name)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p></li>`).join("") || "<li>已发布计划，等待队员接单。</li>"}</ol></section>`
   );
 }
 function newTask() {
   modal(
     "发布校园走查",
-    `<form id="new-task-form" class="form-stack"><label class="field">任务名称<input name="title" required maxlength="120" placeholder="校园花坛观察"></label><label class="field">区域名称<input name="area" required maxlength="100" placeholder="教学楼东侧"></label><label class="field">任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label><label class="field">计划点（每行一个）<textarea name="points" required rows="3">林缘入口,40.00140,116.33840,80\n水岸步道,40.00210,116.33930,80</textarea></label><p class="hint">按“名称,纬度,经度,到达半径米”填写。预填为教学坐标。发布后指派给本单位队员，本次点位固定。</p><button class="btn primary">发布并分派</button></form>`,
+    `<form id="new-task-form" class="form-stack"><label class="field">任务名称<input name="title" required maxlength="120" placeholder="校园花坛观察"></label><label class="field">区域名称<input name="area" required maxlength="100" placeholder="教学楼东侧"></label><label class="field">执行方式<select name="taskMode"><option value="GROUND">地面走查</option><option value="DRONE">无人机巡查（加分项）</option></select></label><label class="field">任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label><label class="field">计划点（每行一个）<textarea name="points" required rows="3">林缘入口,40.00140,116.33840,80\n水岸步道,40.00210,116.33930,80</textarea></label><p class="hint">按“名称,纬度,经度,到达半径米”填写。预填为教学坐标。发布后指派给本单位队员，本次点位固定。</p><button class="btn primary">发布并分派</button></form>`,
   );
 }
 // 马越乐：新建作业区弹窗（矩形/圆形/多边形边界参数）
@@ -159,6 +164,13 @@ async function fieldClick(act, b) {
   }
   if (act === "new-area") {
     newArea();
+    return;
+  }
+  if (act === "new-flight") {
+    modal(
+      "记录无人机架次",
+      `<form id="flight-form" class="form-stack"><div class="two-fields"><label class="field">开始时间<input name="start" required placeholder="10:30"></label><label class="field">结束时间<input name="end" required placeholder="10:45"></label></div><label class="field">现场说明<textarea name="note" required maxlength="400" placeholder="天气、可见度、覆盖范围等"></textarea></label><label class="field">架次影像（选填）<input type="file" name="file" accept="image/jpeg,image/png"></label><button class="btn primary">保存架次</button></form>`,
+    );
     return;
   }
   if (act === "scroll-point") {
@@ -262,6 +274,13 @@ async function fieldSubmit(form) {
     await render();
     return;
   }
+  if (form.id === "flight-form") {
+    await api(`${base}/flights`, { method: "POST", body: data });
+    closeModal();
+    toast("架次已记录");
+    await render();
+    return;
+  }
   if (form.id === "new-task-form") {
     const points = values.points
       .trim()
@@ -279,6 +298,7 @@ async function fieldSubmit(form) {
       title: values.title,
       area: values.area,
       note: values.note,
+      taskMode: values.taskMode || "GROUND",
       points,
     });
     closeModal();

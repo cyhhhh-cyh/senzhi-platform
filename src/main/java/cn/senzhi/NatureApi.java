@@ -138,6 +138,50 @@ public class NatureApi {
     return Map.of("ok", true);
   }
 
+  /** 个人资料：修改显示姓名；填了新密码则同时修改密码（需校验原密码）。 */
+  @PostMapping("/session/profile")
+  @Audited("修改个人资料")
+  public Map<String, Boolean> profile(HttpServletRequest r, @RequestBody Map<String, Object> b) {
+    Accounts.Actor actor = require(r);
+    String name = text(b.get("name"), 64);
+    if (!name.isBlank()) {
+      accounts.updateName(actor.getId(), name);
+    }
+    String oldPass = text(b.get("oldPassword"), 100);
+    String newPass = text(b.get("newPassword"), 100);
+    if (!newPass.isBlank()) {
+      accounts.changePassword(actor.getId(), oldPass, newPass);
+    }
+    // 改名后刷新会话里的用户对象
+    HttpServletRequest req = r;
+    jakarta.servlet.http.HttpSession session = req.getSession(false);
+    if (session != null) {
+      session.setAttribute(
+          "actor",
+          new Accounts.Actor(
+              actor.getId(),
+              actor.getUsername(),
+              name.isBlank() ? actor.getName() : name,
+              actor.getRole(),
+              actor.getOrg()));
+    }
+    return Map.of("ok", true);
+  }
+
+  /** 管理员重置某账号密码（重置密码功能）。 */
+  @PostMapping("/admin/accounts/{id}/reset-password")
+  @Transactional
+  @Audited("重置账号密码")
+  public Map<String, Boolean> resetPassword(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    require(r, "ADMIN");
+    if (accountRow(id) == null) {
+      throw missing();
+    }
+    accounts.resetPassword(id, text(b.get("password"), 100));
+    return Map.of("ok", true);
+  }
+
   // ==================== 3. 物种图鉴与分类树（张悦文） ====================
 
   /**

@@ -184,6 +184,32 @@ public class Accounts {
     }
   }
 
+  /** 修改显示姓名。 */
+  public void updateName(String userId, String name) {
+    db.update("update account set display_name=? where id=?", required(name, 64, "请填写显示姓名"), userId);
+  }
+
+  /** 修改密码：校验原密码后换新密码（任务书要求：登录后可修改自己信息）。 */
+  public void changePassword(String userId, String oldPass, String newPass) {
+    String stored =
+        db.queryForObject("select password_hash from account where id=?", String.class, userId);
+    if (stored == null || !verify(oldPass, stored)) {
+      throw conflict("原密码不正确");
+    }
+    if (newPass.length() < 8 || newPass.length() > 100) {
+      throw bad("密码长度为 8–100 位");
+    }
+    db.update("update account set password_hash=? where id=?", hash(newPass), userId);
+  }
+
+  /** 管理员重置他人密码（重置密码功能）。 */
+  public void resetPassword(String userId, String newPass) {
+    if (newPass.length() < 8 || newPass.length() > 100) {
+      throw bad("密码长度为 8–100 位");
+    }
+    db.update("update account set password_hash=? where id=?", hash(newPass), userId);
+  }
+
   // ==================== 密码哈希 ====================
   // 任务书要求：密码不得明文存储。这里用 PBKDF2WithHmacSHA256 加盐哈希，
   // 库里存的是 "盐.摘要" 两段 Base64 字符串，永远还原不出明文。

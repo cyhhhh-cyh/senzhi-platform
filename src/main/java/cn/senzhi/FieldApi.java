@@ -319,7 +319,7 @@ public class FieldApi {
     return out;
   }
 
-  /** 任务详情 = 任务信息 + 点位 + 是否需要补正 + 事件历史。 */
+  /** 任务详情 = 任务信息 + 点位 + 是否需要补正 + 事件历史 + 无人机架次。 */
   @GetMapping("/tasks/{id}")
   public Map<String, Object> detail(HttpServletRequest r, @PathVariable String id) {
     Accounts.Actor a = member(r);
@@ -333,6 +333,15 @@ public class FieldApi {
                 + " actor_name,formatdatetime(e.created_at,'yyyy-MM-dd HH:mm') as created from"
                 + " field_event e join account a on e.actor_id=a.id where e.task_id=? order by"
                 + " e.id",
+            id));
+    t.put(
+        "flights",
+        db.queryForList(
+            "select f.id,f.start_time,f.end_time,f.note,f.image_data is not null as has_image,"
+                + " a.display_name as pilot,"
+                + " formatdatetime(f.created_at,'yyyy-MM-dd HH:mm') as created"
+                + " from drone_flight f join account a on a.id=f.pilot_id"
+                + " where f.task_id=? order by f.id",
             id));
     return t;
   }
@@ -363,11 +372,12 @@ public class FieldApi {
     }
   }
 
-  /** 发布请求整体：任务名、作业地点、说明、计划点列表。 */
+  /** 发布请求整体：任务名、作业地点、说明、执行方式、计划点列表。 */
   public static class Plan {
     private String title;
     private String area;
     private String note;
+    private String taskMode;
     private List<PlanPoint> points;
 
     public String getTitle() {
@@ -380,6 +390,10 @@ public class FieldApi {
 
     public String getNote() {
       return note;
+    }
+
+    public String getTaskMode() {
+      return taskMode;
     }
 
     public List<PlanPoint> getPoints() {
@@ -399,6 +413,10 @@ public class FieldApi {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
     String title = required(plan.getTitle(), 120, "请填写任务名");
     String area = required(plan.getArea(), 100, "请填写作业地点");
+    String taskMode = text(plan.getTaskMode(), 10);
+    if (!Set.of("GROUND", "DRONE").contains(taskMode)) {
+      taskMode = "GROUND";
+    }
     if (plan.getPoints() == null || plan.getPoints().isEmpty() || plan.getPoints().size() > 12) {
       throw bad("请设置 1–12 个计划点");
     }
@@ -412,15 +430,16 @@ public class FieldApi {
       throw bad("本单位没有可分配的队员");
     }
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code)"
-            + " values(?,?,?,?,?,?,?,'ASSIGNED')",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode)"
+            + " values(?,?,?,?,?,?,?,'ASSIGNED',?)",
         id,
         title,
         area,
         a.getOrg(),
         a.getId(),
         worker,
-        text(plan.getNote(), 400));
+        text(plan.getNote(), 400),
+        taskMode);
     int ord = 0;
     for (PlanPoint p : plan.getPoints()) {
       if (p == null) {
@@ -677,6 +696,72 @@ public class FieldApi {
     db.update("update field_task set state_code=? where id=?", result, id);
     event(id, a, result.equals("DONE") ? "验收通过" : "退回补正", note);
     return Map.of("ok", true);
+  }
+
+  // ==================== 无人机巡查（加分项） ====================
+
+  /** 记录一次无人机架次：起止时间、现场说明、可选影像。 */
+  @PostMapping("/tasks/{id}/flights")
+  @Transactional
+  @Audited("记录无人机架次")
+  public Map<String, Boolean> addFlight(
+      HttpServletRequest r,
+      @PathVariable String id,
+      @RequestParam String start,
+      @RequestParam String end,
+      @RequestParam String note,
+      @RequestParam(required = false) MultipartFile file) {
+    Accounts.Actor a = require(r, "RANGER");
+    Map<String, Object> t = task(id, a, true);
+    if (!"DRONE".equals(t.get("task_mode"))) {
+      throw bad("只有无人机巡查任务可以记录架次");
+    }
+    if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
+      throw Accounts.conflict("请先接单开始任务");
+    }
+    byte[] image = null;
+    if (file != null && !file.isEmpty()) {
+      if (file.getSize() > 10 * 1024 * 1024L) {
+        throw bad("影像超过 10 MB");
+      }
+      try {
+        image = file.getBytes();
+      } catch (java.io.IOException e) {
+        throw bad("影像无法读取");
+      }
+    }
+    db.update(
+        "insert into drone_flight(id,task_id,pilot_id,start_time,end_time,note,image_data)"
+            + " values(?,?,?,?,?,?,?)",
+        UUID.randomUUID().toString(),
+        id,
+        a.getId(),
+        text(start, 30),
+        text(end, 30),
+        text(note, 400),
+        image);
+    event(id, a, "记录架次", "架次 " + start + " 至 " + end);
+    return Map.of("ok", true);
+  }
+
+  /** 架次影像。 */
+  @GetMapping("/tasks/{id}/flights/{fid}/image")
+  public ResponseEntity<byte[]> flightImage(
+      HttpServletRequest r, @PathVariable String id, @PathVariable String fid) {
+    task(id, member(r), false);
+    byte[] image =
+        db.queryForObject(
+            "select image_data from drone_flight where id=? and task_id=? and image_data is not null",
+            byte[].class,
+            fid,
+            id);
+    if (image == null) {
+      throw missing();
+    }
+    return ResponseEntity.ok()
+        .contentType(MediaType.IMAGE_JPEG)
+        .cacheControl(CacheControl.noStore())
+        .body(image);
   }
 
   // ==================== 统计导出 ====================
