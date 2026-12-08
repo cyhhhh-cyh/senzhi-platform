@@ -7,13 +7,17 @@ async function fieldPage() {
   if (!allowed) body = gate("用队员或带队人身份体验教学走查", ["ranger", "manager"]);
   else {
     const tasks = await api("/field/tasks");
+    const areas = await api("/field/areas");
     const mgr = state.user.role !== "RANGER";
     const selCount = tasks.filter((t) => state.selIds.has(t.id)).length;
     const allChecked = tasks.length > 0 && tasks.every((t) => state.selIds.has(t.id));
     const selBar = mgr
       ? `<div class="selbar"><label class="checkline"><input type="checkbox" id="sel-all" ${allChecked ? "checked" : ""} aria-label="全选本页">全选本页</label><span class="hint">已选 ${selCount} 项</span><button class="btn small danger" data-act="batch-del" data-kind="调查任务（归档）" data-path="/api/field/tasks/batch-delete" data-note="归档后任务不再显示，点位、采集证据与事件记录仍保留在数据库中。" ${selCount ? "" : "disabled"}>批量归档</button></div>`
       : "";
-    body = `<div class="section-head"><h2>本单位任务</h2>${state.user.role !== "RANGER" ? '<button class="btn primary" data-act="new-task">发布走查任务</button>' : ""}</div>${selBar}<div class="entry-list">${tasks.map((t) => `<div class="entry-row">${mgr ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(t.id)}" ${state.selIds.has(t.id) ? "checked" : ""} aria-label="选择任务"></label>` : ""}<a class="entry" href="#task/${t.id}">${flowIcon("map")}<div class="names"><strong>${h(t.title)}</strong><small>${h(t.area_name)} · ${t.points} 个计划点</small></div>${badge(t.state_code)}${ico("arrow")}</a></div>`).join("") || '<p class="empty">本单位还没有任务。</p>'}</div>`;
+    // 马越乐：作业区列表（带队人可新建）
+    const areaState = { ACTIVE: "已建档", ARCHIVED: "已归档" };
+    const areaBlock = `<div class="section-head mt"><h2>作业区</h2>${mgr ? '<button class="btn primary" data-act="new-area">新建作业区</button>' : ""}</div><div class="entry-list">${areas.length ? areas.map((a) => `<div class="entry-row"><div class="entry">${flowIcon("map")}<div class="names"><strong>${h(a.name)}</strong><small>${h(a.habitat || "未填写生境")} · 中心 ${Number(a.center_lat).toFixed(5)}, ${Number(a.center_lng).toFixed(5)}</small></div><span class="state">${h(areaState[a.state_code] || a.state_code)}</span></div></div>`).join("") : '<p class="empty">本单位还没有作业区。</p>'}</div>`;
+    body = `<div class="section-head"><h2>本单位任务</h2>${state.user.role !== "RANGER" ? '<button class="btn primary" data-act="new-task">发布走查任务</button>' : ""}</div>${selBar}<div class="entry-list">${tasks.map((t) => `<div class="entry-row">${mgr ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(t.id)}" ${state.selIds.has(t.id) ? "checked" : ""} aria-label="选择任务"></label>` : ""}<a class="entry" href="#task/${t.id}">${flowIcon("map")}<div class="names"><strong>${h(t.title)}</strong><small>${h(t.area_name)} · ${t.points} 个计划点</small></div>${badge(t.state_code)}${ico("arrow")}</a></div>`).join("") || '<p class="empty">本单位还没有任务。</p>'}</div>` + areaBlock;
   }
   return (
     title("调查任务", "从一张点位清单开始，把每一次到访留下来。") + intro + `<section class="mt">${body}</section>`
@@ -64,6 +68,24 @@ function newTask() {
   modal(
     "发布校园走查",
     `<form id="new-task-form" class="form-stack"><label class="field">任务名称<input name="title" required maxlength="120" placeholder="校园花坛观察"></label><label class="field">区域名称<input name="area" required maxlength="100" placeholder="教学楼东侧"></label><label class="field">任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label><label class="field">计划点（每行一个）<textarea name="points" required rows="3">林缘入口,40.00140,116.33840,80\n水岸步道,40.00210,116.33930,80</textarea></label><p class="hint">按“名称,纬度,经度,到达半径米”填写。预填为教学坐标。发布后指派给本单位队员，本次点位固定。</p><button class="btn primary">发布并分派</button></form>`,
+  );
+}
+// 马越乐：新建作业区弹窗（矩形/圆形/多边形边界参数）
+function newArea() {
+  modal(
+    "新建作业区",
+    `<form id="new-area-form" class="form-stack">
+      <label class="field">作业区名称<input name="name" required maxlength="100" placeholder="鹫峰林地A"></label>
+      <label class="field">生境简介<input name="habitat" maxlength="200" placeholder="针阔混交林，南坡"></label>
+      <div class="two-fields">
+        <label class="field">中心纬度<input name="centerLat" type="number" step="0.000001" required placeholder="40.051208"></label>
+        <label class="field">中心经度<input name="centerLng" type="number" step="0.000001" required placeholder="116.088456"></label>
+      </div>
+      <label class="field">边界类型<select name="boundaryType"><option value="rect">矩形</option><option value="circle">圆形</option><option value="polygon">多边形</option></select></label>
+      <label class="field">边界参数<input name="boundaryRaw" required maxlength="800" placeholder="40.05,116.08;40.06,116.09"></label>
+      <p class="hint">矩形填“纬,经;纬,经”两个对角点；圆形只填半径（米，10–5000）；多边形填“纬,经;纬,经;…”至少 3 点。</p>
+      <button class="btn primary">保存作业区</button>
+    </form>`,
   );
 }
 function visitModal(id) {
@@ -135,6 +157,10 @@ async function fieldClick(act, b) {
     newTask();
     return;
   }
+  if (act === "new-area") {
+    newArea();
+    return;
+  }
   if (act === "scroll-point") {
     document.getElementById("p-" + b.dataset.id)?.scrollIntoView({ block: "center" });
     return;
@@ -204,6 +230,38 @@ async function fieldSubmit(form) {
   const data = new FormData(form),
     values = Object.fromEntries(data),
     base = "/field/tasks/" + (viewTask?.id || "");
+  if (form.id === "new-area-form") {
+    // 马越乐：把表单参数拼成边界 JSON 提交
+    const raw = values.boundaryRaw.trim();
+    let boundary;
+    if (values.boundaryType === "rect") {
+      const pts = raw.split(";").map((s) => s.split(",").map((n) => +n.trim()));
+      if (pts.length !== 2 || pts.some((p) => p.length !== 2 || p.some((n) => !Number.isFinite(n))))
+        throw Error("矩形请填两个点：纬,经;纬,经");
+      boundary = { type: "rect", lat1: pts[0][0], lng1: pts[0][1], lat2: pts[1][0], lng2: pts[1][1] };
+    } else if (values.boundaryType === "circle") {
+      const r = +raw;
+      if (!Number.isFinite(r)) throw Error("圆形请填半径（米）");
+      boundary = { type: "circle", radius: r };
+    } else {
+      const pts = raw.split(";").map((s) => s.split(",").map((n) => +n.trim()));
+      if (pts.length < 3) throw Error("多边形至少 3 个顶点");
+      if (pts.some((p) => p.length !== 2 || p.some((n) => !Number.isFinite(n))))
+        throw Error("多边形每个顶点请填“纬,经”");
+      boundary = { type: "polygon", vertices: pts.map(([lat, lng]) => ({ lat, lng })) };
+    }
+    await post("/field/areas", {
+      name: values.name,
+      habitat: values.habitat,
+      centerLat: +values.centerLat,
+      centerLng: +values.centerLng,
+      boundary: JSON.stringify(boundary),
+    });
+    closeModal();
+    toast("作业区已建档");
+    await render();
+    return;
+  }
   if (form.id === "new-task-form") {
     const points = values.points
       .trim()

@@ -10,7 +10,11 @@ import static cn.senzhi.Accounts.required;
 import static cn.senzhi.Accounts.text;
 
 import cn.senzhi.store.NatureMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,11 +22,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -630,7 +637,123 @@ public class NatureApi {
         Integer.class);
   }
 
-  // ==================== 9. 账号管理（蔡元涵） ====================
+  // ==================== 9. 物种收藏（张悦文） ====================
+
+  /** 收藏物种：组合主键防重复，重复收藏返回“已收藏过”。 */
+  @PostMapping("/favorites/{speciesId}")
+  public Map<String, Boolean> addFavorite(HttpServletRequest r, @PathVariable String speciesId) {
+    Accounts.Actor actor = require(r);
+    if (store.species(speciesId) == null) {
+      throw missing();
+    }
+    try {
+      db.update("insert into favorite(user_id,species_id) values(?,?)", actor.getId(), speciesId);
+    } catch (DuplicateKeyException e) {
+      throw conflict("已收藏过");
+    }
+    return Map.of("ok", true);
+  }
+
+  /** 取消收藏。 */
+  @DeleteMapping("/favorites/{speciesId}")
+  public Map<String, Boolean> removeFavorite(HttpServletRequest r, @PathVariable String speciesId) {
+    Accounts.Actor actor = require(r);
+    db.update("delete from favorite where user_id=? and species_id=?", actor.getId(), speciesId);
+    return Map.of("ok", true);
+  }
+
+  /** 我的收藏列表（联表取物种卡片信息）。 */
+  @GetMapping("/favorites")
+  public List<Map<String, Object>> favorites(HttpServletRequest r) {
+    Accounts.Actor actor = require(r);
+    return db.queryForList(
+        "select s.id,s.cn,s.latin,s.kind,s.photo,"
+            + " formatdatetime(f.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " from favorite f join species s on s.id=f.species_id"
+            + " where f.user_id=? and s.deleted=false order by f.created_at desc",
+        actor.getId());
+  }
+
+  // ==================== 10. 智能问答（岳家齐） ====================
+  // 任务书允许“关键词匹配与模板生成”实现问答，但要求：找不到答案要提示知识范围，
+  // 引用必须指向真实存在的条目，模拟模式要标明，不把模板回答伪装成检索结论。
+
+  /** 提问：加载问答知识库做关键词匹配，取命中最多的答案，历史入库。 */
+  @PostMapping("/chat")
+  public Map<String, Object> chat(HttpServletRequest r, @RequestBody Map<String, Object> body) {
+    Accounts.Actor actor = require(r);
+    String question = required(body == null ? null : body.get("question"), 200, "请输入问题");
+    question = question.trim();
+
+    // 1. 读问答知识库（20 组样例，覆盖物种认识/影像采集/观察记录/平台操作）
+    List<Map<String, Object>> qaList;
+    try (InputStream in = new ClassPathResource("chat-qa.json").getInputStream()) {
+      qaList = new ObjectMapper().readValue(in, new TypeReference<List<Map<String, Object>>>() {});
+    } catch (IOException e) {
+      throw new IllegalStateException("读取问答知识库失败", e);
+    }
+
+    // 2. 关键词匹配：命中关键词最多的那一条获胜
+    Map<String, Object> best = null;
+    int maxMatches = 0;
+    for (Map<String, Object> item : qaList) {
+      Object rawKeywords = item.get("keywords");
+      if (!(rawKeywords instanceof List)) {
+        continue;
+      }
+      int matches = 0;
+      for (Object keyword : (List<?>) rawKeywords) {
+        if (keyword != null && !keyword.toString().isBlank() && question.contains(keyword.toString())) {
+          matches++;
+        }
+      }
+      if (matches > maxMatches) {
+        maxMatches = matches;
+        best = item;
+      }
+    }
+
+    // 3. 生成答案：命中附来源；没命中提示知识范围并引导图鉴/专家
+    String answer;
+    String mode;
+    String ref;
+    if (best != null) {
+      ref = String.valueOf(best.get("ref"));
+      answer = best.get("answer") + "（来源：" + ref + "）";
+      mode = "KEYWORD";
+    } else {
+      answer = "抱歉，这个问题超出我目前的知识范围。你可以到物种图鉴搜索，或提交给专家解答。";
+      ref = "";
+      mode = "OUT_OF_SCOPE";
+    }
+
+    // 4. 保存问答历史
+    db.update(
+        "insert into chat_message(user_id,question,answer,mode) values(?,?,?,?)",
+        actor.getId(),
+        question,
+        answer,
+        mode);
+
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("answer", answer);
+    result.put("mode", mode);
+    result.put("ref", ref);
+    return result;
+  }
+
+  /** 我的问答历史（最近 20 条）。 */
+  @GetMapping("/chat/history")
+  public List<Map<String, Object>> chatHistory(HttpServletRequest r) {
+    Accounts.Actor actor = require(r);
+    return db.queryForList(
+        "select id,question,answer,mode,"
+            + " formatdatetime(created_at,'yyyy-MM-dd HH:mm:ss') as created_at"
+            + " from chat_message where user_id=? order by created_at desc,id desc limit 20",
+        actor.getId());
+  }
+
+  // ==================== 11. 账号管理（蔡元涵） ====================
 
   /** 账号列表：支持按账号/姓名搜索 + 分页（每页 20 条）。 */
   @GetMapping("/admin/accounts")

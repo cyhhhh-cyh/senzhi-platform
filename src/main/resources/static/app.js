@@ -89,6 +89,7 @@ const state = {
   adminAccOffset: 0,
   selIds: new Set(),
   pendingBatch: null,
+  qaAnswer: null,
 };
 let toastTimer;
 // —— 蔡元涵负责：全局提示条 ——
@@ -199,7 +200,8 @@ function entries(items, selectable) {
 function home() {
   const samples = ["ginkgo", "lotus", "hoopoe"].map(lookup).filter(Boolean);
   return `<section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="line"></span>自然影像识别</div><h1>从一张照片，<br>认识身边的自然。</h1><p>上传花鸟、树叶或昆虫照片，查看图鉴中的候选物种。<br class="desktop-only">拿不准的观察，可以交给专家复核。</p><div class="actions"><button class="btn accent" data-act="upload">${ico("upload")}上传照片</button><button class="btn glass" data-act="upload" data-id="kingfisher">${ico("scan")}试用翠鸟样图</button></div></div><div class="hero-photo"><img src="/photos/kingfisher.jpg" alt="停在枝条上的普通翠鸟，背部蓝绿、腹部橙色"><a href="#species/kingfisher" class="spec-label"><strong>普通翠鸟</strong><i>Alcedo atthis</i></a></div></section>
- <div class="home-grid"><section><div class="section-head"><h2>用样片开始</h2><a class="textlink" href="#atlas">全部 ${state.catalog.length} 种 ${ico("arrow")}</a></div><div class="sample-grid">${samples.map((s) => tile(s, true)).join("")}</div></section><aside class="how">${flowIcon("map")}<h2>校园调查怎么做？</h2><p>带队人指定两个点，队员到点拍照。回到工作台，一眼看出哪里已经走到、哪里还需补拍。</p><a class="textlink" href="#field">查看走查示例 ${ico("arrow")}</a></aside></div>
+  <div class="home-grid"><section><div class="section-head"><h2>用样片开始</h2><a class="textlink" href="#atlas">全部 ${state.catalog.length} 种 ${ico("arrow")}</a></div><div class="sample-grid">${samples.map((s) => tile(s, true)).join("")}</div></section><aside class="how">${flowIcon("map")}<h2>校园调查怎么做？</h2><p>带队人指定两个点，队员到点拍照。回到工作台，一眼看出哪里已经走到、哪里还需补拍。</p><a class="textlink" href="#field">查看走查示例 ${ico("arrow")}</a></aside></div>
+  <section class="panel qa-entry"><div class="section-head"><div><h2>知道问答</h2><p class="hint">关于野生动植物、观察记录和平台使用，有问题可以问。</p></div><a class="btn primary" href="#qa">进入问答 ${ico("arrow")}</a></div></section>
  <section class="recent-block"><div class="section-head"><h2>我的观察</h2><a class="textlink" href="#records">查看记录 ${ico("arrow")}</a></div><div id="recent" class="empty-line">${flowIcon("book")}<div><b>${state.user ? "观察手记" : "你的第一条观察"}</b><p>${state.user ? "从一张照片开始，候选与专家回复会保存在这里。" : "上传一张照片，或选一张样图试试。"}</p></div></div></section>`;
 }
 function atlas() {
@@ -212,12 +214,42 @@ function atlas() {
   return `${title("物种图鉴", `收录 ${state.catalog.length} 种动植物，查看辨认线索、原始照片与资料来源。`, `<a class="btn" href="#taxonomy">${ico("folder")}按生物分类浏览</a>`)}
  <div class="filters"><label class="search">${ico("search")}<input id="atlas-search" type="search" placeholder="搜索中文名、学名或科名" value="${h(state.query)}" aria-label="搜索物种"></label>${["", "植物", "动物"].map((k) => `<button data-act="filter" data-val="${k}" class="chip ${state.filter === k ? "on" : ""}">${k || "全部"}</button>`).join("")}</div><div class="atlas-grid">${list.map((x) => tile(x)).join("")}</div>${list.length ? "" : '<p id="atlas-empty" class="empty">没有找到匹配的物种。</p>'}`;
 }
-function atlasItem(id) {
+// —— 张悦文负责：物种详情页（含收藏按钮） ——
+async function atlasItem(id) {
   const s = lookup(id);
   if (!s) return '<p class="empty">找不到这个物种。</p>';
+  const favs = state.user ? await api("/favorites") : [];
+  const fav = favs.some((f) => f.id === s.id);
   return (
     back("atlas", "物种图鉴") +
-    `<div class="layout2"><div><img class="species-cover" src="${h(s.photo)}" alt="${h(s.cn)}"><p class="caption">${h(s.credit)} · <a href="${h(s.photo_source)}" target="_blank" rel="noreferrer">照片来源</a></p></div><div class="pile"><div class="panel"><span class="tag">${h(s.kind)} · ${h(s.family)}</span><h1 class="page-title mt">${h(s.cn)}</h1><p class="latin">${h(s.latin)}</p><h3 class="mt">辨认线索</h3><p>${h(s.clue)}</p><h3 class="mt">常见环境</h3><p>${h(s.habitat)}</p><div class="actions"><button class="btn primary" data-act="upload" data-id="${h(s.id)}">${ico("scan")}用这张照片识别</button><a class="btn" href="${h(s.source)}" target="_blank" rel="noreferrer">物种资料 ${ico("diag")}</a></div></div></div></div>`
+    `<div class="layout2"><div><img class="species-cover" src="${h(s.photo)}" alt="${h(s.cn)}"><p class="caption">${h(s.credit)} · <a href="${h(s.photo_source)}" target="_blank" rel="noreferrer">照片来源</a></p></div><div class="pile"><div class="panel"><span class="tag">${h(s.kind)} · ${h(s.family)}</span><h1 class="page-title mt">${h(s.cn)}</h1><p class="latin">${h(s.latin)}</p><h3 class="mt">辨认线索</h3><p>${h(s.clue)}</p><h3 class="mt">常见环境</h3><p>${h(s.habitat)}</p><div class="actions"><button class="btn primary" data-act="upload" data-id="${h(s.id)}">${ico("scan")}用这张照片识别</button><button class="btn" data-act="fav-toggle" data-id="${h(s.id)}">${fav ? "已收藏" : "收藏"}</button><a class="btn" href="${h(s.source)}" target="_blank" rel="noreferrer">物种资料 ${ico("diag")}</a></div></div></div></div>`
+  );
+}
+
+// —— 张悦文负责：我的收藏页 ——
+async function favoritesPage() {
+  if (!state.user) return title("我的收藏") + gate("登录后查看收藏的物种", ["observer"]);
+  const items = await api("/favorites");
+  return (
+    title("我的收藏", `共 ${items.length} 个物种，点卡片回到物种详情页。`) +
+    (items.length
+      ? `<div class="atlas-grid">${items.map((s) => tile(s)).join("")}</div>`
+      : `<div class="empty">${flowIcon("leaf")}<b>还没有收藏，去图鉴逛逛</b><p>在物种详情页点“收藏”，喜欢的物种就会出现在这里。</p><a class="btn" href="#atlas">去物种图鉴</a></div>`)
+  );
+}
+
+// —— 岳家齐负责：智能问答页 ——
+async function qaPage() {
+  if (!state.user) {
+    return title("知道 · 智能问答", "野生动植物知识服务") + gate("请先登录，再使用智能问答", ["observer"]);
+  }
+  const history = await api("/chat/history");
+  return (
+    title("知道 · 智能问答", "关于野生动植物、观察记录和平台操作，有问题可以问。") +
+    `<section class="panel"><h2>有什么可以帮你？</h2><p class="hint">系统根据平台知识库（关键词匹配）为你回答；找不到答案会提示知识范围。</p>
+    <form id="qa-form" class="form-stack"><label class="field">输入问题<textarea name="question" required maxlength="200" placeholder="例如：如何提交有效的野外观察记录？"></textarea></label><button class="btn primary" type="submit">提问</button></form></section>
+    <section class="panel mt"><h2>回答区域</h2>${state.qaAnswer ? `<p>${h(state.qaAnswer.answer)}</p><p class="hint">回答方式：${h(state.qaAnswer.mode)}${state.qaAnswer.ref ? " · 来源：" + h(state.qaAnswer.ref) : ""}</p>` : '<p class="hint">你提出的问题及回答将在这里显示。</p>'}</section>
+    <section class="panel mt"><h2>最近问答记录</h2><div class="qa-history">${history.length ? history.map((item) => `<div class="entry-row"><div class="names"><strong>${h(item.question)}</strong><small>${h(item.created_at)}</small><p>${h(item.answer)}</p></div></div>`).join("") : '<p class="hint">暂无问答历史。</p>'}</div></section>`
   );
 }
 function pathTo(nodes, id) {
@@ -575,7 +607,7 @@ async function recordList(queue) {
     (data.items.length
       ? selBar + entries(data.items, queue ? null : sel)
       : `<div class="empty">${flowIcon(queue ? "check" : "book")}<b>${queue ? "暂时没有送来的观察" : "还没有观察记录"}</b><p>${queue ? "观察者可以从任一识别结果发起复核。" : "用一张自己的照片，或从教学样片开始。"}</p><button class="btn" data-act="${queue ? "switch" : "upload"}" ${queue ? 'data-role="observer" data-target="home"' : ""}>${queue ? "切换到观察者" : "选择照片"}</button></div>`) +
-    `<div class="subbar"><span class="hint">共 ${data.total} 条</span>${state.offset ? '<button class="chip" data-act="prev">上一页</button>' : ""}${data.total > state.offset + 20 ? '<button class="chip" data-act="next">下一页</button>' : ""}${!queue ? '<a class="textlink" href="/notebook">查看可编辑的 JSP 手记</a>' : ""}</div>`
+    `<div class="subbar"><span class="hint">共 ${data.total} 条</span>${state.offset ? '<button class="chip" data-act="prev">上一页</button>' : ""}${data.total > state.offset + 20 ? '<button class="chip" data-act="next">下一页</button>' : ""}${!queue ? '<a class="textlink" href="/notebook">查看可编辑的 JSP 手记</a><a class="textlink" href="#favorites">我的收藏</a>' : ""}</div>`
   );
 }
 function observation(o) {
@@ -686,11 +718,17 @@ async function render() {
       case "atlas":
         html = atlas();
         break;
+      case "qa":
+        html = await qaPage();
+        break;
+      case "favorites":
+        html = await favoritesPage();
+        break;
       case "taxonomy":
         html = await taxonomyPage();
         break;
       case "species":
-        html = atlasItem(id);
+        html = await atlasItem(id);
         break;
       case "credits":
         html = credits();
@@ -783,6 +821,26 @@ document.addEventListener("click", (e) => {
         state.filter = b.dataset.val;
         await render();
         break;
+      case "fav-toggle": {
+        // 张悦文：收藏 / 取消收藏
+        const fid = b.dataset.id;
+        const favs = state.user ? await api("/favorites") : [];
+        const on = favs.some((f) => f.id === fid);
+        try {
+          if (on) {
+            await api("/favorites/" + encodeURIComponent(fid), { method: "DELETE" });
+            toast("已取消收藏");
+          } else {
+            await api("/favorites/" + encodeURIComponent(fid), { method: "POST" });
+            toast("已收藏");
+          }
+        } catch (err) {
+          if (err.status === 409) toast("已收藏过");
+          else throw err;
+        }
+        await render();
+        break;
+      }
       case "taxon-toggle":
         if (state.taxonOpen.has(b.dataset.id)) state.taxonOpen.delete(b.dataset.id);
         else state.taxonOpen.add(b.dataset.id);
@@ -934,6 +992,14 @@ document.addEventListener("submit", (e) => {
     const values = Object.fromEntries(new FormData(form));
     const id = form.dataset.id;
     switch (form.id) {
+      case "qa-form": {
+        // 岳家齐：智能问答提交
+        const result = await post("/chat", { question: values.question });
+        state.qaAnswer = result;
+        closeModal();
+        await render();
+        return;
+      }
       case "account-form":
         await post("/session/" + (form.dataset.signup === "true" ? "register" : "login"), values);
         await refresh();
