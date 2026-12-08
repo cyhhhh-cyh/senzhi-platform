@@ -15,12 +15,12 @@ public interface NatureMapper {
   /** 物种目录：类别筛选 + 中文名/学名/科名模糊搜索 + 分页。 */
   @Select(
       "<script>SELECT id,cn,latin,kind,family,en,clue,habitat,photo,credit,source,photo_source,license"
-          + " FROM species <where>deleted=false"
-          + "<if test=\"kind != ''\">AND kind=#{kind}</if>"
-          + "<if test=\"q != ''\">AND (LOWER(cn) LIKE CONCAT('%',LOWER(#{q}),'%')"
+          + " FROM species <where> deleted=false"
+          + " <if test=\"kind != ''\"> AND kind=#{kind}</if>"
+          + " <if test=\"q != ''\"> AND (LOWER(cn) LIKE CONCAT('%',LOWER(#{q}),'%')"
           + " OR LOWER(latin) LIKE CONCAT('%',LOWER(#{q}),'%')"
           + " OR family LIKE CONCAT('%',#{q},'%'))</if>"
-          + "</where> ORDER BY id LIMIT #{limit} OFFSET #{offset}</script>")
+          + " </where> ORDER BY id LIMIT #{limit} OFFSET #{offset}</script>")
   List<Map<String, Object>> catalog(
       @Param("kind") String kind,
       @Param("q") String q,
