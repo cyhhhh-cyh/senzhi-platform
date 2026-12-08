@@ -2,15 +2,24 @@ package cn.senzhi;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.*;
-import org.springframework.boot.*;
+import java.io.InputStream;
+import java.util.List;
+import java.util.Map;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * 启动初始化数据。
+ * 首次启动时自动执行：建演示账号、灌 30 种物种档案、灌生物分类树、建两个示例走查任务。
+ * 都带“不存在才插入”的判断，所以重复启动不会重复造数据。
+ */
 @Component
 public class SeedData implements ApplicationRunner {
+
   private final JdbcTemplate db;
   private final ObjectMapper json;
 
@@ -22,6 +31,14 @@ public class SeedData implements ApplicationRunner {
   @Override
   @Transactional
   public void run(ApplicationArguments args) throws Exception {
+    seedAccounts();
+    seedSpecies();
+    seedTaxon();
+    seedTasks();
+  }
+
+  /** 演示账号（密码都是 SenZhi2026!，PBKDF2 哈希后入库）。 */
+  private void seedAccounts() {
     String[][] users = {
       {"observer", "林同学", "OBSERVER", "public"},
       {"expert", "周老师", "EXPERT", "campus"},
@@ -30,8 +47,9 @@ public class SeedData implements ApplicationRunner {
       {"admin", "演示管理员", "ADMIN", "campus"},
       {"ranger2", "湿地队员", "RANGER", "wetland"}
     };
-    for (String[] u : users)
-      if (db.queryForObject("select count(*) from account where id=?", Integer.class, u[0]) == 0)
+    for (String[] u : users) {
+      int count = db.queryForObject("select count(*) from account where id=?", Integer.class, u[0]);
+      if (count == 0) {
         db.update(
             "insert into account(id,username,display_name,password_hash,role_code,org_code)"
                 + " values (?,?,?,?,?,?)",
@@ -41,9 +59,16 @@ public class SeedData implements ApplicationRunner {
             Accounts.hash("SenZhi2026!"),
             u[2],
             u[3]);
-    try (var input = new ClassPathResource("catalog.json").getInputStream()) {
-      List<Map<String, Object>> rows = json.readValue(input, new TypeReference<>() {});
-      for (var r : rows)
+      }
+    }
+  }
+
+  /** 物种档案：读 catalog.json，MERGE 方式插入（存在则更新，不存在则新建）。 */
+  private void seedSpecies() throws Exception {
+    try (InputStream input = new ClassPathResource("catalog.json").getInputStream()) {
+      List<Map<String, Object>> rows =
+          json.readValue(input, new TypeReference<List<Map<String, Object>>>() {});
+      for (Map<String, Object> r : rows) {
         db.update(
             "merge into species"
                 + " (id,cn,latin,kind,family,en,clue,habitat,photo,credit,source,photo_source,license)"
@@ -61,8 +86,52 @@ public class SeedData implements ApplicationRunner {
             r.get("source"),
             r.get("photoSource"),
             r.get("license"));
+      }
     }
-    seedTaxon();
+  }
+
+  /** 生物分类树：读 taxon.json 递归插入节点，并把物种挂到种级叶节点。 */
+  private void seedTaxon() throws Exception {
+    try (InputStream input = new ClassPathResource("taxon.json").getInputStream()) {
+      List<Map<String, Object>> roots =
+          json.readValue(input, new TypeReference<List<Map<String, Object>>>() {});
+      for (Map<String, Object> r : roots) {
+        insertNode(r, null, 0);
+      }
+    }
+  }
+
+  /** 递归插入一个分类节点及其子节点。 */
+  @SuppressWarnings("unchecked")
+  private void insertNode(Map<String, Object> node, Object parent, int ord) {
+    String id = (String) node.get("id");
+    db.update(
+        "merge into taxon (id,parent_id,name,latin,rank_code,ord,source)"
+            + " key(id) values(?,?,?,?,?,?,?)",
+        id,
+        parent,
+        node.get("name"),
+        node.get("latin"),
+        node.get("rank"),
+        ord,
+        node.getOrDefault("source", "教学演示整理"));
+    // 种级节点带 species 字段：把物种的 taxon_id 指到这个节点
+    Object species = node.get("species");
+    if (species != null) {
+      db.update("update species set taxon_id=? where id=?", id, species);
+    }
+    List<Map<String, Object>> kids = (List<Map<String, Object>>) node.get("children");
+    if (kids == null) {
+      return;
+    }
+    int i = 0;
+    for (Map<String, Object> k : kids) {
+      insertNode(k, id, i++);
+    }
+  }
+
+  /** 两个示例走查任务（教学坐标）。 */
+  private void seedTasks() {
     if (db.queryForObject("select count(*) from field_task where id='campus-walk'", Integer.class)
         == 0) {
       db.update(
@@ -77,24 +146,8 @@ public class SeedData implements ApplicationRunner {
           "ranger",
           "到两个计划点各拍一张照片，记录看到的植物或鸟类。内置点位为构造的教学坐标。",
           "ASSIGNED");
-      db.update(
-          "insert into field_point values(?,?,?,?,?,?,?)",
-          "walk-a",
-          "campus-walk",
-          1,
-          "林缘入口",
-          40.00140,
-          116.33840,
-          80);
-      db.update(
-          "insert into field_point values(?,?,?,?,?,?,?)",
-          "walk-b",
-          "campus-walk",
-          2,
-          "水岸步道",
-          40.00210,
-          116.33930,
-          80);
+      insertPoint("walk-a", "campus-walk", 1, "林缘入口", 40.00140, 116.33840, 80);
+      insertPoint("walk-b", "campus-walk", 2, "水岸步道", 40.00210, 116.33930, 80);
     }
     if (db.queryForObject("select count(*) from field_task where id='campus-bird'", Integer.class)
         == 0) {
@@ -110,50 +163,22 @@ public class SeedData implements ApplicationRunner {
           "ranger",
           "沿观鸟台、林间步道与湿地栈桥各采集一张生境照片，记录可见鸟类。坐标为构造的教学坐标。",
           "ASSIGNED");
-      String[][] pts = {
-        {"bird-a", "观鸟台东侧", "40.00180", "116.34100", "60"},
-        {"bird-b", "林间步道", "40.00090", "116.33980", "60"},
-        {"bird-c", "湿地栈桥", "40.00240", "116.34020", "60"},
-      };
-      int ord = 0;
-      for (String[] p : pts)
-        db.update(
-            "insert into field_point values(?,?,?,?,?,?,?)",
-            p[0],
-            "campus-bird",
-            ++ord,
-            p[1],
-            Double.parseDouble(p[2]),
-            Double.parseDouble(p[3]),
-            Integer.parseInt(p[4]));
+      insertPoint("bird-a", "campus-bird", 1, "观鸟台东侧", 40.00180, 116.34100, 60);
+      insertPoint("bird-b", "campus-bird", 2, "林间步道", 40.00090, 116.33980, 60);
+      insertPoint("bird-c", "campus-bird", 3, "湿地栈桥", 40.00240, 116.34020, 60);
     }
   }
 
-  private void seedTaxon() throws Exception {
-    try (var input = new ClassPathResource("taxon.json").getInputStream()) {
-      List<Map<String, Object>> roots = json.readValue(input, new TypeReference<>() {});
-      for (var r : roots) insertNode(r, null, 0);
-    }
-  }
-
-  private void insertNode(Map<String, Object> node, Object parent, int ord) {
-    String id = (String) node.get("id");
+  private void insertPoint(String id, String taskId, int ord, String label, double lat, double lng,
+      int radius) {
     db.update(
-        "merge into taxon (id,parent_id,name,latin,rank_code,ord,source)"
-            + " key(id) values(?,?,?,?,?,?,?)",
+        "insert into field_point values(?,?,?,?,?,?,?)",
         id,
-        parent,
-        node.get("name"),
-        node.get("latin"),
-        node.get("rank"),
+        taskId,
         ord,
-        node.getOrDefault("source", "教学演示整理"));
-    Object species = node.get("species");
-    if (species != null)
-      db.update("update species set taxon_id=? where id=?", id, species);
-    var kids = (List<Map<String, Object>>) node.get("children");
-    if (kids == null) return;
-    int i = 0;
-    for (var k : kids) insertNode(k, id, i++);
+        label,
+        lat,
+        lng,
+        radius);
   }
 }

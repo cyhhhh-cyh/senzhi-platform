@@ -9,6 +9,7 @@ import cn.senzhi.store.NatureMapper;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -22,7 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
  * SAVED（已保存）→ PENDING（待复核）→ CONFIRMED（专家确认）
  *                                   → MORE（需补材料）→ 观察者补充后回到 PENDING
  *                                   → UNRESOLVED（暂不能确定）
- * 机器识别候选（candidate 表）和专家结论（conclusion_id）分开保存，互不覆盖。
+ * 机器识别候选（candidate 表）和专家结论（conclusion_id）分开保存，互不覆盖；
+ * 每次状态变化都会写一条事件（review_event）并给对方法站内通知。
  */
 @Service
 public class ObservationService {
@@ -35,10 +37,13 @@ public class ObservationService {
     this.db = db;
   }
 
-  /** 创建观察记录：保存照片、模型候选，初始状态 SAVED。整个过程一个事务。 */
+  /** 创建观察记录：保存照片、模型候选、任务类型，初始状态 SAVED。整个过程一个事务。 */
   @Transactional
   public String create(
-      Accounts.Actor actor, PhotoService.Photo photo, ClipClassifier.Result result, String note,
+      Accounts.Actor actor,
+      PhotoService.Photo photo,
+      ClipClassifier.Result result,
+      String note,
       String taskType) {
     String id = UUID.randomUUID().toString();
     db.update(
@@ -56,11 +61,15 @@ public class ObservationService {
         photo.getOriginal(),
         photo.getMime(),
         taskType);
-    // 保存模型返回的前三名候选
+    // 保存模型返回的前三名候选（排名 + 物种 + 相似度）
     int rank = 1;
     for (ClipClassifier.Match cand : result.getCandidates()) {
       db.update(
-          "insert into candidate values(?,?,?,?)", id, rank++, cand.getId(), cand.getSimilarity());
+          "insert into candidate values(?,?,?,?)",
+          id,
+          rank++,
+          cand.getId(),
+          cand.getSimilarity());
     }
     event(id, actor, "SAVED", "已保存照片及本地模型的三个候选", null);
     return id;
@@ -112,7 +121,7 @@ public class ObservationService {
     if (!actor.getId().equals(row.get("owner_id"))) {
       throw denied();
     }
-    // 只允许从 SAVED 状态发起，防止重复提交（并发时 update 影响行数会不是 1）
+    // 只允许从 SAVED 发起；并发重复提交时 update 影响行数不是 1，直接报冲突
     int n =
         db.update(
             "update observation set"
@@ -128,18 +137,19 @@ public class ObservationService {
 
   /** 专家答复：CONFIRMED 确认物种 / MORE 要求补材料 / UNRESOLVED 暂不能确定。 */
   @Transactional
-  public void reply(String id, Accounts.Actor actor, String action, String species, String opinion) {
+  public void reply(
+      String id, Accounts.Actor actor, String action, String species, String opinion) {
     Map<String, Object> row = visible(id, actor);
     if (!"EXPERT".equals(actor.getRole()) || !actor.getId().equals(row.get("expert_id"))) {
       throw denied();
     }
-    if (!java.util.Set.of("CONFIRMED", "MORE", "UNRESOLVED").contains(action)) {
+    if (!Set.of("CONFIRMED", "MORE", "UNRESOLVED").contains(action)) {
       throw bad("请选择复核结论");
     }
     if ("CONFIRMED".equals(action) && (species == null || store.species(species) == null)) {
       throw bad("请选择确认的物种");
     }
-    // 只能处理 PENDING 状态的记录
+    // 只能处理 PENDING 状态，防止重复答复
     int n =
         db.update(
             "update observation set state_code=?,conclusion_id=?,updated_at=current_timestamp"
@@ -196,7 +206,7 @@ public class ObservationService {
     }
   }
 
-  /** 取原始上传文件（保留原图是任务书要求：不得覆盖原始识别结果）。 */
+  /** 取原始上传文件（任务书要求：不得覆盖原始识别结果，原图单独保留）。 */
   public Original original(String id, Accounts.Actor actor) {
     visible(id, actor);
     List<Original> rows =
@@ -211,7 +221,7 @@ public class ObservationService {
     return rows.get(0);
   }
 
-  /** 显示用图片：不传 event 取原图压缩版，传 event 取某次补充材料里的图片。 */
+  /** 显示用图片：event 为空取记录主图，否则取某次补充材料的图片。 */
   public byte[] image(String id, Accounts.Actor actor, Long event) {
     visible(id, actor);
     if (event == null) {

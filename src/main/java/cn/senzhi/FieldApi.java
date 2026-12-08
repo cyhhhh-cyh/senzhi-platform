@@ -1,20 +1,53 @@
 package cn.senzhi;
 
-import static cn.senzhi.Accounts.*;
+import static cn.senzhi.Accounts.bad;
+import static cn.senzhi.Accounts.conflict;
+import static cn.senzhi.Accounts.denied;
+import static cn.senzhi.Accounts.missing;
+import static cn.senzhi.Accounts.require;
+import static cn.senzhi.Accounts.required;
+import static cn.senzhi.Accounts.text;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
-import java.util.*;
-import org.springframework.http.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 野外走查接口（全部挂 /api/field 下）。
+ * 马越乐负责（单位项目、作业区、任务分派、GPS 采集与验收导出）。
+ *
+ * 任务状态机：
+ * ASSIGNED（已分派）→ ACTIVE（进行中）→ SUBMITTED（待验收）→ DONE（已完成）/ RETURNED（退回补正）
+ *
+ * 定位核验规则（任务书要求）：
+ * 位置来源分 GPS（设备定位）/ MANUAL（手工补位）/ DEMO（教学模拟）；
+ * 只有 GPS 且“距计划点距离 ≤ 到达半径”且“定位精度 ≤ 到达半径”才算 VERIFIED，
+ * 否则进 EXCEPTION 由带队人核验后置 APPROVED；手工补位与教学坐标必须写明原因，
+ * 不能把补位当实测定过。
+ */
 @RestController
 @RequestMapping("/api/field")
 public class FieldApi {
+
   private final JdbcTemplate db;
   private final PhotoService photos;
 
@@ -23,39 +56,53 @@ public class FieldApi {
     this.photos = photos;
   }
 
-  private boolean supervises(Actor a) {
+  /** 是否带队人（含管理员）。 */
+  private boolean supervises(Accounts.Actor a) {
     return a.getRole().equals("MANAGER") || a.getRole().equals("ADMIN");
   }
 
-  private Actor member(HttpServletRequest r) {
+  /** 走查模块只有三种身份能进：带队人、队员、管理员。 */
+  private Accounts.Actor member(HttpServletRequest r) {
     return require(r, "MANAGER", "RANGER", "ADMIN");
   }
 
-  private Map<String, Object> task(String id, Actor a, boolean lock) {
-    var rows =
-        db.queryForList(
-            "select * from field_task where id=? and deleted=false" + (lock ? " for update" : ""),
-            id);
-    if (rows.isEmpty()) throw missing();
-    var t = rows.get(0);
-    if (!a.getRole().equals("ADMIN")
-        && !(a.getOrg().equals(t.get("org_code"))
-            && (supervises(a) || a.getId().equals(t.get("worker_id"))))) throw denied();
+  /**
+   * 取任务并校验权限：管理员看全部；本单位成员里，带队人看全部、队员只能看分给自己的。
+   * lock=true 时加行锁（select ... for update），防止并发改状态。
+   */
+  private Map<String, Object> task(String id, Accounts.Actor a, boolean lock) {
+    String sql = "select * from field_task where id=? and deleted=false";
+    if (lock) {
+      sql += " for update";
+    }
+    List<Map<String, Object>> rows = db.queryForList(sql, id);
+    if (rows.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> t = rows.get(0);
+    boolean sameOrg = a.getOrg().equals(t.get("org_code"));
+    boolean allowed =
+        a.getRole().equals("ADMIN")
+            || (sameOrg && (supervises(a) || a.getId().equals(t.get("worker_id"))));
+    if (!allowed) {
+      throw denied();
+    }
     return t;
   }
 
+  /** 某任务的计划点列表，左连采集记录（没采的显示空）。 */
   private List<Map<String, Object>> points(String id) {
-    return db.queryForList(
-        """
-select p.id,p.ord,p.label,p.lat,p.lng,p.radius,v.id as visit_id,v.source_type,v.result_code,v.distance_m,
- v.lat as actual_lat,v.lng as actual_lng,v.accuracy_m,v.note,v.check_note,
- formatdatetime(v.captured_at,'yyyy-MM-dd HH:mm') as captured
-from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? order by p.ord
-""",
-        id);
+    String sql =
+        "select p.id,p.ord,p.label,p.lat,p.lng,p.radius,v.id as visit_id,v.source_type,"
+            + " v.result_code,v.distance_m, v.lat as actual_lat,v.lng as actual_lng,v.accuracy_m,"
+            + " v.note,v.check_note, formatdatetime(v.captured_at,'yyyy-MM-dd HH:mm') as captured"
+            + " from field_point p left join field_visit v on v.point_id=p.id"
+            + " where p.task_id=? order by p.ord";
+    return db.queryForList(sql, id);
   }
 
-  private void event(String id, Actor a, String action, String body) {
+  /** 写一条任务事件（任务历史）。 */
+  private void event(String id, Accounts.Actor a, String action, String body) {
     db.update(
         "insert into field_event(task_id,actor_id,action_name,body) values(?,?,?,?)",
         id,
@@ -64,52 +111,69 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
         body);
   }
 
+  /** 坐标校验：必须是数字且在 [min,max] 范围内（纬度 -90~90，经度 -180~180）。 */
   private static double coord(Object v, double min, double max) {
     try {
       double n = Double.parseDouble(String.valueOf(v));
-      if (Double.isFinite(n) && n >= min && n <= max) return n;
+      if (Double.isFinite(n) && n >= min && n <= max) {
+        return n;
+      }
     } catch (NumberFormatException ignored) {
+      // 不是数字，走到下面统一报错
     }
     throw bad("请填写有效坐标或定位精度");
   }
 
+  // ==================== 任务列表与发布 ====================
+
+  /** 任务列表：管理员看全部；带队人看本单位；队员只看分给自己的。 */
   @GetMapping("/tasks")
-  public List<?> list(HttpServletRequest r) {
-    var a = member(r);
+  public List<Map<String, Object>> list(HttpServletRequest r) {
+    Accounts.Actor a = member(r);
     String base =
         "select t.id,t.title,t.area_name,t.state_code,t.brief,(select count(*) from field_point p"
             + " where p.task_id=t.id) as points from field_task t ";
-    if (a.getRole().equals("ADMIN"))
+    if (a.getRole().equals("ADMIN")) {
       return db.queryForList(base + "where t.deleted=false order by t.created_at desc");
-    return supervises(a)
-        ? db.queryForList(base + "where t.org_code=? and t.deleted=false order by t.created_at desc", a.getOrg())
-        : db.queryForList(
-            base + "where t.org_code=? and t.worker_id=? and t.deleted=false order by t.created_at desc",
-            a.getOrg(),
-            a.getId());
+    }
+    if (supervises(a)) {
+      return db.queryForList(
+          base + "where t.org_code=? and t.deleted=false order by t.created_at desc", a.getOrg());
+    }
+    return db.queryForList(
+        base + "where t.org_code=? and t.worker_id=? and t.deleted=false order by t.created_at desc",
+        a.getOrg(),
+        a.getId());
   }
 
+  /** 批量归档任务：逻辑删除，点位与采集证据保留（任务书：有历史成果的任务仅归档）。 */
   @PostMapping("/tasks/batch-delete")
   @Transactional
   @Audited("批量归档任务")
   public Map<String, Object> deleteTasks(
       HttpServletRequest r, @RequestBody Map<String, Object> b) {
-    var a = require(r, "MANAGER", "ADMIN");
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
     Object ids = b.get("ids");
-    if (!(ids instanceof List<?> list) || list.isEmpty() || list.size() > 200)
+    if (!(ids instanceof List) || ((List<?>) ids).isEmpty() || ((List<?>) ids).size() > 200) {
       throw bad("请先勾选要归档的任务");
-    var results = new ArrayList<Map<String, Object>>();
+    }
+    List<Map<String, Object>> results = new ArrayList<>();
     int ok = 0;
-    for (Object raw : list) {
+    for (Object raw : (List<?>) ids) {
       String id = text(raw, 50);
-      var item = new LinkedHashMap<String, Object>();
+      Map<String, Object> item = new LinkedHashMap<>();
       item.put("id", id);
       try {
-        var t = task(id, a, true);
-        if (!a.getRole().equals("ADMIN")
-            && (!a.getOrg().equals(t.get("org_code")) || !supervises(a))) throw denied();
+        Map<String, Object> t = task(id, a, true);
+        boolean manager = a.getRole().equals("ADMIN")
+            || (a.getOrg().equals(t.get("org_code")) && supervises(a));
+        if (!manager) {
+          throw denied();
+        }
         int n = db.update("update field_task set deleted=true where id=? and deleted=false", id);
-        if (n != 1) throw conflict("任务不存在或已归档");
+        if (n != 1) {
+          throw conflict("任务不存在或已归档");
+        }
         event(id, a, "归档任务", "任务已归档，点位与采集证据保留在数据库中");
         item.put("ok", true);
         ok++;
@@ -119,13 +183,18 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
       }
       results.add(item);
     }
-    return Map.of("results", results, "okCount", ok, "failCount", results.size() - ok);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("results", results);
+    out.put("okCount", ok);
+    out.put("failCount", results.size() - ok);
+    return out;
   }
 
+  /** 任务详情 = 任务信息 + 点位 + 是否需要补正 + 事件历史。 */
   @GetMapping("/tasks/{id}")
   public Map<String, Object> detail(HttpServletRequest r, @PathVariable String id) {
-    var a = member(r);
-    var t = new LinkedHashMap<>(task(id, a, false));
+    Accounts.Actor a = member(r);
+    Map<String, Object> t = new LinkedHashMap<>(task(id, a, false));
     t.put("points", points(id));
     t.put("correction_required", needsCorrection(t));
     t.put(
@@ -139,26 +208,80 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
     return t;
   }
 
-  public record PlanPoint(String name, Double lat, Double lng, Integer radius) {}
+  // ==================== 任务发布（计划点设计） ====================
 
-  public record Plan(String title, String area, String note, List<PlanPoint> points) {}
+  /** 发布请求里的一个计划点。 */
+  public static class PlanPoint {
+    private String name;
+    private Double lat;
+    private Double lng;
+    private Integer radius;
 
+    public String getName() {
+      return name;
+    }
+
+    public Double getLat() {
+      return lat;
+    }
+
+    public Double getLng() {
+      return lng;
+    }
+
+    public Integer getRadius() {
+      return radius;
+    }
+  }
+
+  /** 发布请求整体：任务名、作业地点、说明、计划点列表。 */
+  public static class Plan {
+    private String title;
+    private String area;
+    private String note;
+    private List<PlanPoint> points;
+
+    public String getTitle() {
+      return title;
+    }
+
+    public String getArea() {
+      return area;
+    }
+
+    public String getNote() {
+      return note;
+    }
+
+    public List<PlanPoint> getPoints() {
+      return points;
+    }
+  }
+
+  /**
+   * 发布任务：校验 1~12 个计划点、半径 30~300 米、坐标范围，
+   * 自动分派给本单位第一个队员，初始状态 ASSIGNED。
+   * 任务书要求：发布任务前必须先有作业地点，点位与半径发布后锁定。
+   */
   @PostMapping("/tasks")
   @Transactional
   @Audited("发布走查任务")
   public Map<String, String> create(HttpServletRequest r, @RequestBody Plan plan) {
-    var a = require(r, "MANAGER", "ADMIN");
-    String title = required(plan.title(), 120, "请填写任务名"),
-        area = required(plan.area(), 100, "请填写作业地点");
-    if (plan.points() == null || plan.points().isEmpty() || plan.points().size() > 12)
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    String title = required(plan.getTitle(), 120, "请填写任务名");
+    String area = required(plan.getArea(), 100, "请填写作业地点");
+    if (plan.getPoints() == null || plan.getPoints().isEmpty() || plan.getPoints().size() > 12) {
       throw bad("请设置 1–12 个计划点");
+    }
     String id = UUID.randomUUID().toString();
     String worker =
         db.queryForObject(
             "select min(id) from account where role_code='RANGER' and org_code=?",
             String.class,
             a.getOrg());
-    if (worker == null) throw bad("本单位没有可分配的队员");
+    if (worker == null) {
+      throw bad("本单位没有可分配的队员");
+    }
     db.update(
         "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code)"
             + " values(?,?,?,?,?,?,?,'ASSIGNED')",
@@ -168,48 +291,63 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
         a.getOrg(),
         a.getId(),
         worker,
-        text(plan.note(), 400));
+        text(plan.getNote(), 400));
     int ord = 0;
-    for (var p : plan.points()) {
-      if (p == null) throw bad("计划点不能为空");
-      int radius = p.radius() == null ? 80 : p.radius();
-      if (radius < 30 || radius > 300) throw bad("到达半径为 30–300 米");
+    for (PlanPoint p : plan.getPoints()) {
+      if (p == null) {
+        throw bad("计划点不能为空");
+      }
+      int radius = p.getRadius() == null ? 80 : p.getRadius();
+      if (radius < 30 || radius > 300) {
+        throw bad("到达半径为 30–300 米");
+      }
       db.update(
           "insert into field_point values(?,?,?,?,?,?,?)",
           UUID.randomUUID().toString(),
           id,
           ++ord,
           required(p.getName(), 100, "请填写点位名称"),
-          coord(p.lat(), -90, 90),
-          coord(p.lng(), -180, 180),
+          coord(p.getLat(), -90, 90),
+          coord(p.getLng(), -180, 180),
           radius);
     }
     event(id, a, "发布任务", "已锁定本次走查的点位与到达半径");
     return Map.of("id", id);
   }
 
+  /** 队员接单：ASSIGNED → ACTIVE。 */
   @PostMapping("/tasks/{id}/start")
   @Transactional
   @Audited("开始走查")
   public Map<String, Boolean> start(HttpServletRequest r, @PathVariable String id) {
-    var a = require(r, "RANGER");
-    var t = task(id, a, true);
-    if (!"ASSIGNED".equals(t.get("state_code"))) throw conflict("任务已经开始或结束");
+    Accounts.Actor a = require(r, "RANGER");
+    Map<String, Object> t = task(id, a, true);
+    if (!"ASSIGNED".equals(t.get("state_code"))) {
+      throw conflict("任务已经开始或结束");
+    }
     db.update("update field_task set state_code='ACTIVE' where id=?", id);
     event(id, a, "接单并开始", "队员开始现场采集");
     return Map.of("ok", true);
   }
 
+  // ==================== 现场采集与定位核验 ====================
+
+  /** Haversine 公式：两个 WGS84 坐标之间的球面距离（米）。 */
   static double meters(double lat1, double lng1, double lat2, double lng2) {
-    double dl = Math.toRadians(lat2 - lat1), dn = Math.toRadians(lng2 - lng1);
+    double dLat = Math.toRadians(lat2 - lat1);
+    double dLng = Math.toRadians(lng2 - lng1);
     double h =
-        Math.pow(Math.sin(dl / 2), 2)
-            + Math.cos(Math.toRadians(lat1))
-                * Math.cos(Math.toRadians(lat2))
-                * Math.pow(Math.sin(dn / 2), 2);
+        Math.pow(Math.sin(dLat / 2), 2)
+            + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.pow(Math.sin(dLng / 2), 2);
     return 6371008.8 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
   }
 
+  /**
+   * 提交点位采集：校验位置来源、坐标、GPS 精度，
+   * 算出与计划点的距离，判断 VERIFIED 还是 EXCEPTION。
+   * 队员换照片时，旧证据先归档进 visit_archive 再替换当前版本。
+   */
   @PostMapping("/tasks/{id}/points/{point}/visit")
   @Transactional
   @Audited("提交现场照片")
@@ -224,29 +362,37 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
       @RequestParam String note,
       @RequestParam(required = false) MultipartFile file,
       @RequestParam(required = false) String sample) {
-    var a = require(r, "RANGER");
-    var t = task(id, a, true);
-    if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) throw conflict("请先接单开始走查");
-    if (!Set.of("GPS", "MANUAL", "DEMO").contains(source)) throw bad("未知的位置来源");
+    Accounts.Actor a = require(r, "RANGER");
+    Map<String, Object> t = task(id, a, true);
+    if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
+      throw conflict("请先接单开始走查");
+    }
+    if (!Set.of("GPS", "MANUAL", "DEMO").contains(source)) {
+      throw bad("未知的位置来源");
+    }
     coord(lat, -90, 90);
     coord(lng, -180, 180);
-    if ("GPS".equals(source) && (accuracy == null || accuracy <= 0 || !Double.isFinite(accuracy)))
+    if ("GPS".equals(source) && (accuracy == null || accuracy <= 0 || !Double.isFinite(accuracy))) {
       throw bad("设备定位须附有效精度");
-    var pp = db.queryForList("select * from field_point where id=? and task_id=?", point, id);
-    if (pp.isEmpty()) throw missing();
-    var p = pp.get(0);
+    }
+    List<Map<String, Object>> pp = db.queryForList("select * from field_point where id=? and task_id=?", point, id);
+    if (pp.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> p = pp.get(0);
     String why = required(note, 500, "请填写观察说明，人工或教学补位须注明原因");
-    var photo = photos.read(file, sample);
-    double dist =
-        meters(
-            lat, lng, ((Number) p.get("lat")).doubleValue(), ((Number) p.get("lng")).doubleValue());
+    PhotoService.Photo photo = photos.read(file, sample);
+    double planLat = ((Number) p.get("lat")).doubleValue();
+    double planLng = ((Number) p.get("lng")).doubleValue();
+    double dist = meters(lat, lng, planLat, planLng);
     int radius = ((Number) p.get("radius")).intValue();
+    // 核验规则：只有 GPS 且无样图替身、距离与精度都不超半径，才算定位通过
     boolean good = source.equals("GPS") && sample == null && dist <= radius && accuracy <= radius;
     String outcome = good ? "VERIFIED" : "EXCEPTION";
     String visitId = UUID.randomUUID().toString();
-    // Preserve each submitted version and evidence in the task history before replacing the current
-    // visit.
-    var prev = db.queryForList("select id from field_visit where point_id=?", point);
+
+    // 换照片前先把旧版本归档，保留历史证据（任务书：不得覆盖历史证据）
+    List<Map<String, Object>> prev = db.queryForList("select id from field_visit where point_id=?", point);
     if (!prev.isEmpty()) {
       db.update(
           "insert into visit_archive select v.*,current_timestamp from field_visit v where"
@@ -270,9 +416,13 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
         why,
         photo.getJpeg());
     event(id, a, "提交点位", p.get("label") + " · " + source + " · " + (good ? "定位通过" : "等待带队人核验"));
-    return Map.of("result", outcome, "distance", dist);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("result", outcome);
+    out.put("distance", dist);
+    return out;
   }
 
+  /** 点位照片（当前版本或指定归档版本）。 */
   @GetMapping("/tasks/{id}/points/{point}/photo")
   public ResponseEntity<byte[]> photo(
       HttpServletRequest r,
@@ -280,15 +430,15 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
       @PathVariable String point,
       @RequestParam(defaultValue = "") String visit) {
     task(id, member(r), false);
-    var images =
+    String sql =
+        "select v.image_data from field_visit v join field_point p on p.id=v.point_id"
+            + " where p.task_id=? and p.id=? and (?='' or v.id=?)"
+            + " union all"
+            + " select v.image_data from visit_archive v join field_point p on p.id=v.point_id"
+            + " where p.task_id=? and p.id=? and v.id=?";
+    List<byte[]> images =
         db.query(
-            """
-            select v.image_data from field_visit v join field_point p on p.id=v.point_id
-            where p.task_id=? and p.id=? and (?='' or v.id=?)
-            union all
-            select v.image_data from visit_archive v join field_point p on p.id=v.point_id
-            where p.task_id=? and p.id=? and v.id=?
-            """,
+            sql,
             (rs, n) -> rs.getBytes(1),
             id,
             point,
@@ -297,13 +447,16 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
             id,
             point,
             visit);
-    if (images.isEmpty()) throw missing();
+    if (images.isEmpty()) {
+      throw missing();
+    }
     return ResponseEntity.ok()
         .contentType(MediaType.IMAGE_JPEG)
         .cacheControl(CacheControl.noStore())
         .body(images.get(0));
   }
 
+  /** 带队人核验定位例外：EXCEPTION → APPROVED，必须填写依据。 */
   @PostMapping("/tasks/{id}/points/{point}/approve")
   @Transactional
   @Audited("核验定位例外")
@@ -312,105 +465,131 @@ from field_point p left join field_visit v on v.point_id=p.id where p.task_id=? 
       @PathVariable String id,
       @PathVariable String point,
       @RequestBody Map<String, Object> body) {
-    var a = require(r, "MANAGER", "ADMIN");
-    var t = task(id, a, true);
-    if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) throw conflict("当前阶段无法处理定位例外");
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> t = task(id, a, true);
+    if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
+      throw conflict("当前阶段无法处理定位例外");
+    }
     String why = required(body.get("note"), 400, "请填写例外核验依据");
     String visit = text(body.get("visitId"), 50);
-    // Older clients sent only the point ID. That identifies the evidence until the first
-    // replacement.
-    int n =
-        db.update(
-            """
-            update field_visit v set result_code='APPROVED',check_note=?
-            where v.point_id=? and v.result_code='EXCEPTION'
-              and exists (select 1 from field_point p where p.id=v.point_id and p.task_id=?)
-              and (v.id=? or (?='' and not exists
-                   (select 1 from visit_archive h where h.point_id=v.point_id)))
-            """,
-            why,
-            point,
-            id,
-            visit,
-            visit);
-    if (n != 1) throw conflict("点位材料已更新或已处理，请刷新后重新核对照片");
+    // 按 visit 版本定位证据：队员换过照片时，避免核验到旧版本
+    String sql =
+        "update field_visit v set result_code='APPROVED',check_note=?"
+            + " where v.point_id=? and v.result_code='EXCEPTION'"
+            + " and exists (select 1 from field_point p where p.id=v.point_id and p.task_id=?)"
+            + " and (v.id=? or (?='' and not exists"
+            + " (select 1 from visit_archive h where h.point_id=v.point_id)))";
+    int n = db.update(sql, why, point, id, visit, visit);
+    if (n != 1) {
+      throw conflict("点位材料已更新或已处理，请刷新后重新核对照片");
+    }
     event(id, a, "例外核验", why);
     return Map.of("ok", true);
   }
 
+  // ==================== 送验与验收 ====================
+
+  /** 队员送验：所有必到点都有照片且定位例外已核验才能提交。 */
   @PostMapping("/tasks/{id}/submit")
   @Transactional
   @Audited("任务送验")
   public Map<String, Boolean> submit(HttpServletRequest r, @PathVariable String id) {
-    var a = require(r, "RANGER");
-    var t = task(id, a, true);
-    if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) throw conflict("当前状态不能送验");
-    if (needsCorrection(t)) throw conflict("请按本次退回意见补交点位材料，再提交验收");
-    if (points(id).stream()
-        .anyMatch(
-            p -> !Set.of("VERIFIED", "APPROVED").contains(String.valueOf(p.get("result_code")))))
-      throw conflict("每个必到点都要有照片，定位例外须先由带队人核验");
+    Accounts.Actor a = require(r, "RANGER");
+    Map<String, Object> t = task(id, a, true);
+    if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
+      throw conflict("当前状态不能送验");
+    }
+    if (needsCorrection(t)) {
+      throw conflict("请按本次退回意见补交点位材料，再提交验收");
+    }
+    for (Map<String, Object> p : points(id)) {
+      String result = String.valueOf(p.get("result_code"));
+      if (!Set.of("VERIFIED", "APPROVED").contains(result)) {
+        throw conflict("每个必到点都要有照片，定位例外须先由带队人核验");
+      }
+    }
     db.update("update field_task set state_code='SUBMITTED' where id=?", id);
     event(id, a, "送交验收", "所有计划点材料已提交");
     return Map.of("ok", true);
   }
 
+  /**
+   * 退回补正后是否还需要补交：看最近一条事件是“退回补正”还是“提交点位”。
+   */
   private boolean needsCorrection(Map<String, Object> task) {
-    if (!"RETURNED".equals(task.get("state_code"))) return false;
-    var last =
+    if (!"RETURNED".equals(task.get("state_code"))) {
+      return false;
+    }
+    List<String> last =
         db.queryForList(
-            """
-            select action_name from field_event where task_id=? and action_name in ('退回补正','提交点位')
-            order by id desc limit 1
-            """,
+            "select action_name from field_event where task_id=?"
+                + " and action_name in ('退回补正','提交点位') order by id desc limit 1",
             String.class,
             task.get("id"));
     return !last.equals(List.of("提交点位"));
   }
 
+  /** 带队人验收：DONE 通过归档 / RETURNED 退回补正，必须写意见。 */
   @PostMapping("/tasks/{id}/review")
   @Transactional
   @Audited("任务验收")
   public Map<String, Boolean> review(
       HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
-    var a = require(r, "MANAGER", "ADMIN");
-    var t = task(id, a, true);
-    if (!"SUBMITTED".equals(t.get("state_code"))) throw conflict("该任务尚未送验");
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> t = task(id, a, true);
+    if (!"SUBMITTED".equals(t.get("state_code"))) {
+      throw conflict("该任务尚未送验");
+    }
     String result = text(b.get("result"), 20);
-    if (!Set.of("DONE", "RETURNED").contains(result)) throw bad("请选择验收结论");
+    if (!Set.of("DONE", "RETURNED").contains(result)) {
+      throw bad("请选择验收结论");
+    }
     String note = required(b.get("note"), 400, "请填写验收意见");
     db.update("update field_task set state_code=? where id=?", result, id);
     event(id, a, result.equals("DONE") ? "验收通过" : "退回补正", note);
     return Map.of("ok", true);
   }
 
+  // ==================== 统计导出 ====================
+
+  /** CSV 单元格转义：防公式注入（= + @ - 开头加 ' 前缀），引号加倍。 */
   private static String cell(Object v) {
     String s = v == null ? "" : v.toString();
-    if (s.matches("^[=+@\\t\\r].*") || s.matches("^-[^0-9].*")) s = "'" + s;
+    if (s.matches("^[=+@\\t\\r].*") || s.matches("^-[^0-9].*")) {
+      s = "'" + s;
+    }
     return "\"" + s.replace("\"", "\"\"") + "\"";
   }
 
+  /**
+   * 导出任务成果 CSV：计划点、实测坐标、坐标系（WGS84）、来源、精度、距离、核验结果与意见。
+   * 开头加 UTF-8 BOM，Excel 打开中文不乱码。
+   */
   @GetMapping("/tasks/{id}/export")
   public ResponseEntity<byte[]> export(HttpServletRequest r, @PathVariable String id) {
     task(id, require(r, "MANAGER", "ADMIN"), false);
-    var csv = new StringBuilder("\uFEFF计划点,计划纬度,计划经度,实测纬度,实测经度,坐标系,来源,精度米,距离米,核验结果,观察说明,核验意见\r\n");
-    for (var p : points(id)) {
-      var values = new ArrayList<String>();
-      for (String key :
-          new String[] {
-            "label",
-            "lat",
-            "lng",
-            "actual_lat",
-            "actual_lng",
-            "crs",
-            "source_type",
-            "accuracy_m",
-            "distance_m",
-            "result_code",
-            "note",
-            "check_note"
-          }) values.add(cell(key.equals("crs") ? "WGS84" : p.get(key)));
+    StringBuilder csv =
+        new StringBuilder(
+            "\uFEFF计划点,计划纬度,计划经度,实测纬度,实测经度,坐标系,来源,精度米,距离米,核验结果,观察说明,核验意见\r\n");
+    for (Map<String, Object> p : points(id)) {
+      List<String> values = new ArrayList<>();
+      String[] keys = {
+        "label",
+        "lat",
+        "lng",
+        "actual_lat",
+        "actual_lng",
+        "crs",
+        "source_type",
+        "accuracy_m",
+        "distance_m",
+        "result_code",
+        "note",
+        "check_note"
+      };
+      for (String key : keys) {
+        values.add(cell(key.equals("crs") ? "WGS84" : p.get(key)));
+      }
       csv.append(String.join(",", values)).append("\r\n");
     }
     return ResponseEntity.ok()

@@ -1,27 +1,62 @@
 package cn.senzhi;
 
-import static cn.senzhi.Accounts.*;
+import static cn.senzhi.Accounts.bad;
+import static cn.senzhi.Accounts.conflict;
+import static cn.senzhi.Accounts.current;
+import static cn.senzhi.Accounts.denied;
+import static cn.senzhi.Accounts.missing;
+import static cn.senzhi.Accounts.require;
+import static cn.senzhi.Accounts.required;
+import static cn.senzhi.Accounts.text;
 
 import cn.senzhi.store.NatureMapper;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.*;
-import org.springframework.http.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 主业务接口（REST 风格，所有路径都挂在 /api 下）。
+ * 分工：登录/专家审核/账号管理/概览 = 蔡元涵；
+ *       识别/复核/游客试用 = 刘子健；
+ *       图鉴/分类树/收藏 = 张悦文；
+ *       通知 = 毛熙正；
+ *       问答 = 岳家齐；
+ *       走查在 FieldApi.java = 马越乐。
+ *
+ * Controller 只做三件事：接收参数并校验 → 调用 Service 干活 → 返回 JSON。
+ * 数据库直接用 JdbcTemplate（Spring 封装好的 JDBC）和 MyBatis 接口 store。
+ */
 @RestController
 @RequestMapping("/api")
 public class NatureApi {
-  private final JdbcTemplate db;
-  private final NatureMapper store;
-  private final Accounts accounts;
-  private final PhotoService photos;
-  private final ClipClassifier clip;
-  private final ObservationService observations;
 
+  private final JdbcTemplate db; // JDBC 操作（Spring 注入）
+  private final NatureMapper store; // MyBatis 查询接口（Spring 注入）
+  private final Accounts accounts; // 账号服务
+  private final PhotoService photos; // 图片处理服务
+  private final ClipClassifier clip; // 本地识别服务
+  private final ObservationService observations; // 观察与复核服务
+
+  /** 构造函数注入依赖（Spring IoC 知识点：依赖由容器管理）。 */
   public NatureApi(
       JdbcTemplate db,
       NatureMapper store,
@@ -37,94 +72,119 @@ public class NatureApi {
     this.observations = observations;
   }
 
+  // ==================== 1. 启动引导 ====================
+
+  /** 页面打开时先调它：返回当前登录用户、模型名和几个统计数。 */
   @GetMapping("/bootstrap")
   public Map<String, Object> bootstrap(HttpServletRequest r) {
-    var a = current(r);
-    var out = new LinkedHashMap<String, Object>();
-    out.put("user", a);
+    Accounts.Actor actor = current(r);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("user", actor);
     out.put("model", ClipClassifier.NAME);
     out.put("species", db.queryForObject("select count(*) from species", Integer.class));
     out.put(
         "animals",
         db.queryForObject("select count(*) from species where kind='动物'", Integer.class));
-    if (a != null) {
+    if (actor != null) {
+      // 登录用户额外返回：我的观察数、未读通知数
       out.put(
           "mine",
           db.queryForObject(
               "select count(*) from observation where owner_id=? and deleted=false",
               Integer.class,
-              a.getId()));
+              actor.getId()));
       out.put(
           "unread",
           db.queryForObject(
               "select count(*) from notice where recipient=? and is_read=false",
               Integer.class,
-              a.getId()));
+              actor.getId()));
     }
     return out;
   }
 
-  // —— 蔡元涵负责：登录 / 注册 / 退出接口 ——
+  // ==================== 2. 会话（登录 / 注册 / 退出）蔡元涵 ====================
+
+  /** 登录：校验通过后把用户放进 Session（HttpSession 维护登录状态）。 */
   @PostMapping("/session/login")
-  public Actor login(HttpServletRequest r, @RequestBody Map<String, Object> body) {
+  public Accounts.Actor login(HttpServletRequest r, @RequestBody Map<String, Object> body) {
     return accounts.login(r, text(body.get("username"), 50), text(body.get("password"), 100));
   }
 
+  /** 注册：只创建观察者账号，注册成功自动登录。 */
   @PostMapping("/session/register")
-  public Actor register(HttpServletRequest r, @RequestBody Map<String, Object> b) {
-    String user = text(b.get("username"), 32),
-        name = required(b.get("name"), 64, "请填写显示姓名"),
-        pass = text(b.get("password"), 100);
-    accounts.register(user, name, pass);
-    return accounts.login(r, user, pass);
+  public Accounts.Actor register(HttpServletRequest r, @RequestBody Map<String, Object> body) {
+    String username = text(body.get("username"), 32);
+    String name = required(body.get("name"), 64, "请填写显示姓名");
+    String pass = text(body.get("password"), 100);
+    accounts.register(username, name, pass);
+    return accounts.login(r, username, pass);
   }
 
+  /** 退出：销毁会话。 */
   @PostMapping("/session/logout")
   public Map<String, Boolean> logout(HttpServletRequest r) {
-    var s = r.getSession(false);
-    if (s != null) s.invalidate();
+    jakarta.servlet.http.HttpSession session = r.getSession(false);
+    if (session != null) {
+      session.invalidate();
+    }
     return Map.of("ok", true);
   }
 
+  // ==================== 3. 物种图鉴与分类树（张悦文） ====================
+
+  /**
+   * 物种列表：支持关键词 q、类别 kind、分类节点 taxon 三个筛选条件 + 分页。
+   * 按分类节点筛选时用 WITH RECURSIVE 递归 CTE 取出该节点的全部后代，
+   * 保证点“鸟纲”能列出所有鸟（数据库端完成，不用循环查）。
+   */
   @GetMapping("/species")
-  public List<?> species(
+  public List<Map<String, Object>> species(
       @RequestParam(defaultValue = "") String q,
       @RequestParam(defaultValue = "") String kind,
       @RequestParam(defaultValue = "") String taxon,
       @RequestParam(defaultValue = "50") int limit,
       @RequestParam(defaultValue = "0") int offset) {
-    int page = Math.max(1, Math.min(80, limit)), start = Math.max(0, offset);
+    int page = Math.max(1, Math.min(80, limit));
+    int start = Math.max(0, offset);
     String node = text(taxon, 50);
-    if (!node.isBlank())
-      return db.queryForList(
-          """
-          WITH RECURSIVE sub(id) AS (
-            SELECT id FROM taxon WHERE id=?
-            UNION ALL
-            SELECT t.id FROM taxon t JOIN sub s ON t.parent_id=s.id
-          )
-          SELECT * FROM species WHERE taxon_id IN (SELECT id FROM sub) AND deleted=false ORDER BY id LIMIT ? OFFSET ?
-          """,
-          node,
-          page,
-          start);
+    if (!node.isBlank()) {
+      String sql =
+          "WITH RECURSIVE sub(id) AS ("
+              + " SELECT id FROM taxon WHERE id=?"
+              + " UNION ALL"
+              + " SELECT t.id FROM taxon t JOIN sub s ON t.parent_id=s.id"
+              + ") SELECT * FROM species WHERE taxon_id IN (SELECT id FROM sub)"
+              + " AND deleted=false ORDER BY id LIMIT ? OFFSET ?";
+      return db.queryForList(sql, node, page, start);
+    }
+    // 普通筛选走 MyBatis 动态 SQL（条件查询 + 分页知识点）
     return store.catalog(text(kind, 10), text(q, 100), page, start);
   }
 
+  /** 单个物种详情。 */
   @GetMapping("/species/{id}")
   public Map<String, Object> speciesOne(@PathVariable String id) {
-    var item = store.species(id);
-    if (item == null) throw missing();
+    Map<String, Object> item = store.species(id);
+    if (item == null) {
+      throw missing();
+    }
     return item;
   }
 
+  /**
+   * 整棵生物分类树。
+   * 先把所有节点一次查出来，再在内存里按 parent_id 拼成树；
+   * 每个节点的 count = 它下面（含自己）关联的物种数，从物种叶子一路加到根。
+   */
   @GetMapping("/taxon")
   public List<Map<String, Object>> taxon() {
-    var rows = db.queryForList("select id,parent_id,name,latin,rank_code,ord from taxon order by ord");
-    var byId = new HashMap<String, Map<String, Object>>();
+    List<Map<String, Object>> rows =
+        db.queryForList("select id,parent_id,name,latin,rank_code,ord from taxon order by ord");
+    Map<String, Map<String, Object>> byId = new HashMap<>();
     List<Map<String, Object>> roots = new ArrayList<>();
-    for (var r : rows) {
-      var node = new LinkedHashMap<String, Object>();
+    for (Map<String, Object> r : rows) {
+      Map<String, Object> node = new LinkedHashMap<>();
       node.put("id", r.get("id"));
       node.put("parent", r.get("parent_id"));
       node.put("name", r.get("name"));
@@ -134,22 +194,29 @@ public class NatureApi {
       node.put("children", new ArrayList<Map<String, Object>>());
       byId.put((String) r.get("id"), node);
     }
-    for (var s : db.queryForList("select taxon_id from species where taxon_id is not null")) {
+    // 每个物种沿祖先链把 count +1
+    for (Map<String, Object> s :
+        db.queryForList("select taxon_id from species where taxon_id is not null")) {
       String cur = (String) s.get("taxon_id");
       while (cur != null) {
-        var node = byId.get(cur);
-        if (node == null) break;
+        Map<String, Object> node = byId.get(cur);
+        if (node == null) {
+          break;
+        }
         node.put("count", (Integer) node.get("count") + 1);
         cur = (String) node.get("parent");
       }
     }
-    for (var node : byId.values()) {
+    // 挂到父节点下面，根节点单独收集
+    for (Map<String, Object> node : byId.values()) {
       Object parent = node.get("parent");
       node.remove("parent");
-      if (parent == null) roots.add(node);
-      else {
+      if (parent == null) {
+        roots.add(node);
+      } else {
         @SuppressWarnings("unchecked")
-        var kids = (List<Map<String, Object>>) byId.get(parent).get("children");
+        List<Map<String, Object>> kids =
+            (List<Map<String, Object>>) byId.get(parent).get("children");
         kids.add(node);
       }
     }
@@ -157,21 +224,28 @@ public class NatureApi {
     return roots;
   }
 
+  // ==================== 4. 识图（刘子健） ====================
+
+  /**
+   * 游客试用识别：只返回候选，不写数据库（任务书：游客不得提交或修改业务数据）。
+   */
   @PostMapping("/try")
   public Map<String, Object> trial(
       @RequestParam(required = false) MultipartFile file,
       @RequestParam(required = false) String sample) {
-    var photo = photos.read(file, sample);
-    var result = clip.predict(photo.getPixels());
-    var out = new LinkedHashMap<String, Object>();
+    PhotoService.Photo photo = photos.read(file, sample);
+    ClipClassifier.Result result = clip.predict(photo.getPixels());
+    Map<String, Object> out = new LinkedHashMap<>();
     out.put("model", ClipClassifier.NAME);
     out.put("uncertain", result.isUncertain());
     out.put("trial", true);
-    var candidates = new ArrayList<Map<String, Object>>();
-    for (var c : result.getCandidates()) {
-      var s = store.species(c.getId());
-      if (s == null) continue;
-      var m = new LinkedHashMap<String, Object>(s);
+    List<Map<String, Object>> candidates = new ArrayList<>();
+    for (ClipClassifier.Match c : result.getCandidates()) {
+      Map<String, Object> s = store.species(c.getId());
+      if (s == null) {
+        continue;
+      }
+      Map<String, Object> m = new LinkedHashMap<>(s);
       m.put("similarity", c.getSimilarity());
       candidates.add(m);
     }
@@ -179,30 +253,177 @@ public class NatureApi {
     return out;
   }
 
+  /** 上传照片识别：保存观察记录 + 三个候选（@Audited 自动记操作日志）。 */
+  @PostMapping("/observations")
+  @Audited("图片识别")
+  public Map<String, Object> identify(
+      HttpServletRequest r,
+      @RequestParam(required = false) MultipartFile file,
+      @RequestParam(required = false) String sample,
+      @RequestParam(defaultValue = "") String note,
+      @RequestParam(defaultValue = "GENERAL") String taskType) {
+    Accounts.Actor actor = require(r);
+    // 四种任务类型（刘子健）：通用 / 动物 / 植物 / 个体比对 / 无人机计数
+    if (!Set.of("GENERAL", "ANIMAL", "PLANT", "INDIVIDUAL", "COUNT").contains(taskType)) {
+      throw bad("未知的任务类型");
+    }
+    String memo = text(note, 1200);
+    PhotoService.Photo photo = photos.read(file, sample);
+    String id = observations.create(actor, photo, clip.predict(photo.getPixels()), memo, taskType);
+    return observations.detail(id, actor);
+  }
+
+  /** 观察列表：普通用户看自己的（queue=false），专家看分给自己的（queue=true）。 */
+  @GetMapping("/observations")
+  public Map<String, Object> list(
+      HttpServletRequest r,
+      @RequestParam(defaultValue = "false") boolean queue,
+      @RequestParam(defaultValue = "0") int offset) {
+    Accounts.Actor actor = queue ? require(r, "EXPERT") : require(r);
+    int start = Math.max(offset, 0);
+    String column = queue ? "expert_id" : "owner_id";
+    int total =
+        db.queryForObject(
+            "select count(*) from observation where " + column + "=? and deleted=false",
+            Integer.class,
+            actor.getId());
+    return Map.of(
+        "items",
+        store.observations(actor.getId(), queue, 20, start),
+        "total",
+        total,
+        "offset",
+        start);
+  }
+
+  /** 观察详情。 */
+  @GetMapping("/observations/{id}")
+  public Map<String, Object> detail(HttpServletRequest r, @PathVariable String id) {
+    return observations.detail(id, require(r));
+  }
+
+  /** 下载原始上传文件（原图单独保留）。 */
+  @GetMapping("/observations/{id}/original")
+  public ResponseEntity<byte[]> original(HttpServletRequest r, @PathVariable String id) {
+    ObservationService.Original source = observations.original(id, require(r));
+    String extension = "image/png".equals(source.getMime()) ? ".png" : ".jpg";
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(source.getMime()))
+        .cacheControl(CacheControl.noStore())
+        .header("Content-Disposition", "attachment; filename=observation-" + id + extension)
+        .body(source.getData());
+  }
+
+  /** 显示用照片：event 为空取记录主图，否则取某次补充材料的图片。 */
+  @GetMapping("/observations/{id}/photo")
+  public ResponseEntity<byte[]> photo(
+      HttpServletRequest r, @PathVariable String id, @RequestParam(required = false) Long event) {
+    return ResponseEntity.ok()
+        .contentType(MediaType.IMAGE_JPEG)
+        .cacheControl(CacheControl.noStore())
+        .body(observations.image(id, require(r), event));
+  }
+
+  // ==================== 5. 专家复核（刘子健） ====================
+
+  /** 观察者申请复核。 */
+  @PostMapping("/observations/{id}/request")
+  @Audited("申请专家复核")
+  public Map<String, Object> request(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor actor = require(r);
+    observations.submit(id, actor, text(b.get("note"), 1000));
+    return observations.detail(id, actor);
+  }
+
+  /** 专家答复：确认 / 要求补材料 / 暂不能确定。 */
+  @PostMapping("/observations/{id}/reply")
+  @Audited("专家复核")
+  public Map<String, Object> reply(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor actor = require(r, "EXPERT");
+    observations.reply(
+        id,
+        actor,
+        text(b.get("action"), 20),
+        text(b.get("species"), 40),
+        required(b.get("note"), 1000, "请写明鉴定依据或需要的材料"));
+    return observations.detail(id, actor);
+  }
+
+  /** 观察者补充材料（文字 + 可选图片）。 */
+  @PostMapping("/observations/{id}/supplement")
+  @Audited("观察补充材料")
+  public Map<String, Object> supplement(
+      HttpServletRequest r,
+      @PathVariable String id,
+      @RequestParam String note,
+      @RequestParam(required = false) MultipartFile file) {
+    Accounts.Actor actor = require(r);
+    byte[] bytes =
+        (file == null || file.isEmpty()) ? null : photos.read(file, null).getJpeg();
+    observations.supplement(id, actor, required(note, 1000, "请补充说明"), bytes);
+    return observations.detail(id, actor);
+  }
+
+  // ==================== 6. 站内通知（毛熙正） ====================
+
+  /** 我的通知列表（最近 50 条）。 */
+  @GetMapping("/notices")
+  public List<Map<String, Object>> notices(HttpServletRequest r) {
+    return db.queryForList(
+        "select id,target_id,body,is_read,formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+            + " from notice where recipient=? order by id desc limit 50",
+        require(r).getId());
+  }
+
+  /** 单条标记已读。 */
+  @PostMapping("/notices/{id}/read")
+  public Map<String, Boolean> mark(HttpServletRequest r, @PathVariable long id) {
+    db.update("update notice set is_read=true where id=? and recipient=?", id, require(r).getId());
+    return Map.of("ok", true);
+  }
+
+  /** 全部标记已读（毛熙正）。 */
+  @PostMapping("/notices/read-all")
+  public Map<String, Boolean> readAll(HttpServletRequest r) {
+    db.update(
+        "update notice set is_read=true where recipient=? and is_read=false",
+        require(r).getId());
+    return Map.of("ok", true);
+  }
+
+  // ==================== 7. 专家申请与审核（蔡元涵） ====================
+
+  /** 注册用户提交专家申请。 */
   @PostMapping("/expert/apply")
   @Audited("申请专家")
   public Map<String, Boolean> apply(HttpServletRequest r, @RequestBody Map<String, Object> b) {
-    var a = require(r);
-    if ("EXPERT".equals(a.getRole())) throw conflict("你已经是鉴定专家");
+    Accounts.Actor actor = require(r);
+    if ("EXPERT".equals(actor.getRole())) {
+      throw conflict("你已经是鉴定专家");
+    }
     String direction = required(b.get("direction"), 60, "请选择专业方向");
     String intro = required(b.get("intro"), 600, "请填写专业经历或证明材料说明");
     int n =
         db.queryForObject(
             "select count(*) from expert_apply where user_id=? and state_code='PENDING'",
             Integer.class,
-            a.getId());
-    if (n > 0) throw conflict("已有一份待审核的申请");
+            actor.getId());
+    if (n > 0) {
+      throw conflict("已有一份待审核的申请");
+    }
     db.update(
         "insert into expert_apply(user_id,direction,intro,state_code) values(?,?,?,'PENDING')",
-        a.getId(),
+        actor.getId(),
         direction,
         intro);
     return Map.of("ok", true);
   }
 
-  // —— 蔡元涵负责：专家申请列表 ——
+  /** 管理员查看专家申请列表（待审核的排前面）。 */
   @GetMapping("/admin/applies")
-  public List<?> applies(HttpServletRequest r) {
+  public List<Map<String, Object>> applies(HttpServletRequest r) {
     require(r, "ADMIN");
     return db.queryForList(
         "select p.id,p.user_id,p.direction,p.intro,p.state_code,p.review_note,"
@@ -211,32 +432,7 @@ public class NatureApi {
             + " order by case when p.state_code='PENDING' then 0 else 1 end, p.id desc limit 50");
   }
 
-  // —— 蔡元涵负责：数据库浏览（管理员实时查看表数据，BLOB 以字节数显示）——
-  @GetMapping("/admin/db")
-  public Map<String, Object> dbView(
-      HttpServletRequest r, @RequestParam(defaultValue = "account") String table) {
-    require(r, "ADMIN");
-    var tables = new ArrayList<String>();
-    for (var t : db.queryForList("show tables")) tables.add(String.valueOf(t.values().iterator().next()));
-    String name = table.toLowerCase().replaceAll("[^a-z0-9_]", "");
-    if (name.isBlank() || !tables.contains(name)) name = "account";
-    var rows = db.queryForList("select * from " + name + " limit 100");
-    for (var row : rows)
-      for (var entry : row.entrySet())
-        if (entry.getValue() instanceof byte[] bytes)
-          entry.setValue("BLOB（" + bytes.length + " 字节）");
-    return Map.of(
-        "tables",
-        tables,
-        "name",
-        name,
-        "rows",
-        rows,
-        "time",
-        db.queryForObject("select formatdatetime(current_timestamp,'yyyy-MM-dd HH:mm:ss')", String.class));
-  }
-
-  // —— 蔡元涵负责：专家申请审核（通过后把账号角色改为 EXPERT）——
+  /** 管理员审核：通过后把该账号角色改成 EXPERT（前端参数改不了角色，只能走这里）。 */
   @PostMapping("/admin/applies/{id}/review")
   @Transactional
   @Audited("专家申请审核")
@@ -251,33 +447,45 @@ public class NatureApi {
             approve ? "APPROVED" : "REJECTED",
             note,
             id);
-    if (n != 1) throw conflict("该申请已处理");
-    if (approve)
+    if (n != 1) {
+      throw conflict("该申请已处理");
+    }
+    if (approve) {
       db.update(
           "update account set role_code='EXPERT' where"
               + " id=(select user_id from expert_apply where id=?) and role_code='OBSERVER'",
           id);
+    }
     return Map.of("ok", true);
   }
 
+  // ==================== 8. 统一批量删除（蔡元涵） ====================
+  // 任务书“统一表格选择与批量删除规范”：服务端逐项校验角色、归属、状态，
+  // 返回成功条数、失败条数与原因；有历史关联的数据用逻辑删除（deleted 标记）。
+
+  /** 批量删除观察：本人可删自己的，管理员可删任意。 */
   @PostMapping("/observations/batch-delete")
   @Transactional
   @Audited("批量删除观察")
   public Map<String, Object> deleteObservations(
       HttpServletRequest r, @RequestBody Map<String, Object> b) {
-    var a = require(r);
+    Accounts.Actor actor = require(r);
     List<Object> raw = rawIds(b);
-    var results = new ArrayList<Map<String, Object>>();
+    List<Map<String, Object>> results = new ArrayList<>();
     int ok = 0;
     for (Object rawId : raw) {
       String id = text(rawId, 50);
-      var item = new LinkedHashMap<String, Object>();
+      Map<String, Object> item = new LinkedHashMap<>();
       item.put("id", id);
       try {
-        var row = observations.visible(id, a);
-        if (!a.getId().equals(row.get("owner_id")) && !"ADMIN".equals(a.getRole())) throw denied();
+        Map<String, Object> row = observations.visible(id, actor);
+        if (!actor.getId().equals(row.get("owner_id")) && !"ADMIN".equals(actor.getRole())) {
+          throw denied();
+        }
         int n = db.update("update observation set deleted=true where id=? and deleted=false", id);
-        if (n != 1) throw conflict("记录不存在或已删除");
+        if (n != 1) {
+          throw conflict("记录不存在或已删除");
+        }
         item.put("ok", true);
         ok++;
       } catch (ResponseStatusException e) {
@@ -289,35 +497,142 @@ public class NatureApi {
     return batchResult(results, ok);
   }
 
+  /** 批量删除通知：只能删自己的（物理删除，通知没有历史价值）。 */
   @PostMapping("/notices/batch-delete")
   @Audited("批量删除通知")
   public Map<String, Object> deleteNotices(HttpServletRequest r, @RequestBody Map<String, Object> b) {
-    var a = require(r);
-    var results = new ArrayList<Map<String, Object>>();
+    Accounts.Actor actor = require(r);
+    List<Map<String, Object>> results = new ArrayList<>();
     int ok = 0;
     for (Object rawId : rawIds(b)) {
       String id = text(rawId, 20);
-      var item = new LinkedHashMap<String, Object>();
+      Map<String, Object> item = new LinkedHashMap<>();
       item.put("id", id);
       try {
         int n =
             db.update(
                 "delete from notice where id=? and recipient=?",
                 Long.parseLong(id),
-                a.getId());
-        if (n != 1) throw missing();
+                actor.getId());
+        if (n != 1) {
+          throw missing();
+        }
         item.put("ok", true);
         ok++;
       } catch (RuntimeException e) {
         item.put("ok", false);
-        item.put("reason", e instanceof ResponseStatusException && e.getMessage() != null ? e.getMessage() : "删除失败");
+        item.put("reason", "删除失败");
       }
       results.add(item);
     }
     return batchResult(results, ok);
   }
 
-  // —— 蔡元涵负责：账号列表（搜索 + 分页）——
+  /** 批量删除账号：不能删自己、不能删最后一个有效超级管理员。 */
+  @PostMapping("/admin/accounts/batch-delete")
+  @Transactional
+  @Audited("批量删除账号")
+  public Map<String, Object> deleteAccounts(
+      HttpServletRequest r, @RequestBody Map<String, Object> b) {
+    Accounts.Actor admin = require(r, "ADMIN");
+    List<Map<String, Object>> results = new ArrayList<>();
+    int ok = 0;
+    for (Object rawId : rawIds(b)) {
+      String id = text(rawId, 50);
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("id", id);
+      try {
+        Map<String, Object> row = accountRow(id);
+        if (row == null) {
+          throw missing();
+        }
+        if (id.equals(admin.getId())) {
+          throw conflict("不能删除自己的账号");
+        }
+        if ("ADMIN".equals(row.get("role_code")) && adminCount() <= 1) {
+          throw conflict("不能删除最后一个有效的超级管理员");
+        }
+        int n = db.update("update account set deleted=true where id=? and deleted=false", id);
+        if (n != 1) {
+          throw conflict("账号不存在或已删除");
+        }
+        item.put("ok", true);
+        ok++;
+      } catch (ResponseStatusException e) {
+        item.put("ok", false);
+        item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
+      }
+      results.add(item);
+    }
+    return batchResult(results, ok);
+  }
+
+  /** 批量删除物种：逻辑删除，已产生的候选和观察保留。 */
+  @PostMapping("/admin/species/batch-delete")
+  @Transactional
+  @Audited("批量删除物种")
+  public Map<String, Object> deleteSpecies(
+      HttpServletRequest r, @RequestBody Map<String, Object> b) {
+    require(r, "ADMIN");
+    List<Map<String, Object>> results = new ArrayList<>();
+    int ok = 0;
+    for (Object rawId : rawIds(b)) {
+      String id = text(rawId, 40);
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("id", id);
+      try {
+        int n = db.update("update species set deleted=true where id=? and deleted=false", id);
+        if (n != 1) {
+          throw conflict("物种不存在或已删除");
+        }
+        item.put("ok", true);
+        ok++;
+      } catch (ResponseStatusException e) {
+        item.put("ok", false);
+        item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
+      }
+      results.add(item);
+    }
+    return batchResult(results, ok);
+  }
+
+  /** 解析请求里的 ids 数组（批量删除通用）。 */
+  @SuppressWarnings("unchecked")
+  private static List<Object> rawIds(Map<String, Object> body) {
+    Object ids = body == null ? null : body.get("ids");
+    if (!(ids instanceof List)) {
+      throw bad("请先勾选要操作的对象");
+    }
+    List<Object> list = (List<Object>) ids;
+    if (list.isEmpty() || list.size() > 200) {
+      throw bad("每次操作 1–200 条记录");
+    }
+    return list;
+  }
+
+  /** 批量删除的返回格式：明细 + 成功数 + 失败数。 */
+  private static Map<String, Object> batchResult(List<Map<String, Object>> results, int ok) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("results", results);
+    out.put("okCount", ok);
+    out.put("failCount", results.size() - ok);
+    return out;
+  }
+
+  private Map<String, Object> accountRow(String id) {
+    List<Map<String, Object>> rows = db.queryForList("select * from account where id=?", id);
+    return rows.isEmpty() ? null : rows.get(0);
+  }
+
+  private int adminCount() {
+    return db.queryForObject(
+        "select count(*) from account where role_code='ADMIN' and disabled=false and deleted=false",
+        Integer.class);
+  }
+
+  // ==================== 9. 账号管理（蔡元涵） ====================
+
+  /** 账号列表：支持按账号/姓名搜索 + 分页（每页 20 条）。 */
   @GetMapping("/admin/accounts")
   public Map<String, Object> accountsAdmin(
       HttpServletRequest r,
@@ -326,257 +641,108 @@ public class NatureApi {
     require(r, "ADMIN");
     String query = text(q, 50);
     int start = Math.max(0, offset);
-    var items =
-        query.isBlank()
-            ? db.queryForList(
-                "select id,username,display_name,role_code,org_code,disabled,deleted,"
-                    + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
-                    + " from account order by deleted,disabled desc,id limit 20 offset ?",
-                start)
-            : db.queryForList(
-                "select id,username,display_name,role_code,org_code,disabled,deleted,"
-                    + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
-                    + " from account where username like ? or display_name like ?"
-                    + " order by deleted,disabled desc,id limit 20 offset ?",
-                "%" + query + "%",
-                "%" + query + "%",
-                start);
-    int total =
-        db.queryForObject(
-            query.isBlank()
-                ? "select count(*) from account"
-                : "select count(*) from account where username like ? or display_name like ?",
-            Integer.class,
-            query.isBlank() ? new Object[0] : new Object[] {"%" + query + "%", "%" + query + "%"});
+    List<Map<String, Object>> items;
+    int total;
+    if (query.isBlank()) {
+      items =
+          db.queryForList(
+              "select id,username,display_name,role_code,org_code,disabled,deleted,"
+                  + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+                  + " from account order by deleted,disabled desc,id limit 20 offset ?",
+              start);
+      total = db.queryForObject("select count(*) from account", Integer.class);
+    } else {
+      items =
+          db.queryForList(
+              "select id,username,display_name,role_code,org_code,disabled,deleted,"
+                  + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+                  + " from account where username like ? or display_name like ?"
+                  + " order by deleted,disabled desc,id limit 20 offset ?",
+              "%" + query + "%",
+              "%" + query + "%",
+              start);
+      total =
+          db.queryForObject(
+              "select count(*) from account where username like ? or display_name like ?",
+              Integer.class,
+              "%" + query + "%",
+              "%" + query + "%");
+    }
     return Map.of("items", items, "total", total, "offset", start);
   }
 
-  // —— 蔡元涵负责：账号停用 / 恢复（不能停用自己、不能停用最后一个有效超级管理员）——
+  /** 账号停用 / 恢复：停用后 SessionGuard 会把该账号的在线会话踢下线。 */
   @PostMapping("/admin/accounts/{id}/toggle")
   @Transactional
   @Audited("账号停用调整")
   public Map<String, Boolean> toggleAccount(
       HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
-    var admin = require(r, "ADMIN");
+    Accounts.Actor admin = require(r, "ADMIN");
     boolean disable = Boolean.TRUE.equals(b.get("disabled"));
-    var row = accountRow(id);
-    if (row == null) throw missing();
-    if (id.equals(admin.getId()) && disable) throw conflict("不能停用自己的账号");
-    if ("ADMIN".equals(row.get("role_code")) && disable) {
-      int active =
-          db.queryForObject(
-              "select count(*) from account where role_code='ADMIN' and disabled=false and deleted=false",
-              Integer.class);
-      if (active <= 1) throw conflict("不能停用最后一个有效的超级管理员");
+    Map<String, Object> row = accountRow(id);
+    if (row == null) {
+      throw missing();
+    }
+    if (id.equals(admin.getId()) && disable) {
+      throw conflict("不能停用自己的账号");
+    }
+    if ("ADMIN".equals(row.get("role_code")) && disable && adminCount() <= 1) {
+      throw conflict("不能停用最后一个有效的超级管理员");
     }
     db.update("update account set disabled=? where id=?", disable, id);
     return Map.of("ok", true);
   }
 
-  // —— 蔡元涵负责：批量删除账号（逻辑删除，历史记录保留）——
-  @PostMapping("/admin/accounts/batch-delete")
-  @Transactional
-  @Audited("批量删除账号")
-  public Map<String, Object> deleteAccounts(
-      HttpServletRequest r, @RequestBody Map<String, Object> b) {
-    var admin = require(r, "ADMIN");
-    var results = new ArrayList<Map<String, Object>>();
-    int ok = 0;
-    for (Object rawId : rawIds(b)) {
-      String id = text(rawId, 50);
-      var item = new LinkedHashMap<String, Object>();
-      item.put("id", id);
-      try {
-        var row = accountRow(id);
-        if (row == null) throw missing();
-        if (id.equals(admin.getId())) throw conflict("不能删除自己的账号");
-        if ("ADMIN".equals(row.get("role_code"))
-            && (Boolean.TRUE.equals(row.get("deleted")) || !Boolean.TRUE.equals(row.get("disabled")))) {
-          int active =
-              db.queryForObject(
-                  "select count(*) from account where role_code='ADMIN' and disabled=false and deleted=false",
-                  Integer.class);
-          if (active <= 1) throw conflict("不能删除最后一个有效的超级管理员");
-        }
-        int n = db.update("update account set deleted=true where id=? and deleted=false", id);
-        if (n != 1) throw conflict("账号不存在或已删除");
-        item.put("ok", true);
-        ok++;
-      } catch (ResponseStatusException e) {
-        item.put("ok", false);
-        item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
-      }
-      results.add(item);
-    }
-    return batchResult(results, ok);
-  }
+  // ==================== 10. 数据库浏览与概览（蔡元涵） ====================
 
-  // —— 蔡元涵负责：批量删除物种（逻辑删除，历史候选与观察不受影响）——
-  @PostMapping("/admin/species/batch-delete")
-  @Transactional
-  @Audited("批量删除物种")
-  public Map<String, Object> deleteSpecies(
-      HttpServletRequest r, @RequestBody Map<String, Object> b) {
+  /** 数据库浏览：管理员实时查看任意表前 100 行（BLOB 只显示字节数）。 */
+  @GetMapping("/admin/db")
+  public Map<String, Object> dbView(
+      HttpServletRequest r, @RequestParam(defaultValue = "account") String table) {
     require(r, "ADMIN");
-    var results = new ArrayList<Map<String, Object>>();
-    int ok = 0;
-    for (Object rawId : rawIds(b)) {
-      String id = text(rawId, 40);
-      var item = new LinkedHashMap<String, Object>();
-      item.put("id", id);
-      try {
-        int n = db.update("update species set deleted=true where id=? and deleted=false", id);
-        if (n != 1) throw conflict("物种不存在或已删除");
-        item.put("ok", true);
-        ok++;
-      } catch (ResponseStatusException e) {
-        item.put("ok", false);
-        item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
-      }
-      results.add(item);
+    List<String> tables = new ArrayList<>();
+    for (Map<String, Object> t : db.queryForList("show tables")) {
+      tables.add(String.valueOf(t.values().iterator().next()));
     }
-    return batchResult(results, ok);
-  }
-
-  @SuppressWarnings("unchecked")
-  private static List<Object> rawIds(Map<String, Object> body) {
-    Object ids = body == null ? null : body.get("ids");
-    if (!(ids instanceof List)) throw bad("请先勾选要操作的对象");
-    var list = (List<Object>) ids;
-    if (list.isEmpty() || list.size() > 200) throw bad("每次操作 1–200 条记录");
-    return list;
-  }
-
-  private static Map<String, Object> batchResult(List<Map<String, Object>> results, int ok) {
-    return Map.of(
-        "results",
-        results,
-        "okCount",
-        ok,
-        "failCount",
-        results.size() - ok);
-  }
-
-  private Map<String, Object> accountRow(String id) {
-    var rows = db.queryForList("select * from account where id=?", id);
-    return rows.isEmpty() ? null : rows.get(0);
-  }
-
-  @GetMapping("/observations")
-  public Map<String, Object> list(
-      HttpServletRequest r,
-      @RequestParam(defaultValue = "false") boolean queue,
-      @RequestParam(defaultValue = "0") int offset) {
-    var a = queue ? require(r, "EXPERT") : require(r);
-    int start = Math.max(offset, 0);
-    int total =
+    String name = table.toLowerCase().replaceAll("[^a-z0-9_]", "");
+    if (name.isBlank() || !tables.contains(name)) {
+      name = "account"; // 表名不合法时退回默认表，防止 SQL 注入
+    }
+    List<Map<String, Object>> rows = db.queryForList("select * from " + name + " limit 100");
+    for (Map<String, Object> row : rows) {
+      for (Map.Entry<String, Object> entry : row.entrySet()) {
+        if (entry.getValue() instanceof byte[]) {
+          byte[] bytes = (byte[]) entry.getValue();
+          entry.setValue("BLOB（" + bytes.length + " 字节）");
+        }
+      }
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("tables", tables);
+    out.put("name", name);
+    out.put("rows", rows);
+    out.put(
+        "time",
         db.queryForObject(
-            "select count(*) from observation where "
-                + (queue ? "expert_id" : "owner_id")
-                + "=? and deleted=false",
-            Integer.class,
-            a.getId());
-    return Map.of(
-        "items", store.observations(a.getId(), queue, 20, start), "total", total, "offset", start);
+            "select formatdatetime(current_timestamp,'yyyy-MM-dd HH:mm:ss')", String.class));
+    return out;
   }
 
-  @PostMapping("/observations")
-  @Audited("图片识别")
-  public Map<String, Object> identify(
-      HttpServletRequest r,
-      @RequestParam(required = false) MultipartFile file,
-      @RequestParam(required = false) String sample,
-      @RequestParam(defaultValue = "") String note) {
-    var a = require(r);
-    String memo = text(note, 1200);
-    var photo = photos.read(file, sample);
-    String id = observations.create(a, photo, clip.predict(photo.getPixels()), memo);
-    return observations.detail(id, a);
-  }
-
-  @GetMapping("/observations/{id}")
-  public Map<String, Object> detail(HttpServletRequest r, @PathVariable String id) {
-    return observations.detail(id, require(r));
-  }
-
-  @GetMapping("/observations/{id}/original")
-  public ResponseEntity<byte[]> original(HttpServletRequest r, @PathVariable String id) {
-    var source = observations.original(id, require(r));
-    String extension = "image/png".equals(source.getMime()) ? ".png" : ".jpg";
-    return ResponseEntity.ok()
-        .contentType(MediaType.parseMediaType(source.getMime()))
-        .cacheControl(CacheControl.noStore())
-        .header("Content-Disposition", "attachment; filename=observation-" + id + extension)
-        .body(source.getData());
-  }
-
-  @GetMapping("/observations/{id}/photo")
-  public ResponseEntity<byte[]> photo(
-      HttpServletRequest r, @PathVariable String id, @RequestParam(required = false) Long event) {
-    return ResponseEntity.ok()
-        .contentType(MediaType.IMAGE_JPEG)
-        .cacheControl(CacheControl.noStore())
-        .body(observations.image(id, require(r), event));
-  }
-
-  @PostMapping("/observations/{id}/request")
-  @Audited("申请专家复核")
-  public Map<String, Object> request(
-      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
-    var a = require(r);
-    observations.submit(id, a, text(b.get("note"), 1000));
-    return observations.detail(id, a);
-  }
-
-  @PostMapping("/observations/{id}/reply")
-  @Audited("专家复核")
-  public Map<String, Object> reply(
-      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
-    var a = require(r, "EXPERT");
-    observations.reply(
-        id,
-        a,
-        text(b.get("action"), 20),
-        text(b.get("species"), 40),
-        required(b.get("note"), 1000, "请写明鉴定依据或需要的材料"));
-    return observations.detail(id, a);
-  }
-
-  @PostMapping("/observations/{id}/supplement")
-  @Audited("观察补充材料")
-  public Map<String, Object> supplement(
-      HttpServletRequest r,
-      @PathVariable String id,
-      @RequestParam String note,
-      @RequestParam(required = false) MultipartFile file) {
-    var a = require(r);
-    var bytes = (file == null || file.isEmpty()) ? null : photos.read(file, null).jpeg();
-    observations.supplement(id, a, required(note, 1000, "请补充说明"), bytes);
-    return observations.detail(id, a);
-  }
-
-  @GetMapping("/notices")
-  public List<?> notices(HttpServletRequest r) {
-    return db.queryForList(
-        "select id,target_id,body,is_read,formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
-            + " from notice where recipient=? order by id desc limit 50",
-        require(r).getId());
-  }
-
-  @PostMapping("/notices/{id}/read")
-  public Map<String, Boolean> mark(HttpServletRequest r, @PathVariable long id) {
-    db.update("update notice set is_read=true where id=? and recipient=?", id, require(r).getId());
-    return Map.of("ok", true);
-  }
-
-  // —— 蔡元涵负责：管理员概览聚合（统计卡片 / 图表 / 地图点位数据）——
+  /**
+   * 管理员概览：全部统计由后端 SQL 聚合产生（任务书要求），
+   * 前端拿这些数据画统计卡片、环形图、柱状图、折线图和点位地图。
+   */
   @GetMapping("/admin")
   public Map<String, Object> admin(HttpServletRequest r) {
     require(r, "ADMIN");
-    var out = new LinkedHashMap<String, Object>();
+    Map<String, Object> out = new LinkedHashMap<>();
     out.put("species", db.queryForObject("select count(*) from species where deleted=false", Integer.class));
-    out.put("animals", db.queryForObject("select count(*) from species where kind='动物' and deleted=false", Integer.class));
-    out.put("plants", db.queryForObject("select count(*) from species where kind='植物' and deleted=false", Integer.class));
+    out.put(
+        "animals",
+        db.queryForObject("select count(*) from species where kind='动物' and deleted=false", Integer.class));
+    out.put(
+        "plants",
+        db.queryForObject("select count(*) from species where kind='植物' and deleted=false", Integer.class));
     out.put("records", db.queryForObject("select count(*) from observation where deleted=false", Integer.class));
     out.put(
         "pending",
@@ -586,33 +752,42 @@ public class NatureApi {
         "accounts",
         db.queryForObject("select count(*) from account where deleted=false", Integer.class));
     out.put("tasks", db.queryForObject("select count(*) from field_task where deleted=false", Integer.class));
+    // 观察状态分布（柱状图）
     out.put(
         "statuses",
         db.queryForList(
-            "select state_code,count(*) as qty from observation where deleted=false group by state_code order by qty desc"));
+            "select state_code,count(*) as qty from observation where deleted=false"
+                + " group by state_code order by qty desc"));
+    // 任务状态分布
     out.put(
         "taskStatuses",
         db.queryForList(
             "select state_code,count(*) as qty from field_task where deleted=false group by state_code"));
+    // 近 7 天新增观察（折线图）
     out.put(
         "trend",
         db.queryForList(
             "select formatdatetime(created_at,'yyyy-MM-dd') as ds,count(*) as qty from observation"
                 + " where created_at >= current_date - 6 and deleted=false"
                 + " group by formatdatetime(created_at,'yyyy-MM-dd') order by 1"));
+    // 作业区（任务）列表（地图联动用）
     out.put(
         "areas",
         db.queryForList(
             "select t.id as task_id,t.title,t.area_name,t.state_code,"
                 + " (select count(*) from field_point p where p.task_id=t.id) as point_count,"
-                + " (select count(*) from field_visit v join field_point p2 on p2.id=v.point_id where p2.task_id=t.id) as visit_count"
+                + " (select count(*) from field_visit v join field_point p2 on p2.id=v.point_id"
+                + "  where p2.task_id=t.id) as visit_count"
                 + " from field_task t where t.deleted=false order by t.created_at desc"));
+    // 所有计划点坐标（画地图用）
     out.put(
         "points",
         db.queryForList(
             "select p.id,p.label,p.lat,p.lng,p.task_id,v.source_type,v.result_code"
                 + " from field_point p join field_task t on t.id=p.task_id"
-                + " left join field_visit v on v.point_id=p.id where t.deleted=false order by p.task_id,p.ord"));
+                + " left join field_visit v on v.point_id=p.id"
+                + " where t.deleted=false order by p.task_id,p.ord"));
+    // 最近 10 条观察（明细表）
     out.put(
         "recent",
         db.queryForList(
@@ -622,9 +797,11 @@ public class NatureApi {
                 + " formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created"
                 + " from observation o join account a on a.id=o.owner_id"
                 + " where o.deleted=false order by o.created_at desc limit 10"));
+    // 统计时间（任务书要求显示）
     out.put(
         "statTime",
         db.queryForObject("select formatdatetime(current_timestamp,'yyyy-MM-dd HH:mm')", String.class));
+    // 最近操作日志
     out.put(
         "logs",
         db.queryForList(
