@@ -252,7 +252,7 @@ async function atlasItem(id) {
   }
   return (
     back("atlas", "物种图鉴") +
-    `<div class="layout2"><div><img class="species-cover" src="${h(s.photo)}" alt="${h(s.cn)}"><p class="caption">${h(s.credit)} · <a href="${h(s.photo_source)}" target="_blank" rel="noreferrer">照片来源</a></p></div><div class="pile"><div class="panel"><span class="tag">${h(s.kind)} · ${h(s.family)}</span><h1 class="page-title mt">${h(s.cn)}</h1><p class="latin">${h(s.latin)}</p><h3 class="mt">辨认线索</h3><p>${h(s.clue)}</p><h3 class="mt">常见环境</h3><p>${h(s.habitat)}</p><div class="actions"><button class="btn primary" data-act="upload" data-id="${h(s.id)}">${ico("scan")}用这张照片识别</button><button class="btn" data-act="fav-toggle" data-id="${h(s.id)}">${fav ? "已收藏" : "收藏"}</button><a class="btn" href="${h(s.source)}" target="_blank" rel="noreferrer">物种资料 ${ico("diag")}</a></div></div>${graphBlock}${sampleBlock}</div></div>`
+    `<div class="layout2"><div><img class="species-cover" src="${h(s.photo)}" alt="${h(s.cn)}"><p class="caption">${h(s.credit)} · <a href="${h(s.photo_source)}" target="_blank" rel="noreferrer">照片来源</a></p></div><div class="pile"><div class="panel"><span class="tag">${h(s.kind)} · ${h(s.family)}</span><h1 class="page-title mt">${h(s.cn)}</h1><p class="latin">${h(s.latin)}</p><h3 class="mt">辨认线索</h3><p>${h(s.clue)}</p><h3 class="mt">常见环境</h3><p>${h(s.habitat)}</p><div class="actions"><button class="btn primary" data-act="upload" data-id="${h(s.id)}">${ico("scan")}用这张照片识别</button><button class="btn" data-act="fav-toggle" data-id="${h(s.id)}">${fav ? "已收藏" : "收藏"}</button><button class="btn" data-act="sample-upload" data-id="${h(s.id)}">${ico("upload")}上传样本</button><a class="btn" href="${h(s.source)}" target="_blank" rel="noreferrer">物种资料 ${ico("diag")}</a></div></div>${graphBlock}${sampleBlock}</div></div>`
   );
 }
 
@@ -717,6 +717,18 @@ async function submitUpload(form) {
   closeModal();
   go("obs/" + o.id);
 }
+function sampleUpload(speciesId) {
+  if (!state.user) {
+    toast("请先登录后再上传样本");
+    accountForm(false);
+    return;
+  }
+  const s = lookup(speciesId);
+  modal(
+    "上传物种样本",
+    `<form id="sample-upload-form" class="form-stack" data-id="${h(speciesId)}"><p class="hint">为「${h(s ? s.cn : speciesId)}」补充一份图像或音频样本，单个文件不超过 10 MB。</p><input type="hidden" name="species" value="${h(speciesId)}"><div class="two-fields"><label class="field">介质<select name="media"><option value="IMAGE">图像（JPG/PNG）</option><option value="AUDIO">音频（WAV/MP3/WebM）</option></select></label><label class="field">来源<select name="source"><option>识别</option><option>观察</option><option selected>录入</option></select></label></div><label class="field">文件<input type="file" name="file" required accept="image/jpeg,image/png,audio/wav,audio/mpeg,audio/webm"></label><button class="btn primary" type="submit">${ico("upload")}上传样本</button></form>`,
+  );
+}
 async function recordList(queue) {
   if (!state.user || (queue && state.user.role !== "EXPERT"))
     return (
@@ -969,6 +981,9 @@ document.addEventListener("click", (e) => {
         break;
       case "upload":
         upload(b.dataset.id || "");
+        break;
+      case "sample-upload":
+        sampleUpload(b.dataset.id || "");
         break;
       case "pick":
         chosenFile = null;
@@ -1298,6 +1313,12 @@ document.addEventListener("submit", (e) => {
       case "sample-form":
         await api("/samples", { method: "POST", body: new FormData(form) });
         toast("样本已录入");
+        await render();
+        return;
+      case "sample-upload-form":
+        await api("/samples", { method: "POST", body: new FormData(form) });
+        toast("样本已上传");
+        closeModal();
         await render();
         return;
       case "account-form":
