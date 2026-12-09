@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS sound_task (
  candidates VARCHAR(1000) NOT NULL, model_name VARCHAR(80) NOT NULL, uncertain BOOLEAN NOT NULL,
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
+ALTER TABLE observation ADD COLUMN IF NOT EXISTS sound_task_id VARCHAR(50) REFERENCES sound_task(id);
 
 -- ============ 专家问答（毛熙正） ============
 -- 状态：OPEN 待分配 → ASSIGNED 已分派 → REPLIED 已答复 → CLOSED 已关闭（拒绝接收回到 OPEN）

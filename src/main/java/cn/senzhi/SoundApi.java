@@ -4,6 +4,9 @@ import static cn.senzhi.Accounts.bad;
 import static cn.senzhi.Accounts.require;
 import static cn.senzhi.Accounts.text;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -31,16 +34,20 @@ import org.springframework.web.multipart.MultipartFile;
  *
  * 任务书允许“可重复验证的模拟接口”：本模块用预置样例返回预设候选，
  * 界面上明确标注“模拟辨识”，真实声谱分析列为扩展功能。
- * 流程：上传/选样 → 试听 → 提交辨识 → 查看候选（鸟类，含分值）→ 历史查询。
+ * 流程：上传/选样 → 试听 → 提交辨识 → 查看候选 → 保存为观察记录。
  */
 @RestController
 @RequestMapping("/api/sound")
 public class SoundApi {
 
   private final JdbcTemplate db;
+  private final ObservationService observations;
+  private final ObjectMapper json;
 
-  public SoundApi(JdbcTemplate db) {
+  public SoundApi(JdbcTemplate db, ObservationService observations, ObjectMapper json) {
     this.db = db;
+    this.observations = observations;
+    this.json = json;
   }
 
   /** 三个内置演示音频对应的“模拟辨识结果”（bird-1/2/3 各一行）。 */
@@ -182,16 +189,68 @@ public class SoundApi {
       throw Accounts.missing();
     }
     Map<String, Object> out = new LinkedHashMap<>(rows.get(0));
-    // 把候选 JSON 字符串解析成数组，方便前端渲染
-    try {
-      out.put(
-          "candidateList",
-          new com.fasterxml.jackson.databind.ObjectMapper()
-              .readValue((String) out.get("candidates"), List.class));
-    } catch (Exception e) {
-      out.put("candidateList", new ArrayList<>());
-    }
+    out.put("candidateList", readCandidates((String) out.get("candidates")));
     return out;
+  }
+
+  /** 把数据库里的候选 JSON 转为数组。 */
+  private JsonNode readCandidates(String value) {
+    try {
+      JsonNode candidates = json.readTree(value);
+      if (candidates.isArray()) {
+        return candidates;
+      }
+    } catch (JsonProcessingException e) {
+      // 无法解析旧结果时仍允许查看音频。
+    }
+    return json.createArrayNode();
+  }
+
+  /** 把本人一次知音辨识保存到「我的观察」。 */
+  @PostMapping("/tasks/{id}/save-observation")
+  @Transactional
+  @Audited("保存声音观察")
+  public Map<String, String> saveObservation(HttpServletRequest r, @PathVariable String id) {
+    Accounts.Actor actor = require(r);
+    // 锁住这条辨识，等保存完成后再处理同一个辨识的下一次点击。
+    List<Map<String, Object>> tasks = db.queryForList(
+        "select file_name,candidates,model_name,uncertain from sound_task"
+            + " where id=? and owner_id=? and deleted=false for update",
+        id, actor.getId());
+    if (tasks.isEmpty()) {
+      throw Accounts.missing();
+    }
+    List<String> saved = db.queryForList(
+        "select id from observation where sound_task_id=? and deleted=false",
+        String.class, id);
+    if (!saved.isEmpty()) {
+      return Map.of("id", saved.get(0));
+    }
+
+    Map<String, Object> task = tasks.get(0);
+    String observationId = UUID.randomUUID().toString();
+    // 观察记录保存辨识编号，播放时通过它取原音频。
+    db.update(
+        "insert into observation(id,owner_id,note,state_code,model_name,uncertain,task_type,sound_task_id)"
+            + " values(?,?,?,'SAVED',?,?,'SOUND',?)",
+        observationId, actor.getId(), "知音记录：" + task.get("file_name"),
+        task.get("model_name"), task.get("uncertain"), id);
+
+    // 用学名查到图鉴里的物种编号，再保存候选的顺序和分值。
+    int rank = 1;
+    for (JsonNode candidate : readCandidates((String) task.get("candidates"))) {
+      List<String> speciesIds = db.queryForList(
+          "select id from species where latin=? order by id limit 1",
+          String.class, candidate.path("latin").asText());
+      if (!speciesIds.isEmpty()) {
+        db.update("insert into candidate(observation_id,rank_no,species_id,similarity) values(?,?,?,?)",
+            observationId, rank, speciesIds.get(0), candidate.path("score").asDouble());
+        rank++;
+      }
+    }
+    db.update("insert into review_event(observation_id,actor_id,event_type,body) values(?,?,'SAVED',?)",
+        observationId, actor.getId(), "已保存声音辨识结果");
+    return Map.of("id", observationId);
   }
 
   /** 播放音频（浏览器 <audio> 直接引用）。 */
@@ -203,6 +262,19 @@ public class SoundApi {
             "select audio_data,mime from sound_task where id=? and owner_id=? and deleted=false",
             id,
             actor.getId());
+    return audioResponse(rows);
+  }
+
+  /** 能查看观察详情的用户可以播放该观察关联的音频。 */
+  @GetMapping("/observations/{id}/audio")
+  public ResponseEntity<byte[]> observationAudio(HttpServletRequest r, @PathVariable String id) {
+    Map<String, Object> observation = observations.visible(id, require(r));
+    List<Map<String, Object>> rows = db.queryForList(
+        "select audio_data,mime from sound_task where id=?", observation.get("sound_task_id"));
+    return audioResponse(rows);
+  }
+
+  private ResponseEntity<byte[]> audioResponse(List<Map<String, Object>> rows) {
     if (rows.isEmpty()) {
       throw Accounts.missing();
     }
