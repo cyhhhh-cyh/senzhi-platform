@@ -495,23 +495,46 @@ async function myPostsPage() {
   const items = await api("/my/posts");
   return (
     title("我的发布", "含草稿、待审核与被退回的内容。") +
-    `<div class="post-list">${items.map((p) => `<a class="post-card" href="#post/${p.id}"><span class="tag ${p.state_code === "REJECTED" ? "warn" : ""}">${h({ PENDING: "待审核", PUBLISHED: "已发布", REJECTED: "已退回", REMOVED: "已下架", DRAFT: "草稿" }[p.state_code] || p.state_code)}</span><h2>${h(p.title)}</h2>${p.review_note ? `<p class="hint">审核意见：${h(p.review_note)}</p>` : ""}<small>${h(p.created)}</small></a>`).join("") || '<p class="empty">还没有发布过内容。</p>'}</div>`
+    `<div class="post-list">${items.map((p) => `<a class="post-card" href="#post/${p.id}"><span class="tag ${p.state_code === "REJECTED" ? "warn" : ""}">${h({ PENDING: "待审核", PUBLISHED: "已发布", REJECTED: "已退回", REMOVED: "已下架", DRAFT: "草稿" }[p.state_code] || p.state_code)}</span><h2>${h(p.title || "未命名草稿")}</h2>${p.review_note ? `<p class="hint">审核意见：${h(p.review_note)}</p>` : ""}<small>${h(p.created)}</small></a>`).join("") || '<p class="empty">还没有帖子或草稿。</p>'}</div>`
   );
 }
 async function postDetail(id) {
   const p = await api("/posts/" + encodeURIComponent(id));
-  const mine = state.user?.id === p.author_id;
+  const image = p.has_image ? `<img class="post-img" src="/api/posts/${h(p.id)}/image" alt="帖子图片">` : "";
+  if (p.state_code === "DRAFT") {
+    return (
+      back("community/mine", "我的发布") +
+      title(p.title || "未命名草稿", `草稿 · ${postCats[p.category] || ""}`) +
+      `<section class="panel"><p>${h(p.body || "还没有正文。")}</p>${image}
+        <div class="actions"><button class="btn primary" data-act="edit-post-draft" data-id="${h(p.id)}">继续编辑</button></div>
+      </section>`
+    );
+  }
   return (
     back("community", "社区") +
     title(p.title, `${h(p.author)} · ${h(p.created)} · ${h(postCats[p.category] || p.category)}`) +
-    `<section class="panel"><p>${h(p.body)}</p>${p.has_image ? `<img class="post-img" src="/api/posts/${h(p.id)}/image" alt="帖子图片">` : ""}<div class="actions"><button class="btn small" data-act="post-like" data-id="${h(p.id)}">${p.liked ? "已赞" : "点赞"} · ${p.likes}</button>${!mine ? '<button class="btn small" data-act="post-report" data-id="' + h(p.id) + '">举报</button>' : ""}</div></section>
+    `<section class="panel"><p>${h(p.body)}</p>${image}<div class="actions"><button class="btn small" data-act="post-like" data-id="${h(p.id)}">${p.liked ? "已赞" : "点赞"} · ${p.likes}</button>${!p.mine ? '<button class="btn small" data-act="post-report" data-id="' + h(p.id) + '">举报</button>' : ""}</div></section>
     <section class="panel mt"><h2>评论（${p.comments.length}）</h2>${state.user ? `<form id="comment-form" data-id="${h(p.id)}" class="form-stack"><label class="field">写下评论<textarea name="body" required maxlength="1000"></textarea></label><button class="btn small">发表评论</button></form>` : '<p class="hint">登录后可评论。</p>'}<ol class="timeline">${p.comments.map((c) => `<li><b>${h(c.author)}</b> <small>${h(c.created)}</small><p>${h(c.body)}</p></li>`).join("") || "<li>还没有评论。</li>"}</ol></section>`
   );
 }
-function newPostModal() {
+function newPostModal(draft = null) {
+  const categories = Object.entries(postCats)
+    .map(([value, label]) => `<option value="${value}"${draft?.category === value ? " selected" : ""}>${label}</option>`)
+    .join("");
   modal(
-    "发布分享",
-    `<form id="new-post-form" class="form-stack"><label class="field">分类<select name="category"><option value="NOTE">观察笔记</option><option value="SCIENCE">科普分享</option><option value="IDENTIFY">求鉴定</option></select></label><label class="field">标题<input name="title" required maxlength="200"></label><label class="field">正文<textarea name="body" required maxlength="4000"></textarea></label><label class="field">配图（选填）<input type="file" name="file" accept="image/jpeg,image/png"></label><p class="hint">提交后进入待审核，管理员审核通过后公开。</p><button class="btn primary">提交</button></form>`,
+    draft ? "编辑草稿" : "发布分享",
+    `<form id="new-post-form" class="form-stack" data-id="${h(draft?.id || "")}">
+      <label class="field">分类<select name="category">${categories}</select></label>
+      <label class="field">标题<input name="title" required maxlength="200" value="${h(draft?.title || "")}"></label>
+      <label class="field">正文<textarea name="body" required maxlength="4000">${h(draft?.body || "")}</textarea></label>
+      <label class="field">配图（选填）<input type="file" name="file" accept="image/jpeg,image/png"></label>
+      ${draft?.has_image ? '<p class="hint">已保存配图。选择新图片可替换。</p>' : ""}
+      <p class="hint">草稿仅自己可见。提交后进入待审核，审核通过后公开。</p>
+      <div class="actions">
+        <button class="btn primary" type="submit" value="publish">提交审核</button>
+        <button class="btn" type="submit" value="draft" formnovalidate>存为草稿</button>
+      </div>
+    </form>`,
   );
 }
 // —— 毛熙正负责：专家问答列表页 ——
@@ -1038,6 +1061,12 @@ document.addEventListener("click", (e) => {
       case "new-post":
         newPostModal();
         break;
+      case "edit-post-draft": {
+        const draft = await api("/posts/" + encodeURIComponent(b.dataset.id));
+        if (!draft.mine || draft.state_code !== "DRAFT") throw new Error("草稿状态已变化，请刷新");
+        newPostModal(draft);
+        break;
+      }
       case "new-question":
         newQuestionModal();
         break;
@@ -1238,9 +1267,17 @@ document.addEventListener("submit", (e) => {
         await render();
         return;
       case "new-post-form": {
+        const asDraft = btn?.value === "draft";
+        const otherButton = form.querySelector(asDraft ? 'button[value="publish"]' : 'button[value="draft"]');
         const fd = new FormData(form);
-        await api("/posts", { method: "POST", body: fd });
-        toast("已提交审核，通过后公开");
+        fd.set("draft", String(asDraft));
+        otherButton.disabled = true;
+        try {
+          await api(id ? "/posts/" + encodeURIComponent(id) : "/posts", { method: "POST", body: fd });
+        } finally {
+          otherButton.disabled = false;
+        }
+        toast(asDraft ? "草稿已保存" : "已提交审核，通过后公开");
         closeModal();
         go("community/mine");
         return;
