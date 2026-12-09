@@ -194,10 +194,12 @@ function tile(s, sample = false) {
 }
 function entries(items, selectable) {
   return `<div class="entry-list">${items
-    .map(
-      (o) =>
-        `<div class="entry-row">${selectable ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(o.id)}" ${selectable.has(o.id) ? "checked" : ""} aria-label="选择记录"></label>` : ""}<a class="entry" href="#obs/${h(o.id)}"><img alt="观察照片" src="/api/observations/${h(o.id)}/photo"><div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a></div>`,
-    )
+    .map((o) => {
+      const thumbnail = o.sound_task_id
+        ? '<img alt="" src="/mark.svg">'
+        : `<img alt="观察照片" src="/api/observations/${h(o.id)}/photo">`;
+      return `<div class="entry-row">${selectable ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(o.id)}" ${selectable.has(o.id) ? "checked" : ""} aria-label="选择记录"></label>` : ""}<a class="entry" href="#obs/${h(o.id)}">${thumbnail}<div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${o.sound_task_id ? "声音辨识 · " : ""}${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a></div>`;
+    })
     .join("")}</div>`;
 }
 function home() {
@@ -562,6 +564,23 @@ async function soundPage() {
     <section class="panel mt"><h2>辨识历史</h2><div class="selbar"><span class="hint">已选 ${tasks.filter((t) => state.selIds.has(t.id)).length} 条</span><button class="btn small danger" data-act="sound-batch-del" ${tasks.some((t) => state.selIds.has(t.id)) ? "" : "disabled"}>批量删除</button></div><div class="post-list">${tasks.map((t) => `<div class="post-card"><label class="checkline"><input type="checkbox" data-act="sel-one" data-id="${h(t.id)}"></label><small>${h(t.file_name)} · ${h(t.created)}</small><audio controls src="/api/sound/tasks/${h(t.id)}/audio"></audio><button class="btn small" data-act="sound-detail" data-id="${h(t.id)}">查看候选</button></div>`).join("") || '<p class="empty">还没有辨识记录。</p>'}</div></section>`
   );
 }
+
+// 提交辨识后和从历史打开时，使用同一个结果弹窗。
+function showSoundResult(result) {
+  const taskId = h(result.id);
+  const candidates = result.candidateList.map((c, i) => `
+    <div class="cand">
+      <span class="score">${h(c.score)}</span>
+      <span class="names"><strong>${i + 1}. ${h(c.name)}</strong><small class="latin">${h(c.latin)}</small><small>${h(c.note)}</small></span>
+    </div>`).join("");
+  modal(
+    "辨识结果",
+    `<span class="tag">${h(result.model_name)}</span>
+    <audio controls src="/api/sound/tasks/${taskId}/audio" class="mt"></audio>
+    <div class="mt">${candidates}</div>
+    <div class="actions"><button class="btn primary" data-act="sound-save" data-id="${taskId}">保存为观察记录</button></div>`,
+  );
+}
 // —— 蔡元涵负责：个人资料弹窗 ——
 function profileModal() {
   modal(
@@ -736,8 +755,8 @@ async function recordList(queue) {
     title(
       queue ? "专家复核" : "我的观察",
       queue
-        ? "核对原始照片与候选，留下判断依据，或请观察者补充材料。"
-        : "照片、模型候选和专家答复都保存在同一条记录中。",
+        ? "核对照片或录音与候选，留下判断依据，或请观察者补充材料。"
+        : "照片或录音、识别候选和专家答复都保存在同一条记录中。",
       queue ? "" : `<button class="btn primary" data-act="upload">${ico("upload")}上传照片</button>`,
     ) +
     (data.items.length
@@ -762,7 +781,16 @@ function observation(o) {
   if (expert && o.owner_id === "observer")
     switcher = `<button class="btn" data-act="switch" data-role="observer" data-target="obs/${o.id}">以观察者身份查看 ${ico("arrow")}</button>`;
   const sample = lookup(o.sample_id);
-  const taskTypeLabel = taskTypeLabels[o.task_type] ?? taskTypeLabels.GENERAL;
+  const isSound = Boolean(o.sound_task_id);
+  const taskTypeLabel = isSound ? "声音辨识" : (taskTypeLabels[o.task_type] ?? taskTypeLabels.GENERAL);
+  const media = isSound
+    ? `<h2>观察录音</h2><audio controls class="mt" src="/api/sound/observations/${h(o.id)}/audio"></audio>`
+    : `<img class="detail-img" src="/api/observations/${o.id}/photo" alt="原始观察照片"><p class="caption">${sample ? `教学样片 · ${h(sample.credit)} · <a href="${h(sample.photo_source)}" target="_blank" rel="noreferrer">原图</a>` : "观察者上传的照片"}${o.original_available ? ' · <a href="/api/observations/' + o.id + '/original">下载原文件</a>' : ""}</p>`;
+  const modelLabel = isSound ? o.model_name : "本地 CLIP";
+  const scoreHint = isSound
+    ? "分值来自知音模拟辨识。"
+    : `分数是图像与物种描述的余弦相似度。候选范围为本地图鉴 ${state.catalog.length} 种。`;
+  const reviewHint = isSound ? "有疑问可以连同录音发给鉴定专家。" : "有疑问可以连同原图发给鉴定专家。";
   return (
     back(expert ? "expert" : "records", expert ? "专家复核" : "我的观察") +
     title(
@@ -770,7 +798,7 @@ function observation(o) {
       `${o.owner_name} · ${o.created}`,
       `<div class="chips"><span class="tag">${h(taskTypeLabel)}</span>${badge(o.state_code)}</div>`,
     ) +
-    `<div class="layout2"><div class="pile"><section class="panel"><img class="detail-img" src="/api/observations/${o.id}/photo" alt="原始观察照片"><p class="caption">${sample ? `教学样片 · ${h(sample.credit)} · <a href="${h(sample.photo_source)}" target="_blank" rel="noreferrer">原图</a>` : "观察者上传的照片"}${o.original_available ? ' · <a href="/api/observations/' + o.id + '/original">下载原文件</a>' : ""}</p>${o.note ? `<h3 class="mt">观察说明</h3><p>${h(o.note)}</p>` : ""}</section><section class="panel"><h2>处理记录</h2><ol class="timeline">${o.events.map((e) => `<li><b>${h(verbs[e.event_type] || e.event_type)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p>${e.has_photo ? `<a target="_blank" href="/api/observations/${o.id}/photo?event=${e.id}"><img src="/api/observations/${o.id}/photo?event=${e.id}" alt="补充照片"></a>` : ""}</li>`).join("")}</ol></section></div><div class="pile"><section class="panel"><div class="section-head"><h2>识别候选</h2><span class="tag">本地 CLIP</span></div>${o.uncertain ? '<div class="notice">这张照片可能超出图鉴范围，或几个候选难以区分。建议补拍细节或请专家复核。</div>' : ""}<div>${o.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint">分数是图像与物种描述的余弦相似度。候选范围为本地图鉴 ${state.catalog.length} 种。</p></section><section class="panel"><h2>专家复核</h2>${o.conclusion_name ? `<p>专家确认物种为 <strong>${h(o.conclusion_name)}</strong>。原始模型候选保留在上方。</p>` : `<p>${h({ SAVED: "有疑问可以连同原图发给鉴定专家。", PENDING: "已送达周老师的复核工作台。", MORE: "请根据处理记录里的意见补材料。", UNRESOLVED: "现有证据尚不足以确认到物种。" }[o.state_code] || "")}</p>`}${actions}${switcher ? `<div class="actions">${switcher}</div>` : ""}</section></div></div>`
+    `<div class="layout2"><div class="pile"><section class="panel">${media}${o.note ? `<h3 class="mt">观察说明</h3><p>${h(o.note)}</p>` : ""}</section><section class="panel"><h2>处理记录</h2><ol class="timeline">${o.events.map((e) => `<li><b>${h(verbs[e.event_type] || e.event_type)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p>${e.has_photo ? `<a target="_blank" href="/api/observations/${o.id}/photo?event=${e.id}"><img src="/api/observations/${o.id}/photo?event=${e.id}" alt="补充照片"></a>` : ""}</li>`).join("")}</ol></section></div><div class="pile"><section class="panel"><div class="section-head"><h2>识别候选</h2><span class="tag">${h(modelLabel)}</span></div>${o.uncertain ? '<div class="notice">这张照片可能超出图鉴范围，或几个候选难以区分。建议补拍细节或请专家复核。</div>' : ""}<div>${o.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint">${h(scoreHint)}</p></section><section class="panel"><h2>专家复核</h2>${o.conclusion_name ? `<p>专家确认物种为 <strong>${h(o.conclusion_name)}</strong>。原始模型候选保留在上方。</p>` : `<p>${h({ SAVED: reviewHint, PENDING: "已送达周老师的复核工作台。", MORE: "请根据处理记录里的意见补材料。", UNRESOLVED: "现有证据尚不足以确认到物种。" }[o.state_code] || "")}</p>`}${actions}${switcher ? `<div class="actions">${switcher}</div>` : ""}</section></div></div>`
   );
 }
 // —— 蔡元涵负责：批量删除确认弹窗（统一组件，各列表共用）——
@@ -1064,13 +1092,19 @@ document.addEventListener("click", (e) => {
         }
         $("#sound-form")?.querySelector('input[name="file"]') && ($("#sound-form").querySelector('input[name="file"]').value = "");
         break;
-      case "sound-detail":
-        const sd = await api("/sound/tasks/" + encodeURIComponent(b.dataset.id));
-        modal(
-          "辨识结果",
-          `<span class="tag">${h(sd.model_name)}</span><audio controls src="/api/sound/tasks/${h(sd.id)}/audio" class="mt"></audio><div class="mt">${sd.candidateList.map((c, i) => `<div class="cand"><span class="score">${c.score}</span><span class="names"><strong>${i + 1}. ${h(c.name)}</strong><small class="latin">${h(c.latin)}</small><small>${h(c.note)}</small></span></div>`).join("")}</div><p class="hint mt">以上为可重复验证的模拟辨识结果，用于演示知音业务流程。</p>`,
-        );
+      case "sound-detail": {
+        const result = await api("/sound/tasks/" + encodeURIComponent(b.dataset.id));
+        showSoundResult(result);
         break;
+      }
+      case "sound-save": {
+        const id = encodeURIComponent(b.dataset.id);
+        const observation = await post("/sound/tasks/" + id + "/save-observation");
+        closeModal();
+        toast("已保存到我的观察");
+        go("obs/" + observation.id);
+        break;
+      }
       case "sound-batch-del": {
         const ids = [...state.selIds];
         if (!ids.length) return;
@@ -1280,10 +1314,7 @@ document.addEventListener("submit", (e) => {
         else if (state.soundSample) fd.append("sample", state.soundSample);
         else throw Error("请先选择音频文件或演示音频");
         const d = await api("/sound/identify", { method: "POST", body: fd });
-        modal(
-          "辨识结果",
-          `<span class="tag">${h(d.model_name)}</span><audio controls src="/api/sound/tasks/${h(d.id)}/audio" class="mt"></audio><div class="mt">${d.candidateList.map((c, i) => `<div class="cand"><span class="score">${c.score}</span><span class="names"><strong>${i + 1}. ${h(c.name)}</strong><small class="latin">${h(c.latin)}</small><small>${h(c.note)}</small></span></div>`).join("")}</div>`,
-        );
+        showSoundResult(d);
         await render();
         return;
       }

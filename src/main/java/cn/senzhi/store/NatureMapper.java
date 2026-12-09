@@ -35,7 +35,7 @@ public interface NatureMapper {
   @Select(
       "select o.id,o.owner_id,o.sample_id,o.note,o.state_code,o.uncertain,"
           + " o.original_data is not null as original_available,o.expert_id,o.conclusion_id,"
-          + " o.model_name,o.task_type, a.display_name as owner_name,"
+          + " o.model_name,o.task_type,o.sound_task_id, a.display_name as owner_name,"
           + " cs.cn as conclusion_name,formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created"
           + " from observation o join account a on a.id=o.owner_id"
           + " left join species cs on cs.id=o.conclusion_id"
@@ -60,13 +60,13 @@ public interface NatureMapper {
 
   /** 观察列表：queue=true 查分给专家本人的，否则查本人的；带第一名候选和专家结论。 */
   @Select(
-      "<script>select o.id,o.note,o.state_code,o.uncertain,o.conclusion_id,"
+      "<script>select o.id,o.note,o.state_code,o.uncertain,o.conclusion_id,o.sound_task_id,"
           + " s.cn as first_name,cs.cn as conclusion_name,"
           + " a.display_name as owner_name,"
           + " formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created"
           + " from observation o join account a on a.id=o.owner_id"
-          + " join candidate c on c.observation_id=o.id and c.rank_no=1"
-          + " join species s on s.id=c.species_id"
+          + " left join candidate c on c.observation_id=o.id and c.rank_no=1"
+          + " left join species s on s.id=c.species_id"
           + " left join species cs on cs.id=o.conclusion_id"
           + " <choose><when test=\"queue\">where o.expert_id=#{actor} and o.deleted=false</when>"
           + "<otherwise>where o.owner_id=#{actor} and o.deleted=false</otherwise></choose>"
