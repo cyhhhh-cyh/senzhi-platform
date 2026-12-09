@@ -1,5 +1,7 @@
 let viewTask = null;
 let viewAreas = [];
+// 作业区勾选用独立集合：任务勾选走 app.js 的 state.selIds，两者混用会互相清空
+const areaSel = new Set();
 const sourceText = { GPS: "设备定位", MANUAL: "手工补位", DEMO: "教学模拟" };
 async function fieldPage() {
   const intro = `<div class="panel"><h2>校园调查怎么做？</h2><p>例如沿着林缘走到水岸，记录两个地方分别看到了什么。带队人能逐点看到照片和定位证据。</p><div class="flow mt"><div><strong>带队人定点</strong><p>给队员一张带坐标的采集清单。</p></div><div><strong>队员到点拍照</strong><p>上报位置和证据，缺件可以补交。</p></div><div><strong>带队人验收</strong><p>核对定位例外，导出调查记录。</p></div></div></div>`;
@@ -17,7 +19,12 @@ async function fieldPage() {
       ? `<div class="selbar"><label class="checkline"><input type="checkbox" id="sel-all" ${allChecked ? "checked" : ""} aria-label="全选本页">全选本页</label><span class="hint">已选 ${selCount} 项</span><button class="btn small danger" data-act="batch-del" data-kind="调查任务（归档）" data-path="/api/field/tasks/batch-delete" data-note="归档后任务不再显示，点位、采集证据与事件记录仍保留在数据库中。" ${selCount ? "" : "disabled"}>批量归档</button></div>`
       : "";
     const areaState = { ACTIVE: "已建档", ARCHIVED: "已归档" };
-    const areaBlock = `<div class="section-head mt"><h2>作业区</h2>${mgr ? '<button class="btn primary" data-act="new-area">新建作业区</button>' : ""}</div><div class="entry-list">${areas.length ? areas.map((a) => `<div class="entry-row"><div class="entry">${flowIcon("map")}<div class="names"><strong>${h(a.name)}</strong><small>${h(a.habitat || "未填写生境")} · 中心 ${Number(a.center_lat).toFixed(5)}, ${Number(a.center_lng).toFixed(5)}</small></div><span class="state">${h(areaState[a.state_code] || a.state_code)}</span></div></div>`).join("") : '<p class="empty">本单位还没有作业区。</p>'}</div>`;
+    const areaSelCount = areas.filter((a) => areaSel.has(a.id)).length;
+    const areaAllChecked = areas.length > 0 && areas.every((a) => areaSel.has(a.id));
+    const areaBar = mgr
+      ? `<div class="selbar"><label class="checkline"><input type="checkbox" data-act="area-sel-all" id="area-sel-all" ${areaAllChecked ? "checked" : ""} aria-label="全选作业区">全选本页</label><span class="hint">已选 ${areaSelCount} 项</span><button class="btn small danger" data-act="area-batch-del" data-kind="作业区（归档）" ${areaSelCount ? "" : "disabled"}>批量归档</button></div>`
+      : "";
+    const areaBlock = `<div class="section-head mt"><h2>作业区</h2>${mgr ? '<button class="btn primary" data-act="new-area">新建作业区</button>' : ""}</div>${areaBar}<div class="entry-list">${areas.length ? areas.map((a) => `<div class="entry-row">${mgr ? `<label class="entry-check"><input type="checkbox" data-act="area-sel-one" data-id="${h(a.id)}" ${areaSel.has(a.id) ? "checked" : ""} aria-label="选择作业区"></label>` : ""}<div class="entry">${flowIcon("map")}<div class="names"><strong>${h(a.name)}</strong><small>${h(a.habitat || "未填写生境")} · 中心 ${Number(a.center_lat).toFixed(5)}, ${Number(a.center_lng).toFixed(5)}</small><small class="meta">建档 ${h(a.manager_name || "未知")} · ${h(a.created)}</small></div><span class="state">${h(areaState[a.state_code] || a.state_code)}</span></div></div>`).join("") : '<p class="empty">本单位还没有作业区。</p>'}</div>`;
     body = `<div class="section-head"><h2>本单位任务</h2>${mgr ? '<button class="btn primary" data-act="new-task">发布走查任务</button>' : ""}</div>${selBar}<div class="entry-list">${tasks.map((t) => `<div class="entry-row">${mgr ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(t.id)}" ${state.selIds.has(t.id) ? "checked" : ""} aria-label="选择任务"></label>` : ""}<a class="entry" href="#task/${t.id}">${flowIcon("map")}<div class="names"><strong>${h(t.title)}</strong><small>${h(t.area_name)} · ${t.points} 个计划点</small></div>${badge(t.state_code)}${ico("arrow")}</a></div>`).join("") || '<p class="empty">本单位还没有任务。</p>'}</div>` + areaBlock;
   }
   return (
@@ -174,6 +181,44 @@ async function fieldClick(act, b) {
   }
   if (act === "new-area") {
     newArea();
+    return;
+  }
+  // 作业区勾选在列表页，此时 viewTask 为 null，必须放在下面的守卫之前
+  if (act === "area-sel-one") {
+    const id = b.dataset.id;
+    if (areaSel.has(id)) areaSel.delete(id);
+    else areaSel.add(id);
+    await render();
+    return;
+  }
+  if (act === "area-batch-del") {
+    const ids = [...areaSel];
+    if (!ids.length) return;
+    modal(
+      "确认归档作业区",
+      `<p class="hint">即将归档 <b>${ids.length}</b> 个作业区。归档后不再出现在新建任务的作业区列表中，已有的任务、点位与采集证据保留。</p><p class="hint">服务端会先校验：本单位在办任务仍关联该作业区时不允许归档。</p><div class="actions"><button class="btn" data-act="close">取消</button><button class="btn danger" data-act="area-do-batch">确认归档</button></div>`,
+    );
+    return;
+  }
+  if (act === "area-do-batch") {
+    const ids = [...areaSel];
+    if (!ids.length) return;
+    const res = await post("/field/areas/batch-delete", { ids });
+    const firstBad = (res.results || []).find((x) => !x.ok);
+    toast(
+      `成功归档 ${res.okCount} 个${res.failCount ? `，失败 ${res.failCount} 个：${firstBad?.reason || ""}` : ""}`,
+    );
+    areaSel.clear();
+    closeModal();
+    await render();
+    return;
+  }
+  if (act === "area-sel-all") {
+    // click 事件到达时 checkbox 的 checked 已切换，可直接读当前值
+    const ids = [...document.querySelectorAll('[data-act="area-sel-one"]')].map((c) => c.dataset.id);
+    if (b.checked) ids.forEach((id) => areaSel.add(id));
+    else ids.forEach((id) => areaSel.delete(id));
+    await render();
     return;
   }
   if (act === "scroll-point") {

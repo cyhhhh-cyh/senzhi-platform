@@ -37,13 +37,65 @@ public class FieldApi {
   @GetMapping("/areas")
   public List<?> areas(HttpServletRequest r) {
     var a = require(r, "MANAGER", "RANGER", "ADMIN");
+    // 建档人取自 account.display_name；作业区与任务同理按单位隔离，管理员看全平台
     String base =
-        "select id,name,org_code,habitat,center_lat,center_lng,boundary_json,state_code,"
-            + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
-            + " from work_area where deleted=false";
+        "select w.id,w.name,w.org_code,w.habitat,w.center_lat,w.center_lng,w.boundary_json,"
+            + " w.state_code,w.manager_id,acc.display_name as manager_name,"
+            + " formatdatetime(w.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " from work_area w left join account acc on acc.id=w.manager_id"
+            + " where w.deleted=false";
     if (a.role().equals("ADMIN"))
-      return db.queryForList(base + " order by created_at desc");
-    return db.queryForList(base + " and org_code=? order by created_at desc", a.org());
+      return db.queryForList(base + " order by w.created_at desc");
+    return db.queryForList(base + " and w.org_code=? order by w.created_at desc", a.org());
+  }
+
+  @PostMapping("/areas/batch-delete")
+  @Transactional
+  @Audited("批量归档作业区")
+  public Map<String, Object> deleteAreas(
+      HttpServletRequest r, @RequestBody Map<String, Object> b) {
+    var a = require(r, "MANAGER", "ADMIN");
+    Object ids = b.get("ids");
+    if (!(ids instanceof List<?> list) || list.isEmpty() || list.size() > 200)
+      throw bad("请先勾选要归档的作业区");
+    var results = new ArrayList<Map<String, Object>>();
+    int ok = 0;
+    for (Object raw : list) {
+      String id = text(raw, 50);
+      var item = new LinkedHashMap<String, Object>();
+      item.put("id", id);
+      try {
+        var rows =
+            db.queryForList(
+                "select * from work_area where id=? and deleted=false for update", id);
+        if (rows.isEmpty()) throw missing();
+        var wa = rows.get(0);
+        if (!a.role().equals("ADMIN") && !a.org().equals(wa.get("org_code"))) throw denied();
+        // 关联约束：仍被在办任务引用的作业区不允许归档，避免任务失去空间依据
+        int live =
+            db.queryForObject(
+                "select count(*) from field_task where area_id=? and deleted=false and"
+                    + " state_code<>'DONE'",
+                Integer.class,
+                id);
+        if (live > 0) throw conflict("还有 " + live + " 个在办任务关联该作业区，请先完成或归档任务");
+        int n = db.update("update work_area set deleted=true where id=? and deleted=false", id);
+        if (n != 1) throw conflict("作业区不存在或已归档");
+        db.update(
+            "insert into field_event(task_id,actor_id,action_name,body)"
+                + " select id,?,'归档作业区',? from field_task where area_id=? and deleted=false",
+            a.id(),
+            "关联作业区「" + text(wa.get("name"), 100) + "」已归档",
+            id);
+        item.put("ok", true);
+        ok++;
+      } catch (ResponseStatusException e) {
+        item.put("ok", false);
+        item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
+      }
+      results.add(item);
+    }
+    return Map.of("results", results, "okCount", ok, "failCount", results.size() - ok);
   }
 
   public record AreaForm(
