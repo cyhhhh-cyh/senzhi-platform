@@ -114,10 +114,12 @@ public class CommunityApi {
     boolean visible = "PUBLISHED".equals(row.get("state_code"));
     boolean mine = actor != null && actor.getId().equals(authorId(id));
     boolean admin = actor != null && "ADMIN".equals(actor.getRole());
-    if (!visible && !mine && !admin) {
-      throw denied(); // 游客和非作者只能看已发布
+    boolean draft = "DRAFT".equals(row.get("state_code"));
+    if (!visible && !mine && (draft || !admin)) {
+      throw denied();
     }
     Map<String, Object> out = new LinkedHashMap<>(row);
+    out.put("mine", mine);
     out.put(
         "comments",
         db.queryForList(
@@ -142,23 +144,25 @@ public class CommunityApi {
     return db.queryForObject("select author_id from post where id=?", String.class, postId);
   }
 
-  /** 发布帖子：登录用户，进待审核（PENDING），审核通过后公开。 */
-  @PostMapping("/posts")
+  /** 新建帖子或继续编辑自己的草稿，提交时进入待审核。 */
+  @PostMapping({"/posts", "/posts/{id}"})
   @Transactional
-  @Audited("发布社区帖子")
-  public Map<String, String> createPost(
+  @Audited("保存社区帖子")
+  public Map<String, String> savePost(
       HttpServletRequest r,
+      @PathVariable(required = false) String id,
       @RequestParam String category,
-      @RequestParam String title,
-      @RequestParam String body,
-      @RequestParam(required = false) MultipartFile file) {
+      @RequestParam(defaultValue = "") String title,
+      @RequestParam(defaultValue = "") String body,
+      @RequestParam(required = false) MultipartFile file,
+      @RequestParam(defaultValue = "false") boolean draft) {
     Accounts.Actor actor = require(r);
     String cat = text(category, 20);
     if (!List.of("NOTE", "SCIENCE", "IDENTIFY").contains(cat)) {
       throw bad("请选择帖子分类");
     }
-    String t = required(title, 200, "请填写标题");
-    String b = required(body, 4000, "请填写正文");
+    String t = draft ? text(title, 200) : required(title, 200, "请填写标题");
+    String b = draft ? text(body, 4000) : required(body, 4000, "请填写正文");
     byte[] image = null;
     if (file != null && !file.isEmpty()) {
       if (file.getSize() > 10 * 1024 * 1024L) {
@@ -170,16 +174,22 @@ public class CommunityApi {
         throw bad("图片无法读取");
       }
     }
-    String id = UUID.randomUUID().toString();
-    db.update(
-        "insert into post(id,author_id,category,title,body,image_data,state_code)"
-            + " values(?,?,?,?,?,?,'PENDING')",
-        id,
-        actor.getId(),
-        cat,
-        t,
-        b,
-        image);
+    String state = draft ? "DRAFT" : "PENDING";
+    if (id == null) {
+      String newId = UUID.randomUUID().toString();
+      db.update(
+          "insert into post(id,author_id,category,title,body,image_data,state_code)"
+              + " values(?,?,?,?,?,?,?)",
+          newId, actor.getId(), cat, t, b, image, state);
+      return Map.of("id", newId);
+    }
+    int updated = db.update(
+        "update post set category=?,title=?,body=?,image_data=coalesce(?,image_data),state_code=?"
+            + " where id=? and author_id=? and state_code='DRAFT' and deleted=false",
+        cat, t, b, image, state, id, actor.getId());
+    if (updated != 1) {
+      throw Accounts.conflict("只能修改自己的草稿，或帖子状态已变化，请刷新");
+    }
     return Map.of("id", id);
   }
 
@@ -199,6 +209,13 @@ public class CommunityApi {
   @Transactional
   public Map<String, Boolean> like(HttpServletRequest r, @PathVariable String id) {
     Accounts.Actor actor = require(r);
+    int available = db.queryForObject(
+        "select count(*) from post where id=? and deleted=false and state_code<>'DRAFT'",
+        Integer.class,
+        id);
+    if (available != 1) {
+      throw missing();
+    }
     int liked =
         db.queryForObject(
             "select count(*) from post_like where post_id=? and user_id=?",
@@ -275,7 +292,8 @@ public class CommunityApi {
             + " a.display_name as author,"
             + " formatdatetime(p.created_at,'yyyy-MM-dd HH:mm') as created"
             + " from post p join account a on a.id=p.author_id"
-            + " where p.deleted=false and p.state_code=? order by p.created_at desc limit 50",
+            + " where p.deleted=false and p.state_code=? and p.state_code<>'DRAFT'"
+            + " order by p.created_at desc limit 50",
         st);
   }
 
