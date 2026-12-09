@@ -100,6 +100,10 @@ CREATE TABLE IF NOT EXISTS work_area (
  deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE INDEX IF NOT EXISTS idx_area_org ON work_area(org_code,deleted);
+-- 任务可绑定作业区（马越乐）：必须放在 work_area 建表之后，否则外键引用不到表。
+-- 用 ADD COLUMN IF NOT EXISTS 兼容老库：已有该列时自动跳过。
+ALTER TABLE field_task ADD COLUMN IF NOT EXISTS area_id VARCHAR(50) REFERENCES work_area(id);
+CREATE INDEX IF NOT EXISTS idx_field_area ON field_task(area_id);
 
 -- 智能问答（岳家齐）：问答历史，mode 记录匹配方式（KEYWORD/OUT_OF_SCOPE）
 CREATE TABLE IF NOT EXISTS chat_message (
