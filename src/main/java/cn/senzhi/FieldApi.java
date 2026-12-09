@@ -8,6 +8,8 @@ import static cn.senzhi.Accounts.require;
 import static cn.senzhi.Accounts.required;
 import static cn.senzhi.Accounts.text;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -50,10 +52,12 @@ public class FieldApi {
 
   private final JdbcTemplate db;
   private final PhotoService photos;
+  private final ObjectMapper json; // 解析边界 JSON
 
-  public FieldApi(JdbcTemplate db, PhotoService photos) {
+  public FieldApi(JdbcTemplate db, PhotoService photos, ObjectMapper json) {
     this.db = db;
     this.photos = photos;
+    this.json = json;
   }
 
   /** 是否带队人（含管理员）。 */
@@ -122,6 +126,131 @@ public class FieldApi {
       // 不是数字，走到下面统一报错
     }
     throw bad("请填写有效坐标或定位精度");
+  }
+
+  // ==================== 作业区（马越乐） ====================
+  // 作业区是长期维护的空间管理单元：名称、所属单位、负责人、生境、中心点与边界。
+  // 边界三种：rect（两个对角点）/ circle（圆心半径）/ polygon（顶点，首尾闭合）。
+  // 中心点只用于地图定位视图，不代表边界；有执行记录后只停用不物理删除。
+
+  /** 作业区列表：管理员看全部，其余看本单位。 */
+  @GetMapping("/areas")
+  public List<Map<String, Object>> areas(HttpServletRequest r) {
+    Accounts.Actor a = require(r, "MANAGER", "RANGER", "ADMIN");
+    String base =
+        "select id,name,org_code,habitat,center_lat,center_lng,boundary_json,state_code,"
+            + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+            + " from work_area where deleted=false";
+    if (a.getRole().equals("ADMIN")) {
+      return db.queryForList(base + " order by created_at desc");
+    }
+    return db.queryForList(base + " and org_code=? order by created_at desc", a.getOrg());
+  }
+
+  /** 新建作业区请求体。 */
+  public static class AreaForm {
+    private String name;
+    private String habitat;
+    private Double centerLat;
+    private Double centerLng;
+    private String boundary;
+
+    public String getName() {
+      return name;
+    }
+
+    public String getHabitat() {
+      return habitat;
+    }
+
+    public Double getCenterLat() {
+      return centerLat;
+    }
+
+    public Double getCenterLng() {
+      return centerLng;
+    }
+
+    public String getBoundary() {
+      return boundary;
+    }
+  }
+
+  /** 新建作业区：校验名称、中心坐标、边界 JSON 的类型与参数合法性。 */
+  @PostMapping("/areas")
+  @Transactional
+  @Audited("新建作业区")
+  public Map<String, String> createArea(HttpServletRequest r, @RequestBody AreaForm f) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    String name = required(f.getName(), 100, "请填写作业区名称");
+    String habitat = text(f.getHabitat(), 200);
+    double lat = coord(f.getCenterLat(), -90, 90);
+    double lng = coord(f.getCenterLng(), -180, 180);
+    String raw = required(f.getBoundary(), 1000, "请填写边界参数");
+
+    // 解析边界 JSON 并按类型校验
+    JsonNode b;
+    try {
+      b = json.readTree(raw);
+    } catch (Exception e) {
+      throw bad("边界不是有效的 JSON");
+    }
+    if (b == null || !b.isObject()) {
+      throw bad("边界必须是 JSON 对象");
+    }
+    String type = text(b.path("type").asText(""), 20);
+    if (!Set.of("rect", "circle", "polygon").contains(type)) {
+      throw bad("边界类型只能是 rect / circle / polygon");
+    }
+    if ("rect".equals(type)) {
+      double lat1 = coord(b.path("lat1").asText(null), -90, 90);
+      double lng1 = coord(b.path("lng1").asText(null), -180, 180);
+      double lat2 = coord(b.path("lat2").asText(null), -90, 90);
+      double lng2 = coord(b.path("lng2").asText(null), -180, 180);
+      if (lat1 == lat2 || lng1 == lng2) {
+        throw bad("矩形的两个对角点不能重合");
+      }
+    } else if ("circle".equals(type)) {
+      double radius;
+      try {
+        radius = Double.parseDouble(b.path("radius").asText());
+      } catch (NumberFormatException e) {
+        throw bad("圆形边界需填写半径");
+      }
+      if (!(radius >= 10 && radius <= 5000)) {
+        throw bad("半径需在 10–5000 米之间");
+      }
+    } else if ("polygon".equals(type)) {
+      JsonNode vs = b.path("vertices");
+      if (!vs.isArray() || vs.size() < 3) {
+        throw bad("多边形至少需要 3 个顶点");
+      }
+      for (JsonNode v : vs) {
+        coord(v.path("lat").asText(null), -90, 90);
+        coord(v.path("lng").asText(null), -180, 180);
+      }
+      // 首尾必须闭合（自交检测后续完善）
+      JsonNode first = vs.get(0);
+      JsonNode last = vs.get(vs.size() - 1);
+      if (Math.abs(first.path("lat").asDouble() - last.path("lat").asDouble()) > 1e-9
+          || Math.abs(first.path("lng").asDouble() - last.path("lng").asDouble()) > 1e-9) {
+        throw bad("多边形首尾点必须闭合");
+      }
+    }
+
+    String id = UUID.randomUUID().toString();
+    db.update(
+        "insert into work_area(id,name,org_code,manager_id,habitat,center_lat,center_lng,"
+            + " boundary_json,state_code) values(?,?,?,?,?,?,?,?,'ACTIVE')",
+        id,
+        name,
+        a.getOrg(),
+        a.getId(),
+        habitat,
+        lat,
+        lng,
+        raw);
+    return Map.of("id", id);
   }
 
   // ==================== 任务列表与发布 ====================
