@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,6 +61,24 @@ public class IdentifyService {
     this.observations = observations;
     this.transactions = transactions;
     this.json = json;
+  }
+
+  /** 游客试用只计算候选，从图鉴读取物种信息。 */
+  public Map<String, Object> trial(MultipartFile file, String sample) {
+    PhotoService.Photo photo = "seed-closeup".equals(sample) && (file == null || file.isEmpty())
+        ? photos.readSeedSample() : photos.read(file, sample);
+    ClipClassifier.Result result = classifier.predict(photo.getPixels());
+    List<Map<String, Object>> candidates = new ArrayList<>();
+    for (ClipClassifier.Match match : result.getCandidates()) {
+      Map<String, Object> species = catalog.species(match.getId());
+      if (species != null) {
+        Map<String, Object> candidate = new LinkedHashMap<>(species);
+        candidate.put("similarity", match.getSimilarity());
+        candidates.add(candidate);
+      }
+    }
+    return Map.of("model", ClipClassifier.NAME, "uncertain", result.isUncertain(),
+        "trial", true, "candidates", candidates);
   }
 
   public String upload(Accounts.Actor actor, String type, MultipartFile file, String sample, String note) {

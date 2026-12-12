@@ -41,6 +41,22 @@ section h2:first-child {
   min-width: 0;
 }
 
+.trial-candidates li {
+  margin: 8px 0;
+}
+
+.trial-candidates a {
+  color: #305847;
+}
+
+.trial-candidates img {
+  width: 48px;
+  height: 48px;
+  margin-right: 6px;
+  vertical-align: middle;
+  object-fit: cover;
+}
+
 label, audio {
   display: block;
   margin: 10px 0;

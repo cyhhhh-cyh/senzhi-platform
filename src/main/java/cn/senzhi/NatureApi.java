@@ -9,6 +9,7 @@ import static cn.senzhi.Accounts.require;
 import static cn.senzhi.Accounts.required;
 import static cn.senzhi.Accounts.text;
 
+import cn.senzhi.identify.IdentifyService;
 import cn.senzhi.store.NatureMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -62,6 +63,7 @@ public class NatureApi {
   private final PhotoService photos; // 图片处理服务
   private final ClipClassifier clip; // 本地识别服务
   private final ObservationService observations; // 观察与复核服务
+  private final IdentifyService identify;
 
   /** 构造函数注入依赖（Spring IoC 知识点：依赖由容器管理）。 */
   public NatureApi(
@@ -70,13 +72,15 @@ public class NatureApi {
       Accounts accounts,
       PhotoService photos,
       ClipClassifier clip,
-      ObservationService observations) {
+      ObservationService observations,
+      IdentifyService identify) {
     this.db = db;
     this.store = store;
     this.accounts = accounts;
     this.photos = photos;
     this.clip = clip;
     this.observations = observations;
+    this.identify = identify;
   }
 
   // ==================== 1. 启动引导 ====================
@@ -284,24 +288,7 @@ public class NatureApi {
   public Map<String, Object> trial(
       @RequestParam(required = false) MultipartFile file,
       @RequestParam(required = false) String sample) {
-    PhotoService.Photo photo = photos.read(file, sample);
-    ClipClassifier.Result result = clip.predict(photo.getPixels());
-    Map<String, Object> out = new LinkedHashMap<>();
-    out.put("model", ClipClassifier.NAME);
-    out.put("uncertain", result.isUncertain());
-    out.put("trial", true);
-    List<Map<String, Object>> candidates = new ArrayList<>();
-    for (ClipClassifier.Match c : result.getCandidates()) {
-      Map<String, Object> s = store.species(c.getId());
-      if (s == null) {
-        continue;
-      }
-      Map<String, Object> m = new LinkedHashMap<>(s);
-      m.put("similarity", c.getSimilarity());
-      candidates.add(m);
-    }
-    out.put("candidates", candidates);
-    return out;
+    return identify.trial(file, sample);
   }
 
   /** 上传照片识别：保存观察记录 + 三个候选（@Audited 自动记操作日志）。 */

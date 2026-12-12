@@ -30,7 +30,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** JSP 识图与知音的页面入口。表单提交后跳转到 GET 结果页。 */
+/** JSP 识图与知音的页面入口。 */
 @Controller
 @RequestMapping("/identify")
 public class IdentifyController {
@@ -52,21 +52,26 @@ public class IdentifyController {
   @GetMapping({"", "/upload"})
   public String uploadPage(HttpServletRequest request, @RequestParam(defaultValue = "") String sample,
       Model model) {
-    Accounts.Actor actor = current(request);
-    model.addAttribute("actor", actor);
-    if (actor != null) {
-      List<Map<String, Object>> imageSamples = catalog.identifySamples(sample);
-      String type = "seed-closeup".equals(sample) ? "PLANT" : "ANIMAL";
-      for (Map<String, Object> image : imageSamples) {
-        if (sample.equals(image.get("id")) && "植物".equals(image.get("kind"))) {
-          type = "PLANT";
-        }
+    model.addAttribute("actor", current(request));
+    List<Map<String, Object>> imageSamples = catalog.identifySamples(sample);
+    String type = "seed-closeup".equals(sample) ? "PLANT" : "ANIMAL";
+    for (Map<String, Object> image : imageSamples) {
+      if (sample.equals(image.get("id")) && "植物".equals(image.get("kind"))) {
+        type = "PLANT";
       }
-      model.addAttribute("imageSamples", imageSamples);
-      model.addAttribute("selectedSample", sample);
-      model.addAttribute("imageType", type);
     }
+    model.addAttribute("imageSamples", imageSamples);
+    model.addAttribute("selectedSample", sample);
+    model.addAttribute("imageType", type);
     return "identify/upload";
+  }
+
+  @PostMapping("/try")
+  public String trial(HttpServletRequest request, @RequestParam(required = false) MultipartFile file,
+      @RequestParam(defaultValue = "") String sample, Model model) {
+    String selectedSample = file != null && !file.isEmpty() ? "" : sample;
+    model.addAttribute("trial", identify.trial(file, selectedSample));
+    return uploadPage(request, selectedSample, model);
   }
 
   @PostMapping("/tasks")

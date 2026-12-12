@@ -369,9 +369,6 @@ function updateTaxonSearch(input) {
   state.taxonSel = hit.id;
   void render();
 }
-function trialResult(d) {
-  return `<div class="trial-result"><div class="section-head"><h2>识别结果</h2><span class="tag">${h(d.model)}</span></div>${d.uncertain ? '<div class="notice">模型对这张照片不太确定，可能超出图鉴范围。登录后可保存观察并请专家复核。</div>' : ""}<div class="mt">${d.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint mt">游客试用仅展示候选，不写入任何业务数据。登录后可把结果保存为观察记录并申请专家复核。</p><div class="actions"><button class="btn" data-act="close">关闭</button><button class="btn primary" data-act="account">登录后保存</button></div></div>`;
-}
 function expertApply() {
   modal(
     "申请成为鉴定专家",
@@ -629,103 +626,6 @@ function accountForm(signup = false) {
     signup ? "注册观察账号" : "登录个人账号",
     `<form class="form-stack" id="account-form" data-signup="${signup}"><label class="field">账号<input name="username" autocomplete="username" required maxlength="32"></label>${signup ? '<label class="field">显示姓名<input name="name" required maxlength="64"></label>' : ""}<label class="field">密码<input type="password" name="password" required ${signup ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}></label><button class="btn primary" type="submit">${signup ? "注册并登录" : "登录"}</button></form><button class="textlink mt" data-act="account" data-signup="${!signup}">${signup ? "已有账号，去登录" : "注册个人观察账号"}</button>`,
   );
-}
-const seedSample = "seed-closeup";
-let chosenFile = null,
-  chosenSample = "",
-  tempUrl = "";
-function dropFile(file) {
-  if (!file) return;
-  if (!/image\/(jpeg|png)/i.test(file.type) && !/\.(jpe?g|png)$/i.test(file.name)) {
-    errorUI(new Error("请选择 JPG 或 PNG 照片"));
-    return;
-  }
-  if (file.size > 10 * 1024 * 1024) {
-    errorUI(new Error("照片超过 10 MB"));
-    return;
-  }
-  chosenFile = file;
-  chosenSample = "";
-  if (tempUrl) URL.revokeObjectURL(tempUrl);
-  tempUrl = URL.createObjectURL(file);
-  updatePick();
-}
-function updatePick() {
-  const src = chosenFile
-    ? tempUrl
-    : chosenSample === seedSample
-      ? "/challenge/seed.jpg"
-      : lookup(chosenSample)?.photo;
-  const view = $("#drop-view");
-  if (!view) return;
-  view.innerHTML = src
-    ? `<img src="${h(src)}" alt="待识别照片"><small>点击更换照片</small>`
-    : `${ico("camera")}<strong>点击选择，或拖入照片</strong><small>JPG / PNG，最大 10 MB</small>`;
-  document
-    .querySelectorAll(".pick-samples button")
-    .forEach((button) => button.classList.toggle("on", button.dataset.id === chosenSample));
-}
-function trialUpload(id = "") {
-  chosenSample = id;
-  chosenFile = null;
-  if (tempUrl) {
-    URL.revokeObjectURL(tempUrl);
-    tempUrl = "";
-  }
-  const samples = ["kingfisher", "ginkgo", "lotus", "hoopoe"].map(lookup).filter(Boolean);
-  const sampleButtons = samples.map((sample) =>
-    `<button type="button" data-act="pick" data-id="${h(sample.id)}"><img src="${h(sample.photo)}" alt="">${h(sample.cn)}</button>`,
-  ).join("");
-  modal(
-    "识别自然照片",
-    `<form id="upload-form" class="form-stack">
-      <label class="drop" id="drop">
-        <span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片">
-      </label>
-      <div>
-        <span class="hint">或者用公开样片试试</span>
-        <div class="pick-samples">
-          ${sampleButtons}
-          <button type="button" data-act="pick" data-id="${seedSample}"><img src="/challenge/seed.jpg" alt="">种子特写</button>
-        </div>
-      </div>
-      <button class="btn primary" type="submit">${ico("scan")}试用识别（不保存）</button>
-      <p class="hint" id="infer-hint">游客试用仅在本机计算候选，不写入任何业务数据。登录后可保存观察并请专家复核。</p>
-    </form>`,
-  );
-  updatePick();
-  const drop = $("#drop");
-  drop.ondragover = (e) => {
-    e.preventDefault();
-    drop.classList.add("drag");
-  };
-  drop.ondragleave = () => drop.classList.remove("drag");
-  drop.ondrop = (e) => {
-    e.preventDefault();
-    drop.classList.remove("drag");
-    dropFile(e.dataTransfer.files[0]);
-  };
-  $("#photo-file").onchange = (e) => dropFile(e.target.files[0]);
-}
-async function submitTrialUpload(form) {
-  const file = chosenFile;
-  const sample = chosenSample;
-  if (!file && !sample) throw Error("请先选择一张照片或样图");
-  $("#infer-hint").textContent = "正在本机分析照片…";
-  const fd = new FormData();
-  if (file) {
-    fd.append("file", file);
-  } else if (sample === seedSample) {
-    const response = await fetch("/challenge/seed.jpg");
-    if (!response.ok) throw Error("读取种子样片失败，请重新选择");
-    fd.append("file", await response.blob(), "现场试传.jpg");
-  } else {
-    fd.append("sample", sample);
-  }
-  const result = await api("/try", { method: "POST", body: fd });
-  if ($("#dialog").open && form === $("#upload-form")) {
-    form.outerHTML = trialResult(result);
-  }
 }
 async function recordList(queue) {
   if (!state.user || (queue && state.user.role !== "EXPERT"))
@@ -994,21 +894,9 @@ document.addEventListener("click", (e) => {
         break;
       case "upload": {
         const sample = b.dataset.id;
-        if (state.user) {
-          location.assign(sample ? "/identify/upload?sample=" + encodeURIComponent(sample) : "/identify/upload");
-        } else {
-          trialUpload(sample);
-        }
+        location.assign(sample ? "/identify/upload?sample=" + encodeURIComponent(sample) : "/identify/upload");
         break;
       }
-      case "pick":
-        chosenFile = null;
-        $("#photo-file").value = "";
-        if (tempUrl) URL.revokeObjectURL(tempUrl);
-        tempUrl = "";
-        chosenSample = b.dataset.id;
-        updatePick();
-        break;
       case "filter":
         state.filter = b.dataset.val;
         await render();
@@ -1307,9 +1195,6 @@ document.addEventListener("submit", (e) => {
         await refresh();
         closeModal();
         go("home");
-        return;
-      case "upload-form":
-        await submitTrialUpload(form);
         return;
       case "request-form":
         await post("/observations/" + id + "/request", values);

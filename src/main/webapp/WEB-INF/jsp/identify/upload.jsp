@@ -1,5 +1,6 @@
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fmt" uri="jakarta.tags.fmt" %>
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -12,64 +13,88 @@
 <main>
   <%@ include file="nav.jspf" %>
   <h1>识图与知音</h1>
-  <c:choose>
-    <c:when test="${empty actor}">
-      <section>
-        <p>请先登录，登录后再打开这个页面上传文件。</p>
-        <a href="<c:url value='/'/>#home">返回观察台登录</a>
+  <c:set var="visitor" value="${empty actor}"/>
+  <c:set var="imageAction" value="${visitor ? '/identify/try' : '/identify/tasks'}"/>
+  <c:if test="${not empty trial}">
+    <section id="trial-result">
+      <h2>识别结果</h2>
+      <p><c:out value="${trial.model}"/></p>
+      <c:if test="${trial.uncertain}">
+        <p class="notice">这张照片的候选结果不够确定，可以换一张细节更清楚的照片。</p>
+      </c:if>
+      <c:if test="${empty trial.candidates}"><p>暂无可显示的候选。</p></c:if>
+      <ol class="trial-candidates">
+        <c:forEach var="candidate" items="${trial.candidates}">
+          <li>
+            <a href="<c:url value='/'/>#species/<c:out value='${candidate.id}'/>">
+              <img src="<c:out value='${candidate.photo}'/>" alt="">
+              <c:out value="${candidate.cn}"/>
+            </a>
+            <small><c:out value="${candidate.latin}"/></small>
+            <fmt:formatNumber value="${candidate.similarity}" minFractionDigits="3" maxFractionDigits="3"/>
+          </li>
+        </c:forEach>
+      </ol>
+    </section>
+  </c:if>
+  <div class="upload-forms">
+    <section>
+      <h2>${visitor ? '游客试用' : '识图'}</h2>
+      <c:if test="${visitor}">
+        <p>游客可以试用图片识别。登录后可使用全部任务类型并保存观察。</p>
+        <div class="actions"><a href="<c:url value='/'/>#home">返回观察台登录</a></div>
+      </c:if>
+      <form method="post" enctype="multipart/form-data" action="<c:url value='${imageAction}'/>">
+        <c:if test="${not visitor}">
+          <label>任务类型
+            <select name="taskType">
+              <option value="ANIMAL" ${imageType == 'ANIMAL' ? 'selected' : ''}>动物识别</option>
+              <option value="PLANT" ${imageType == 'PLANT' ? 'selected' : ''}>植物识别</option>
+              <option value="INDIVIDUAL">动物个体比对</option>
+              <option value="COUNT">无人机影像计数</option>
+            </select>
+          </label>
+        </c:if>
+        <p>上传一张 JPG 或 PNG（最多 10 MB），也可以选一张演示样图。</p>
+        <label>图片文件<input type="file" name="file" accept="image/jpeg,image/png"></label>
+        <label>图片样例
+          <select name="sample">
+            <option value="">使用上传文件</option>
+            <c:forEach var="image" items="${imageSamples}">
+              <option value="<c:out value='${image.id}'/>" ${selectedSample == image.id ? 'selected' : ''}>
+                <c:out value="${image.cn}"/>
+              </option>
+            </c:forEach>
+            <option value="seed-closeup" ${selectedSample == 'seed-closeup' ? 'selected' : ''}>种子特写</option>
+          </select>
+        </label>
+        <c:if test="${not visitor}">
+          <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
+        </c:if>
+        <button type="submit">${visitor ? '试用识别（不保存）' : '上传图片'}</button>
+      </form>
+    </section>
+    <c:if test="${not visitor}">
+      <section id="sound">
+        <h2>知音</h2>
+        <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
+          <input type="hidden" name="taskType" value="SOUND">
+          <p>上传一段 WAV、MP3 或 WebM（最多 10 MB），也可以选一段演示录音。</p>
+          <label>录音文件<input type="file" name="file" accept=".wav,.mp3,.webm,audio/wav,audio/mpeg,audio/webm"></label>
+          <label>声音样例
+            <select name="sample">
+              <option value="">使用上传文件</option>
+              <option value="bird-1">演示录音一</option>
+              <option value="bird-2">演示录音二</option>
+              <option value="bird-3">演示录音三</option>
+            </select>
+          </label>
+          <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
+          <button type="submit">上传录音</button>
+        </form>
       </section>
-    </c:when>
-    <c:otherwise>
-      <div class="upload-forms">
-        <section>
-          <h2>识图</h2>
-          <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
-            <label>任务类型
-              <select name="taskType">
-                <option value="ANIMAL" ${imageType == 'ANIMAL' ? 'selected' : ''}>动物识别</option>
-                <option value="PLANT" ${imageType == 'PLANT' ? 'selected' : ''}>植物识别</option>
-                <option value="INDIVIDUAL">动物个体比对</option>
-                <option value="COUNT">无人机影像计数</option>
-              </select>
-            </label>
-            <p>上传一张 JPG 或 PNG（最多 10 MB），也可以选一张演示样图。</p>
-            <label>图片文件<input type="file" name="file" accept="image/jpeg,image/png"></label>
-            <label>图片样例
-              <select name="sample">
-                <option value="">使用上传文件</option>
-                <c:forEach var="image" items="${imageSamples}">
-                  <option value="<c:out value='${image.id}'/>" ${selectedSample == image.id ? 'selected' : ''}>
-                    <c:out value="${image.cn}"/>
-                  </option>
-                </c:forEach>
-                <option value="seed-closeup" ${selectedSample == 'seed-closeup' ? 'selected' : ''}>种子特写</option>
-              </select>
-            </label>
-            <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
-            <button type="submit">上传图片</button>
-          </form>
-        </section>
-        <section id="sound">
-          <h2>知音</h2>
-          <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
-            <input type="hidden" name="taskType" value="SOUND">
-            <p>上传一段 WAV、MP3 或 WebM（最多 10 MB），也可以选一段演示录音。</p>
-            <label>录音文件<input type="file" name="file" accept=".wav,.mp3,.webm,audio/wav,audio/mpeg,audio/webm"></label>
-            <label>声音样例
-              <select name="sample">
-                <option value="">使用上传文件</option>
-                <option value="bird-1">演示录音一</option>
-                <option value="bird-2">演示录音二</option>
-                <option value="bird-3">演示录音三</option>
-              </select>
-            </label>
-            <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
-            <button type="submit">上传录音</button>
-          </form>
-        </section>
-      </div>
-    </c:otherwise>
-  </c:choose>
+    </c:if>
+  </div>
 </main>
 </body>
 </html>
