@@ -31,6 +31,15 @@ public interface NatureMapper {
   @Select("select * from species where id=#{id} and deleted=false")
   Map<String, Object> species(String id);
 
+  /** 上传页的演示样图，以及主站图鉴中点选的任一物种照片。 */
+  @Select("""
+      select id,cn,kind from species
+      where deleted=false and photo is not null
+        and (id in ('ginkgo','lotus','kingfisher','hoopoe','mallard') or id=#{sample})
+      order by id
+      """)
+  List<Map<String, Object>> identifySamples(@Param("sample") String sample);
+
   /** 单条观察（排除已删除的；带提交人姓名与专家结论名）。 */
   @Select(
       "select o.id,o.owner_id,o.sample_id,o.note,o.state_code,o.uncertain,"
@@ -61,6 +70,8 @@ public interface NatureMapper {
   /** 观察列表：queue=true 查分给专家本人的，否则查本人的；带第一名候选和专家结论。 */
   @Select(
       "<script>select o.id,o.note,o.state_code,o.uncertain,o.conclusion_id,o.sound_task_id,"
+          + " (select t.id from identify_task t where t.observation_id=o.id"
+          + " order by t.created_at desc,t.id limit 1) as identify_task_id,"
           + " s.cn as first_name,cs.cn as conclusion_name,"
           + " a.display_name as owner_name,"
           + " formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created"

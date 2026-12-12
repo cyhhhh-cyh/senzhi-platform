@@ -26,8 +26,8 @@
           <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
             <label>任务类型
               <select name="taskType">
-                <option value="ANIMAL">动物识别</option>
-                <option value="PLANT">植物识别</option>
+                <option value="ANIMAL" ${imageType == 'ANIMAL' ? 'selected' : ''}>动物识别</option>
+                <option value="PLANT" ${imageType == 'PLANT' ? 'selected' : ''}>植物识别</option>
                 <option value="INDIVIDUAL">动物个体比对</option>
                 <option value="COUNT">无人机影像计数</option>
               </select>
@@ -37,17 +37,19 @@
             <label>图片样例
               <select name="sample">
                 <option value="">使用上传文件</option>
-                <option value="ginkgo">银杏</option>
-                <option value="kingfisher">普通翠鸟</option>
-                <option value="hoopoe">戴胜</option>
-                <option value="mallard">绿头鸭</option>
+                <c:forEach var="image" items="${imageSamples}">
+                  <option value="<c:out value='${image.id}'/>" ${selectedSample == image.id ? 'selected' : ''}>
+                    <c:out value="${image.cn}"/>
+                  </option>
+                </c:forEach>
+                <option value="seed-closeup" ${selectedSample == 'seed-closeup' ? 'selected' : ''}>种子特写</option>
               </select>
             </label>
             <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
             <button type="submit">上传图片</button>
           </form>
         </section>
-        <section>
+        <section id="sound">
           <h2>知音</h2>
           <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
             <input type="hidden" name="taskType" value="SOUND">

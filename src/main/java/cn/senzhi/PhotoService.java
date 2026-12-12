@@ -110,6 +110,15 @@ public class PhotoService {
     }
   }
 
+  /** 种子特写是公开教学样片，没有对应的图鉴物种编号。 */
+  public Photo readSeedSample() {
+    try (InputStream in = new ClassPathResource("static/challenge/seed.jpg").getInputStream()) {
+      return decode(in, null);
+    } catch (IOException e) {
+      throw bad("种子样片无法读取，请选择其他样图");
+    }
+  }
+
   /** 重新处理已保存的上传文件，用于识别任务重试和保存观察。 */
   public Photo readStored(byte[] original, String sample) {
     if (original == null || original.length == 0 || original.length > 10 * 1024 * 1024L) {

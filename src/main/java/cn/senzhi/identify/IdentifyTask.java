@@ -17,6 +17,7 @@ public class IdentifyTask {
   private String reviewState;
   private String created;
   private boolean restartable;
+  private boolean legacySound;
 
   public String getId() {
     return id;
@@ -136,6 +137,14 @@ public class IdentifyTask {
 
   public void setRestartable(boolean restartable) {
     this.restartable = restartable;
+  }
+
+  public boolean isLegacySound() {
+    return legacySound;
+  }
+
+  public void setLegacySound(boolean legacySound) {
+    this.legacySound = legacySound;
   }
 
   public boolean isSound() {

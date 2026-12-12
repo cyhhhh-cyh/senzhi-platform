@@ -25,9 +25,24 @@ public interface IdentifyTaskMapper {
       """ + TASK_TABLE + " where t.id=#{id}")
   IdentifyTask find(@Param("id") String id);
 
-  @Select(TASK_FIELDS + TASK_TABLE + """
-      where t.owner_id=#{actor} and t.history_hidden=false
-      order by t.created_at desc,t.id limit 21 offset #{offset}
+  /** 原来的知音记录和新版任务按时间一起分页，只列出各自的一条记录。 */
+  @Select("""
+      select * from (
+      """ + TASK_FIELDS + ",t.created_at as created_at,false as legacy_sound\n" + TASK_TABLE + """
+        where t.owner_id=#{actor} and t.history_hidden=false
+        union all
+        select s.id,s.owner_id,'SOUND',coalesce(s.file_name,'录音'),'SUCCEEDED',
+          formatdatetime(s.created_at,'yyyy-MM-dd HH:mm'),o.id,o.state_code,s.created_at,true
+        from sound_task s
+        left join observation o on o.id=(
+          select related.id from observation related
+          where related.sound_task_id=s.id and related.owner_id=s.owner_id and related.deleted=false
+          order by related.created_at desc,related.id limit 1
+        )
+        where s.owner_id=#{actor} and s.deleted=false
+          and not exists (select 1 from identify_task t where t.sound_task_id=s.id)
+      ) combined_tasks
+      order by created_at desc,id,legacy_sound limit 21 offset #{offset}
       """)
   List<IdentifyTask> history(@Param("actor") String actor, @Param("offset") int offset);
 
@@ -40,6 +55,18 @@ public interface IdentifyTaskMapper {
       </script>
       """)
   int hideHistory(@Param("actor") String actor, @Param("ids") List<String> ids);
+
+  /** 旧知音记录沿用原先的逻辑删除，录音和已关联的观察继续保留。 */
+  @Update("""
+      <script>
+        update sound_task set deleted=true
+        where owner_id=#{actor} and deleted=false
+          and not exists (select 1 from identify_task t where t.sound_task_id=sound_task.id)
+          and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      </script>
+      """)
+  int hideLegacySoundHistory(@Param("actor") String actor, @Param("ids") List<String> ids);
 
   @Select(TASK_FIELDS + TASK_TABLE + """
       where o.expert_id=#{expert} and o.state_code='PENDING'

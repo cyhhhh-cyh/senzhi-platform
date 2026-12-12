@@ -2,10 +2,10 @@ const historyForm = document.getElementById("identify-history-form");
 const selectAll = document.getElementById("history-select-all");
 const deleteButton = document.getElementById("history-delete");
 const selectedText = document.getElementById("history-selected");
-const checkboxes = historyForm.querySelectorAll('input[name="taskIds"]');
+const checkboxes = historyForm.querySelectorAll('tbody input[type="checkbox"]');
 
 function updateSelection() {
-  const count = historyForm.querySelectorAll('input[name="taskIds"]:checked').length;
+  const count = historyForm.querySelectorAll('tbody input[type="checkbox"]:checked').length;
   selectAll.checked = count === checkboxes.length;
   selectAll.indeterminate = count > 0 && count < checkboxes.length;
   deleteButton.disabled = count === 0;

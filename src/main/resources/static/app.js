@@ -141,14 +141,14 @@ function header(page) {
     ["expert", "专家复核"],
     ["field", "调查任务"],
     ["community", "社区问答"],
-    ["sound", "知音"],
+    ["/identify/upload", "识图与知音"],
   ];
   if (state.user?.role === "ADMIN") nav.push(["admin", "系统概览"]);
   const active = { species: "atlas", obs: "records", task: "field" }[page] || page;
   $("#nav").innerHTML = nav
     .map(
       ([p, n]) =>
-        `<a class="nav-item ${active === p ? "active" : ""}" href="#${p}" ${active === p ? 'aria-current="page"' : ""}>${n}</a>`,
+        `<a class="nav-item ${active === p ? "active" : ""}" href="${p.startsWith("/") ? p : "#" + p}" ${active === p ? 'aria-current="page"' : ""}>${n}</a>`,
     )
     .join("");
   $("#userbar").innerHTML = state.user
@@ -198,7 +198,10 @@ function entries(items, selectable) {
       const thumbnail = o.sound_task_id
         ? '<img alt="" src="/mark.svg">'
         : `<img alt="观察照片" src="/api/observations/${h(o.id)}/photo">`;
-      return `<div class="entry-row">${selectable ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(o.id)}" ${selectable.has(o.id) ? "checked" : ""} aria-label="选择记录"></label>` : ""}<a class="entry" href="#obs/${h(o.id)}">${thumbnail}<div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${o.sound_task_id ? "声音辨识 · " : ""}${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a></div>`;
+      const detail = o.identify_task_id
+        ? "/identify/tasks/" + encodeURIComponent(o.identify_task_id) + "/review"
+        : "#obs/" + encodeURIComponent(o.id);
+      return `<div class="entry-row">${selectable ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(o.id)}" ${selectable.has(o.id) ? "checked" : ""} aria-label="选择记录"></label>` : ""}<a class="entry" href="${detail}">${thumbnail}<div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${o.sound_task_id ? "声音辨识 · " : ""}${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a></div>`;
     })
     .join("")}</div>`;
 }
@@ -554,31 +557,24 @@ function newQuestionModal() {
     `<form id="new-question-form" class="form-stack"><label class="field">标题<input name="title" required maxlength="200" placeholder="例如：如何区分喜鹊和灰喜鹊？"></label><label class="field">问题背景<textarea name="body" required maxlength="2000" placeholder="描述你观察到的细节、时间地点，方便专家判断。"></textarea></label><p class="hint">提交后由管理员分派专家，答复会以站内通知提醒你。</p><button class="btn primary">提交问题</button></form>`,
   );
 }
-// —— 刘子健负责：知音页（声音上传/播放/模拟辨识） ——
-async function soundPage() {
-  if (!state.user) return title("知音") + gate("登录后使用声音辨识", ["observer"]);
-  const tasks = await api("/sound/tasks");
-  return (
-    title("知音 · 声音辨识", "上传 WAV/MP3 或选演示音频，提交后返回候选鸟类与辨识说明（模拟接口，已标注）。") +
-    `<section class="panel"><h2>上传声音</h2><form id="sound-form" class="form-stack"><label class="field">音频文件<input type="file" name="file" accept="audio/wav,audio/mpeg,audio/webm,.wav,.mp3"></label><div><span class="hint">或者用演示音频</span><div class="chips">${["bird-1", "bird-2", "bird-3"].map((k) => `<button type="button" class="chip" data-act="sound-pick" data-id="${k}">${k}</button>`).join("")}</div></div><audio id="sound-preview" controls class="mt" hidden></audio><button class="btn primary" type="submit">${ico("scan")}提交辨识</button></form></section>
-    <section class="panel mt"><h2>辨识历史</h2><div class="selbar"><span class="hint">已选 ${tasks.filter((t) => state.selIds.has(t.id)).length} 条</span><button class="btn small danger" data-act="sound-batch-del" ${tasks.some((t) => state.selIds.has(t.id)) ? "" : "disabled"}>批量删除</button></div><div class="post-list">${tasks.map((t) => `<div class="post-card"><label class="checkline"><input type="checkbox" data-act="sel-one" data-id="${h(t.id)}"></label><small>${h(t.file_name)} · ${h(t.created)}</small><audio controls src="/api/sound/tasks/${h(t.id)}/audio"></audio><button class="btn small" data-act="sound-detail" data-id="${h(t.id)}">查看候选</button></div>`).join("") || '<p class="empty">还没有辨识记录。</p>'}</div></section>`
-  );
-}
-
-// 提交辨识后和从历史打开时，使用同一个结果弹窗。
-function showSoundResult(result) {
-  const taskId = h(result.id);
+// 辨识历史中的旧知音记录继续使用原来的音频和保存接口。
+async function legacySoundResult(id) {
+  if (!state.user) return title("知音辨识结果") + gate("登录后查看声音辨识记录", ["observer"]);
+  const taskId = encodeURIComponent(id);
+  const result = await api("/sound/tasks/" + taskId);
   const candidates = result.candidateList.map((c, i) => `
     <div class="cand">
       <span class="score">${h(c.score)}</span>
       <span class="names"><strong>${i + 1}. ${h(c.name)}</strong><small class="latin">${h(c.latin)}</small><small>${h(c.note)}</small></span>
     </div>`).join("");
-  modal(
-    "辨识结果",
-    `<span class="tag">${h(result.model_name)}</span>
-    <audio controls src="/api/sound/tasks/${taskId}/audio" class="mt"></audio>
-    <div class="mt">${candidates}</div>
-    <div class="actions"><button class="btn primary" data-act="sound-save" data-id="${taskId}">保存为观察记录</button></div>`,
+  return (
+    title("知音辨识结果", result.file_name, '<a class="textlink" href="/identify/history">返回辨识历史</a>') +
+    `<section class="panel">
+      <span class="tag">${h(result.model_name)}</span>
+      <audio controls src="/api/sound/tasks/${taskId}/audio" class="mt"></audio>
+      <div class="mt">${candidates}</div>
+      <div class="actions"><button class="btn primary" data-act="sound-save" data-id="${h(id)}">保存为观察记录</button></div>
+    </section>`
   );
 }
 // —— 蔡元涵负责：个人资料弹窗 ——
@@ -669,23 +665,33 @@ function updatePick() {
     .querySelectorAll(".pick-samples button")
     .forEach((button) => button.classList.toggle("on", button.dataset.id === chosenSample));
 }
-function upload(id = "") {
+function trialUpload(id = "") {
   chosenSample = id;
   chosenFile = null;
   if (tempUrl) {
     URL.revokeObjectURL(tempUrl);
     tempUrl = "";
   }
-  const observationFields = state.user
-    ? `<label class="field">任务类型<select name="taskType" aria-describedby="task-type-hint">
-        ${Object.entries(taskTypeLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
-      </select></label>
-      <p class="hint" id="task-type-hint">当前各任务类型共用本地 CLIP 物种候选。</p>
-      <label class="field">观察说明（选填）<textarea name="note" maxlength="1200" placeholder="在哪里看到的？有什么特征？"></textarea></label>`
-    : "";
+  const samples = ["kingfisher", "ginkgo", "lotus", "hoopoe"].map(lookup).filter(Boolean);
+  const sampleButtons = samples.map((sample) =>
+    `<button type="button" data-act="pick" data-id="${h(sample.id)}"><img src="${h(sample.photo)}" alt="">${h(sample.cn)}</button>`,
+  ).join("");
   modal(
     "识别自然照片",
-    `<form id="upload-form" class="form-stack"><label class="drop" id="drop"><span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片"></label><div><span class="hint">或者用公开样片试试</span><div class="pick-samples">${["kingfisher", "ginkgo", "lotus", "hoopoe"].map((k) => `<button type="button" data-act="pick" data-id="${k}"><img src="${lookup(k).photo}" alt="">${h(lookup(k).cn)}</button>`).join("")}<button type="button" data-act="pick" data-id="seed-closeup"><img src="/challenge/seed.jpg" alt="">种子特写</button></div></div>${observationFields}<button class="btn primary" type="submit">${ico("scan")}${state.user ? "开始识别" : "试用识别（不保存）"}</button><p class="hint" id="infer-hint">${state.user ? "照片在本机识别，结果会存入当前账号的观察手记。" : "游客试用仅在本机计算候选，不写入任何业务数据；登录后可保存观察并请专家复核。"}</p></form>`,
+    `<form id="upload-form" class="form-stack">
+      <label class="drop" id="drop">
+        <span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片">
+      </label>
+      <div>
+        <span class="hint">或者用公开样片试试</span>
+        <div class="pick-samples">
+          ${sampleButtons}
+          <button type="button" data-act="pick" data-id="${seedSample}"><img src="/challenge/seed.jpg" alt="">种子特写</button>
+        </div>
+      </div>
+      <button class="btn primary" type="submit">${ico("scan")}试用识别（不保存）</button>
+      <p class="hint" id="infer-hint">游客试用仅在本机计算候选，不写入任何业务数据。登录后可保存观察并请专家复核。</p>
+    </form>`,
   );
   updatePick();
   const drop = $("#drop");
@@ -701,11 +707,9 @@ function upload(id = "") {
   };
   $("#photo-file").onchange = (e) => dropFile(e.target.files[0]);
 }
-async function submitUpload(form) {
+async function submitTrialUpload(form) {
   const file = chosenFile;
   const sample = chosenSample;
-  const note = form.elements.note?.value || "";
-  const taskType = form.elements.taskType?.value || "GENERAL";
   if (!file && !sample) throw Error("请先选择一张照片或样图");
   $("#infer-hint").textContent = "正在本机分析照片…";
   const fd = new FormData();
@@ -718,23 +722,10 @@ async function submitUpload(form) {
   } else {
     fd.append("sample", sample);
   }
-  if (!state.user) {
-    const d = await api("/try", { method: "POST", body: fd });
-    const formEl = $("#upload-form");
-    if (formEl) formEl.outerHTML = trialResult(d);
-    return;
+  const result = await api("/try", { method: "POST", body: fd });
+  if ($("#dialog").open && form === $("#upload-form")) {
+    form.outerHTML = trialResult(result);
   }
-  fd.append("taskType", taskType);
-  fd.append(
-    "note",
-    note ||
-      (sample === seedSample ? "种子特写 · 摄影 Douglas Goldman，CC BY-SA，iNaturalist 照片 343545534。" : ""),
-  );
-  const o = await api("/observations", { method: "POST", body: fd });
-  toast("识别完成，观察已保存");
-  if (!$("#dialog").open || form !== $("#upload-form")) return;
-  closeModal();
-  go("obs/" + o.id);
 }
 async function recordList(queue) {
   if (!state.user || (queue && state.user.role !== "EXPERT"))
@@ -913,7 +904,11 @@ async function render() {
         html = await knowledgeEntityPage(id);
         break;
       case "sound":
-        html = await soundPage();
+        if (!id) {
+          location.replace("/identify/upload#sound");
+          return;
+        }
+        html = await legacySoundResult(id);
         break;
       case "taxonomy":
         html = await taxonomyPage();
@@ -997,9 +992,15 @@ document.addEventListener("click", (e) => {
         closeModal();
         go(b.dataset.target);
         break;
-      case "upload":
-        upload(b.dataset.id || "");
+      case "upload": {
+        const sample = b.dataset.id;
+        if (state.user) {
+          location.assign(sample ? "/identify/upload?sample=" + encodeURIComponent(sample) : "/identify/upload");
+        } else {
+          trialUpload(sample);
+        }
         break;
+      }
       case "pick":
         chosenFile = null;
         $("#photo-file").value = "";
@@ -1085,32 +1086,11 @@ document.addEventListener("click", (e) => {
           `<form id="report-form" data-id="${h(b.dataset.id)}" class="form-stack"><label class="field">举报原因<textarea name="reason" required maxlength="400" placeholder="例如：内容与事实不符、侵犯隐私等"></textarea></label><button class="btn danger">提交举报</button></form>`,
         );
         break;
-      case "sound-pick":
-        state.soundSample = b.dataset.id;
-        const pv = $("#sound-preview");
-        if (pv) {
-          pv.src = "/audio/" + b.dataset.id + ".wav";
-          pv.hidden = false;
-        }
-        $("#sound-form")?.querySelector('input[name="file"]') && ($("#sound-form").querySelector('input[name="file"]').value = "");
-        break;
-      case "sound-detail": {
-        const result = await api("/sound/tasks/" + encodeURIComponent(b.dataset.id));
-        showSoundResult(result);
-        break;
-      }
       case "sound-save": {
         const id = encodeURIComponent(b.dataset.id);
         const observation = await post("/sound/tasks/" + id + "/save-observation");
-        closeModal();
         toast("已保存到我的观察");
         go("obs/" + observation.id);
-        break;
-      }
-      case "sound-batch-del": {
-        const ids = [...state.selIds];
-        if (!ids.length) return;
-        confirmBatch("声音辨识记录", ids.length, "删除后不再显示。", "/sound/tasks/batch-delete", ids);
         break;
       }
       case "refresh-db":
@@ -1309,17 +1289,6 @@ document.addEventListener("submit", (e) => {
         await post(`/questions/${id}/close`, { publicFlag: !!values.publicFlag });
         toast("问题已关闭");
         break;
-      case "sound-form": {
-        const fd = new FormData();
-        const f = form.elements.file.files[0];
-        if (f) fd.append("file", f);
-        else if (state.soundSample) fd.append("sample", state.soundSample);
-        else throw Error("请先选择音频文件或演示音频");
-        const d = await api("/sound/identify", { method: "POST", body: fd });
-        showSoundResult(d);
-        await render();
-        return;
-      }
       case "qa-form": {
         // 岳家齐：智能问答提交
         const result = await post("/chat", { question: values.question });
@@ -1340,7 +1309,7 @@ document.addEventListener("submit", (e) => {
         go("home");
         return;
       case "upload-form":
-        await submitUpload(form);
+        await submitTrialUpload(form);
         return;
       case "request-form":
         await post("/observations/" + id + "/request", values);

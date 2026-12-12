@@ -70,6 +70,15 @@ public class IdentifyService {
     if (!IMAGE_TYPES.contains(type)) {
       throw bad("请选择一个识别任务类型");
     }
+    if ("seed-closeup".equals(sample) && (file == null || file.isEmpty())) {
+      PhotoService.Photo photo = photos.readSeedSample();
+      String description = text(note, 1200);
+      if (description.isBlank()) {
+        description = "种子特写 · 摄影 Douglas Goldman，CC BY-SA，iNaturalist 照片 343545534。";
+      }
+      return createTask(actor, type, "种子特写.jpg", photo.getMime(), photo.getOriginal(), null,
+          description);
+    }
     PhotoService.Photo photo = photos.read(file, sample);
     String fileName = photo.getSample() == null
         ? text(file.getOriginalFilename(), 200) : photo.getSample() + ".jpg";
@@ -109,14 +118,23 @@ public class IdentifyService {
     return task;
   }
 
-  public int removeHistory(Accounts.Actor actor, List<String> ids) {
-    if (ids == null || ids.isEmpty()) {
+  @Transactional
+  public int removeHistory(Accounts.Actor actor, List<String> taskIds, List<String> soundIds) {
+    int count = taskIds.size() + soundIds.size();
+    if (count == 0) {
       throw bad("请先勾选要删除的辨识记录");
     }
-    if (ids.size() > 20) {
+    if (count > 20) {
       throw bad("一次最多删除本页的 20 条辨识记录");
     }
-    return tasks.hideHistory(actor.getId(), ids);
+    int removed = 0;
+    if (!taskIds.isEmpty()) {
+      removed = tasks.hideHistory(actor.getId(), taskIds);
+    }
+    if (!soundIds.isEmpty()) {
+      removed += tasks.hideLegacySoundHistory(actor.getId(), soundIds);
+    }
+    return removed;
   }
 
   public byte[] media(IdentifyTask task) {

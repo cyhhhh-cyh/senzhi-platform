@@ -16,12 +16,16 @@
   <%@ include file="nav.jspf" %>
   <h1>${expertQueue ? '待复核任务' : '辨识历史'}</h1>
   <section>
+    <c:url var="mainPath" value="/"/>
+    <c:if test="${expertQueue}">
+      <p><a href="${mainPath}#expert">查看全部待复核观察</a></p>
+    </c:if>
     <c:if test="${not empty historyMessage}">
       <p class="history-message" role="status"><c:out value="${historyMessage}"/></p>
     </c:if>
     <c:choose>
       <c:when test="${empty tasks}">
-        <p>${expertQueue ? '目前没有分给你的待复核任务。' : '还没有本入口的辨识记录。'}</p>
+        <p>${expertQueue ? '目前没有分给你的新版待复核任务。' : '还没有辨识记录。'}</p>
       </c:when>
       <c:otherwise>
         <form id="identify-history-form" method="post" action="<c:url value='/identify/history/batch-delete'/>">
@@ -45,13 +49,18 @@
               <tbody>
                 <c:forEach var="task" items="${tasks}">
                   <c:url var="detail" value="/identify/tasks/${task.id}"/>
-                  <c:if test="${expertQueue}">
-                    <c:url var="detail" value="/identify/tasks/${task.id}/review"/>
-                  </c:if>
+                  <c:choose>
+                    <c:when test="${expertQueue}">
+                      <c:url var="detail" value="/identify/tasks/${task.id}/review"/>
+                    </c:when>
+                    <c:when test="${task.legacySound}">
+                      <c:set var="detail" value="${mainPath}#sound/${task.id}"/>
+                    </c:when>
+                  </c:choose>
                   <tr>
                     <c:if test="${not expertQueue}">
                       <td>
-                        <input type="checkbox" name="taskIds" value="${task.id}"
+                        <input type="checkbox" name="${task.legacySound ? 'soundIds' : 'taskIds'}" value="${task.id}"
                                aria-label="选择 <c:out value='${task.fileName}'/>">
                       </td>
                     </c:if>

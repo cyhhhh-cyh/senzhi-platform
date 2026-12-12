@@ -50,8 +50,22 @@ public class IdentifyController {
   }
 
   @GetMapping({"", "/upload"})
-  public String uploadPage(HttpServletRequest request, Model model) {
-    model.addAttribute("actor", current(request));
+  public String uploadPage(HttpServletRequest request, @RequestParam(defaultValue = "") String sample,
+      Model model) {
+    Accounts.Actor actor = current(request);
+    model.addAttribute("actor", actor);
+    if (actor != null) {
+      List<Map<String, Object>> imageSamples = catalog.identifySamples(sample);
+      String type = "seed-closeup".equals(sample) ? "PLANT" : "ANIMAL";
+      for (Map<String, Object> image : imageSamples) {
+        if (sample.equals(image.get("id")) && "植物".equals(image.get("kind"))) {
+          type = "PLANT";
+        }
+      }
+      model.addAttribute("imageSamples", imageSamples);
+      model.addAttribute("selectedSample", sample);
+      model.addAttribute("imageType", type);
+    }
     return "identify/upload";
   }
 
@@ -104,10 +118,13 @@ public class IdentifyController {
   @PostMapping("/history/batch-delete")
   public String deleteHistory(HttpServletRequest request,
       @RequestParam(required = false) List<String> taskIds,
+      @RequestParam(required = false) List<String> soundIds,
       @RequestParam(defaultValue = "0") int offset, RedirectAttributes redirect) {
     Accounts.Actor actor = require(request);
-    int removed = identify.removeHistory(actor, taskIds);
-    int skipped = new HashSet<>(taskIds).size() - removed;
+    List<String> newTasks = taskIds == null ? List.of() : taskIds;
+    List<String> oldSounds = soundIds == null ? List.of() : soundIds;
+    int removed = identify.removeHistory(actor, newTasks, oldSounds);
+    int skipped = new HashSet<>(newTasks).size() + new HashSet<>(oldSounds).size() - removed;
     String message = "已删除 " + removed + " 条辨识历史。";
     if (skipped > 0) {
       message += "另有 " + skipped + " 条记录已删除或不可操作。";
