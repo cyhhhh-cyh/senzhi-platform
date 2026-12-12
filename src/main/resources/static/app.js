@@ -280,7 +280,8 @@ async function favoritesPage() {
 }
 
 // —— 岳家齐负责：智能问答页 ——
-async function qaPage() {  if (!state.user) {
+async function qaPage() {
+    if (!state.user) {
     return title("知道 · 智能问答", "野生动植物知识服务") + gate("请先登录，再使用智能问答", ["observer"]);
   }
   const history = await api("/chat/history");
@@ -288,7 +289,7 @@ async function qaPage() {  if (!state.user) {
     title("知道 · 智能问答", "关于野生动植物、观察记录和平台操作，有问题可以问。") +
     `<section class="panel"><h2>有什么可以帮你？</h2><p class="hint">系统根据平台知识库（关键词匹配）为你回答；找不到答案会提示知识范围。</p>
     <form id="qa-form" class="form-stack"><label class="field">输入问题<textarea name="question" required maxlength="200" placeholder="例如：如何提交有效的野外观察记录？"></textarea></label><button class="btn primary" type="submit">提问</button></form></section>
-    <section class="panel mt"><h2>回答区域</h2>${state.qaAnswer ? `<p>${h(state.qaAnswer.answer)}</p><p class="hint">回答方式：${h(state.qaAnswer.mode)}${state.qaAnswer.ref ? " · 来源：" + h(state.qaAnswer.ref) : ""}</p>` : '<p class="hint">你提出的问题及回答将在这里显示。</p>'}</section>
+    <section class="panel mt"><h2>回答区域</h2>${state.qaAnswer ? `<p>${h(state.qaAnswer.answer)}</p><p class="hint">回答方式：${h(state.qaAnswer.mode)}${state.qaAnswer.ref ? " · 来源：" + h(state.qaAnswer.ref) : ""}</p><button class="btn small mt" data-act="qa-to-expert">${ico("upload")} 继续请教专家</button>` : '<p class="hint">你提出的问题及回答将在这里显示。</p>'}</section>
     <section class="panel mt"><h2>最近问答记录</h2><div class="qa-history">${history.length ? history.map((item) => `<div class="entry-row"><div class="names"><strong>${h(item.question)}</strong><small>${h(item.created_at)}</small><p>${h(item.answer)}</p></div></div>`).join("") : '<p class="hint">暂无问答历史。</p>'}</div></section>`
   );
 }
@@ -550,6 +551,20 @@ function newQuestionModal() {
   modal(
     "向专家提问",
     `<form id="new-question-form" class="form-stack"><label class="field">标题<input name="title" required maxlength="200" placeholder="例如：如何区分喜鹊和灰喜鹊？"></label><label class="field">问题背景<textarea name="body" required maxlength="2000" placeholder="描述你观察到的细节、时间地点，方便专家判断。"></textarea></label><p class="hint">提交后由管理员分派专家，答复会以站内通知提醒你。</p><button class="btn primary">提交问题</button></form>`,
+  );
+}
+// —— 岳家齐：问答答案区「继续请教专家」弹窗（自动带入原问题与系统回答） ——
+function qaToExpertModal() {
+  const qa = state.qaAnswer || {};
+  modal(
+    "继续请教专家",
+    `<form id="qa-to-expert-form" class="form-stack">
+      <label class="field">问题<input name="question" required maxlength="500" value="${h(qa.question || "")}"></label>
+      <label class="field">系统回答<textarea name="answer" readonly maxlength="2000">${h(qa.answer || "")}</textarea></label>
+      <label class="field">补充说明<textarea name="note" maxlength="1000" placeholder="补充观察到的细节、时间地点，方便专家判断（可留空）。"></textarea></label>
+      <p class="hint">提交后由管理员分派专家，答复会以站内通知提醒你。</p>
+      <button class="btn primary">提交给专家</button>
+    </form>`,
   );
 }
 // —— 刘子健负责：知音页（声音上传/播放/模拟辨识） ——
@@ -852,6 +867,7 @@ async function admin() {
 }
 async function render() {
   const rev = ++state.revision;
+  //解构赋值
   const [page, id] = pathNow().split("/");
   if (!state.catalog.length) return;
   header(page);
@@ -1040,6 +1056,9 @@ document.addEventListener("click", (e) => {
         break;
       case "new-question":
         newQuestionModal();
+        break;
+      case "qa-to-expert":
+        qaToExpertModal();
         break;
       case "comm-cat":
         state.commCat = b.dataset.val;
@@ -1261,6 +1280,17 @@ document.addEventListener("submit", (e) => {
         closeModal();
         await render();
         return;
+      case "qa-to-expert-form":
+        // 岳家齐：把问答上下文提交到后端转接接口，落成一条 OPEN 专家问题
+        await post("/chat/to-expert", {
+          question: values.question,
+          answer: values.answer,
+          note: values.note,
+        });
+        toast("已提交给专家，等待管理员分派");
+        closeModal();
+        go("community/questions");
+        return;
       case "assign-form":
         await post(`/questions/${id}/assign`, values);
         toast("已分派");
@@ -1290,7 +1320,8 @@ document.addEventListener("submit", (e) => {
       case "qa-form": {
         // 岳家齐：智能问答提交
         const result = await post("/chat", { question: values.question });
-        state.qaAnswer = result;
+        // 把原问题一并存进临时状态，供答案区「继续请教专家」按钮带出上下文
+        state.qaAnswer = { ...result, question: values.question };
         closeModal();
         await render();
         return;
