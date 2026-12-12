@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.CacheControl;
@@ -795,6 +796,58 @@ public class NatureApi {
             + " formatdatetime(created_at,'yyyy-MM-dd HH:mm:ss') as created_at"
             + " from chat_message where user_id=? order by created_at desc,id desc limit 20",
         actor.getId());
+  }
+
+  /**
+   * 岳家齐：智能问答「继续请教专家」转接。
+   *
+   * <p>把当前问答（原问题 + 系统回答 + 用户补充说明）写成一条专家问题，状态 OPEN（待分配），
+   * 复用 expert_question 表与 CommunityApi 同一套专家问答状态机，不单独建新表。
+   *
+   * <p>接口地址：POST /api/chat/to-expert
+   * 入参（JSON）：question 原问题（必填，≤500）；answer 系统回答（可空，≤2000）；note 补充说明（可空，≤1000）。
+   */
+  @PostMapping("/chat/to-expert")
+  @Audited("问答转专家")
+  public Map<String, Object> chatToExpert(HttpServletRequest r, @RequestBody Map<String, Object> body) {
+    // 1. 登录校验：未登录直接拦截。前端按钮只是体验层，服务端这里是真正的权限闸门。
+    Accounts.Actor actor = require(r);
+
+    // 2. 取参数：原问题必填；系统回答、补充说明允许为空（text 空串不报错）。
+    String question = required(body.get("question"), 500, "问题不能为空");
+    String answer = text(body.get("answer"), 2000);
+    String note = text(body.get("note"), 1000);
+
+    // 3. 组装标题：直接用原问题，超长截断到 expert_question.title 的上限 200 字。
+    String title = question.length() > 200 ? question.substring(0, 200) : question;
+
+    // 4. 组装专家问题背景：带上问答上下文，方便专家看到系统之前是怎么答的。
+    StringBuilder sb = new StringBuilder();
+    sb.append("【来自智能问答】\n");
+    sb.append("问题：").append(question).append("\n");
+    if (!answer.isBlank()) {
+      sb.append("系统回答：").append(answer).append("\n");
+    }
+    if (!note.isBlank()) {
+      sb.append("我的补充：").append(note);
+    }
+    String content = sb.toString();
+    if (content.length() > 2000) {
+      content = content.substring(0, 2000); // 对照 expert_question.body 的长度上限
+    }
+
+    // 5. 生成主键并落库：state_code 固定 OPEN（待分配），public_flag 走表默认 FALSE（不公开）。
+    String id = UUID.randomUUID().toString();
+    db.update(
+        "insert into expert_question(id, asker_id, title, body, state_code) values(?,?,?,?, 'OPEN')",
+        id,
+        actor.getId(),
+        title,
+        content);
+
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("id", id);
+    return result;
   }
 
   // ==================== 11. 账号管理（蔡元涵） ====================
