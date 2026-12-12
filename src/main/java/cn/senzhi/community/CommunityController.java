@@ -1,0 +1,127 @@
+package cn.senzhi.community;
+
+import static cn.senzhi.Accounts.current;
+import static cn.senzhi.Accounts.require;
+
+import cn.senzhi.CommunityService;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+/** 社区帖子、评论和内容审核的 JSP 入口。 */
+@Controller
+@RequestMapping("/community")
+public class CommunityController {
+  private final CommunityService community;
+
+  public CommunityController(CommunityService community) {
+    this.community = community;
+  }
+
+  @GetMapping({"", "/"})
+  public String board(@RequestParam(defaultValue = "") String category,
+      @RequestParam(defaultValue = "0") int offset, Model model) {
+    Map<String, Object> listing = community.posts(category, offset);
+    model.addAttribute("listing", listing);
+    model.addAttribute("items", listing.get("items"));
+    model.addAttribute("category", category);
+    return "community/board";
+  }
+
+  @GetMapping("/mine")
+  public String mine(HttpServletRequest request, Model model) {
+    model.addAttribute("mine", true);
+    model.addAttribute("items", community.myPosts(require(request)));
+    return "community/board";
+  }
+
+  @GetMapping("/posts/new")
+  public String compose(HttpServletRequest request) {
+    require(request);
+    return "community/compose";
+  }
+
+  @PostMapping("/posts")
+  public String create(HttpServletRequest request, @RequestParam String category,
+      @RequestParam String title, @RequestParam String body,
+      @RequestParam(required = false) MultipartFile file, RedirectAttributes redirect) {
+    String id = community.createPost(require(request), category, title, body, file);
+    redirect.addFlashAttribute("message", "已提交审核，通过后公开。");
+    return "redirect:/community/posts/" + id;
+  }
+
+  @GetMapping("/posts/{id}")
+  public String post(HttpServletRequest request, @PathVariable String id, Model model) {
+    model.addAttribute("post", community.postDetail(current(request), id));
+    return "community/post";
+  }
+
+  @PostMapping("/posts/{id}/like")
+  public String like(HttpServletRequest request, @PathVariable String id) {
+    community.like(require(request), id);
+    return "redirect:/community/posts/" + id;
+  }
+
+  @PostMapping("/posts/{id}/comments")
+  public String comment(HttpServletRequest request, @PathVariable String id,
+      @RequestParam(defaultValue = "") String body, RedirectAttributes redirect) {
+    community.comment(require(request), id, Map.of("body", body));
+    redirect.addFlashAttribute("message", "评论已发表。");
+    return "redirect:/community/posts/" + id + "#comments";
+  }
+
+  @PostMapping("/posts/{id}/report")
+  public String report(HttpServletRequest request, @PathVariable String id,
+      @RequestParam(defaultValue = "") String reason, RedirectAttributes redirect) {
+    community.report(require(request), id, Map.of("reason", reason));
+    redirect.addFlashAttribute("message", "举报已提交。");
+    return "redirect:/community/posts/" + id;
+  }
+
+  @GetMapping("/moderation")
+  public String moderation(HttpServletRequest request, Model model) {
+    require(request, "ADMIN");
+    model.addAttribute("pendingPosts", community.adminPosts("PENDING"));
+    model.addAttribute("comments", community.recentComments());
+    model.addAttribute("reports", community.reports());
+    model.addAttribute("questions", community.pendingQuestions());
+    return "community/moderation";
+  }
+
+  @PostMapping("/moderation/posts/{id}")
+  public String reviewPost(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String action, @RequestParam(defaultValue = "") String note,
+      RedirectAttributes redirect) {
+    require(request, "ADMIN");
+    community.reviewPost(id, Map.of("action", action, "note", note));
+    redirect.addFlashAttribute("message", "帖子审核已完成。");
+    return "redirect:/community/moderation#posts";
+  }
+
+  @PostMapping("/moderation/comments/{id}/hide")
+  public String hideComment(HttpServletRequest request, @PathVariable long id,
+      RedirectAttributes redirect) {
+    require(request, "ADMIN");
+    community.hideComment(id);
+    redirect.addFlashAttribute("message", "评论已隐藏。");
+    return "redirect:/community/moderation#comments";
+  }
+
+  @PostMapping("/moderation/reports/{id}")
+  public String handleReport(HttpServletRequest request, @PathVariable long id,
+      @RequestParam String action, @RequestParam(defaultValue = "") String note,
+      RedirectAttributes redirect) {
+    require(request, "ADMIN");
+    community.handleReport(id, Map.of("action", action, "note", note));
+    redirect.addFlashAttribute("message", "举报已处理。");
+    return "redirect:/community/moderation#reports";
+  }
+}

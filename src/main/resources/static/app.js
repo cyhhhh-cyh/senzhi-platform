@@ -87,7 +87,6 @@ const state = {
   adminDb: "account",
   adminAccQ: "",
   adminAccOffset: 0,
-  commCat: "",
   selIds: new Set(),
   pendingBatch: null,
   qaAnswer: null,
@@ -140,19 +139,19 @@ function header(page) {
     ["records", "我的观察"],
     ["expert", "专家复核"],
     ["field", "调查任务"],
-    ["community", "社区问答"],
-    ["sound", "知音"],
+    ["/community", "社区问答"],
+    ["/identify/upload", "识图与知音"],
   ];
   if (state.user?.role === "ADMIN") nav.push(["admin", "系统概览"]);
   const active = { species: "atlas", obs: "records", task: "field" }[page] || page;
   $("#nav").innerHTML = nav
     .map(
       ([p, n]) =>
-        `<a class="nav-item ${active === p ? "active" : ""}" href="#${p}" ${active === p ? 'aria-current="page"' : ""}>${n}</a>`,
+        `<a class="nav-item ${active === p ? "active" : ""}" href="${p.startsWith("/") ? p : "#" + p}" ${active === p ? 'aria-current="page"' : ""}>${n}</a>`,
     )
     .join("");
   $("#userbar").innerHTML = state.user
-    ? `<button class="iconbtn" data-act="notices" aria-label="查看站内通知">${ico("bell")}${state.stats.unread ? '<i class="dot"></i>' : ""}</button><button class="profile" data-act="roles"><span class="avatar">${h(state.user.name.slice(0, 1))}</span>${h(roleName[state.user.role])}${ico("chev")}</button>`
+    ? `<a class="iconbtn" href="/community/notices" aria-label="查看站内通知">${ico("bell")}${state.stats.unread ? '<i class="dot"></i>' : ""}</a><button class="profile" data-act="roles"><span class="avatar">${h(state.user.name.slice(0, 1))}</span>${h(roleName[state.user.role])}${ico("chev")}</button>`
     : `<button class="btn small" data-act="roles">${ico("user")} 演示登录</button>`;
 }
 function modal(title, html) {
@@ -194,10 +193,15 @@ function tile(s, sample = false) {
 }
 function entries(items, selectable) {
   return `<div class="entry-list">${items
-    .map(
-      (o) =>
-        `<div class="entry-row">${selectable ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(o.id)}" ${selectable.has(o.id) ? "checked" : ""} aria-label="选择记录"></label>` : ""}<a class="entry" href="#obs/${h(o.id)}"><img alt="观察照片" src="/api/observations/${h(o.id)}/photo"><div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a></div>`,
-    )
+    .map((o) => {
+      const thumbnail = o.sound_task_id
+        ? '<img alt="" src="/mark.svg">'
+        : `<img alt="观察照片" src="/api/observations/${h(o.id)}/photo">`;
+      const detail = o.identify_task_id
+        ? "/identify/tasks/" + encodeURIComponent(o.identify_task_id) + "/review"
+        : "#obs/" + encodeURIComponent(o.id);
+      return `<div class="entry-row">${selectable ? `<label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(o.id)}" ${selectable.has(o.id) ? "checked" : ""} aria-label="选择记录"></label>` : ""}<a class="entry" href="${detail}">${thumbnail}<div class="names"><strong>${h(o.conclusion_name || (o.uncertain ? "待鉴定 · " : "候选 · ") + (o.first_name || "未知物种"))}</strong><small>${o.sound_task_id ? "声音辨识 · " : ""}${h(o.owner_name)} · ${h(o.created)}</small></div>${badge(o.state_code)}${ico("arrow")}</a></div>`;
+    })
     .join("")}</div>`;
 }
 function home() {
@@ -364,9 +368,6 @@ function updateTaxonSearch(input) {
   state.taxonSel = hit.id;
   void render();
 }
-function trialResult(d) {
-  return `<div class="trial-result"><div class="section-head"><h2>识别结果</h2><span class="tag">${h(d.model)}</span></div>${d.uncertain ? '<div class="notice">模型对这张照片不太确定，可能超出图鉴范围。登录后可保存观察并请专家复核。</div>' : ""}<div class="mt">${d.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint mt">游客试用仅展示候选，不写入任何业务数据。登录后可把结果保存为观察记录并申请专家复核。</p><div class="actions"><button class="btn" data-act="close">关闭</button><button class="btn primary" data-act="account">登录后保存</button></div></div>`;
-}
 function expertApply() {
   modal(
     "申请成为鉴定专家",
@@ -474,92 +475,24 @@ function areaPanel(d, id) {
   const pts = (d.points || []).filter((p) => p.task_id === id);
   return `<div class="area-detail"><div class="section-head"><h3>${h(t.title)}</h3>${badge(t.state_code)}</div><p class="hint">${h(t.area_name)} · 计划点 ${t.point_count} 个 · 已采集 ${t.visit_count} 个 · <a href="#task/${h(t.task_id)}">进入任务详情</a></p><div class="area-table">${pts.map((p) => `<div class="area-row"><span>${h(p.label)}</span><span class="mono">${Number(p.lng).toFixed(6)}, ${Number(p.lat).toFixed(6)}</span><span class="tag">${p.source_type ? h(states[p.source_type] || p.source_type) : "未采集"}</span><span class="tag ${["EXCEPTION", "RETURNED"].includes(p.result_code) ? "warn" : ""}">${p.result_code ? h(states[p.result_code] || p.result_code) : "—"}</span></div>`).join("")}</div></div>`;
 }
-// —— 毛熙正负责：社区页（社区动态 + 专家问答两个页签） ——
-const postCats = { NOTE: "观察笔记", SCIENCE: "科普分享", IDENTIFY: "求鉴定" };
-const qStates = { OPEN: "待分配", ASSIGNED: "已分派", REPLIED: "已答复", CLOSED: "已关闭" };
-async function communityPage() {
-  const tab = pathNow().split("/")[1] || "posts";
-  if (tab === "questions") return questionList();
-  const data = await api(`/posts?offset=${state.offset}`);
-  const cat = state.commCat || "";
-  const items = cat ? data.items.filter((p) => p.category === cat) : data.items;
+// 辨识历史中的旧知音记录继续使用原来的音频和保存接口。
+async function legacySoundResult(id) {
+  if (!state.user) return title("知音辨识结果") + gate("登录后查看声音辨识记录", ["observer"]);
+  const taskId = encodeURIComponent(id);
+  const result = await api("/sound/tasks/" + taskId);
+  const candidates = result.candidateList.map((c, i) => `
+    <div class="cand">
+      <span class="score">${h(c.score)}</span>
+      <span class="names"><strong>${i + 1}. ${h(c.name)}</strong><small class="latin">${h(c.latin)}</small><small>${h(c.note)}</small></span>
+    </div>`).join("");
   return (
-    title("社区", "分享观察笔记与科普内容；发布内容审核通过后公开。", `<button class="btn primary" data-act="new-post">${ico("upload")}发布分享</button>`) +
-    `<div class="chips">${["", "NOTE", "SCIENCE", "IDENTIFY"].map((k) => `<button data-act="comm-cat" data-val="${k}" class="chip ${cat === k ? "on" : ""}">${k ? postCats[k] : "全部"}</button>`).join("")}<a class="chip" href="#community/questions">专家问答</a></div>
-    <div class="post-list">${items.map((p) => `<a class="post-card" href="#post/${p.id}"><span class="tag">${h(postCats[p.category] || p.category)}</span><h2>${h(p.title)}</h2><p>${h(p.body.slice(0, 120))}…</p><small>${h(p.author)} · ${h(p.created)} · 赞 ${p.likes} · 评论 ${p.comments}</small></a>`).join("") || '<p class="empty">还没有公开的分享。</p>'}</div>
-    ${state.user ? `<div class="subbar"><a class="textlink" href="#community/mine">我的发布</a><a class="textlink" href="#community/questions">专家问答</a></div>` : ""}`
-  );
-}
-async function myPostsPage() {
-  if (!state.user) return title("我的发布") + gate("登录后查看自己的帖子", ["observer"]);
-  const items = await api("/my/posts");
-  return (
-    title("我的发布", "含草稿、待审核与被退回的内容。") +
-    `<div class="post-list">${items.map((p) => `<a class="post-card" href="#post/${p.id}"><span class="tag ${p.state_code === "REJECTED" ? "warn" : ""}">${h({ PENDING: "待审核", PUBLISHED: "已发布", REJECTED: "已退回", REMOVED: "已下架", DRAFT: "草稿" }[p.state_code] || p.state_code)}</span><h2>${h(p.title)}</h2>${p.review_note ? `<p class="hint">审核意见：${h(p.review_note)}</p>` : ""}<small>${h(p.created)}</small></a>`).join("") || '<p class="empty">还没有发布过内容。</p>'}</div>`
-  );
-}
-async function postDetail(id) {
-  const p = await api("/posts/" + encodeURIComponent(id));
-  const mine = state.user?.id === p.author_id;
-  return (
-    back("community", "社区") +
-    title(p.title, `${h(p.author)} · ${h(p.created)} · ${h(postCats[p.category] || p.category)}`) +
-    `<section class="panel"><p>${h(p.body)}</p>${p.has_image ? `<img class="post-img" src="/api/posts/${h(p.id)}/image" alt="帖子图片">` : ""}<div class="actions"><button class="btn small" data-act="post-like" data-id="${h(p.id)}">${p.liked ? "已赞" : "点赞"} · ${p.likes}</button>${!mine ? '<button class="btn small" data-act="post-report" data-id="' + h(p.id) + '">举报</button>' : ""}</div></section>
-    <section class="panel mt"><h2>评论（${p.comments.length}）</h2>${state.user ? `<form id="comment-form" data-id="${h(p.id)}" class="form-stack"><label class="field">写下评论<textarea name="body" required maxlength="1000"></textarea></label><button class="btn small">发表评论</button></form>` : '<p class="hint">登录后可评论。</p>'}<ol class="timeline">${p.comments.map((c) => `<li><b>${h(c.author)}</b> <small>${h(c.created)}</small><p>${h(c.body)}</p></li>`).join("") || "<li>还没有评论。</li>"}</ol></section>`
-  );
-}
-function newPostModal() {
-  modal(
-    "发布分享",
-    `<form id="new-post-form" class="form-stack"><label class="field">分类<select name="category"><option value="NOTE">观察笔记</option><option value="SCIENCE">科普分享</option><option value="IDENTIFY">求鉴定</option></select></label><label class="field">标题<input name="title" required maxlength="200"></label><label class="field">正文<textarea name="body" required maxlength="4000"></textarea></label><label class="field">配图（选填）<input type="file" name="file" accept="image/jpeg,image/png"></label><p class="hint">提交后进入待审核，管理员审核通过后公开。</p><button class="btn primary">提交</button></form>`,
-  );
-}
-// —— 毛熙正负责：专家问答列表页 ——
-async function questionList() {
-  const data = await api("/questions");
-  const mine = state.user?.id;
-  const isExpert = state.user?.role === "EXPERT";
-  const isAdmin = state.user?.role === "ADMIN";
-  const items = data.items;
-  return (
-    title("专家问答", "向专家提问，或回答分派给你的问题。", state.user ? `<button class="btn primary" data-act="new-question">${ico("upload")}我要提问</button>` : "") +
-    `<div class="chips"><a class="chip" href="#community/posts">社区动态</a></div>
-    <div class="post-list">${items.map((q) => `<a class="post-card" href="#question/${q.id}"><span class="tag">${h(qStates[q.state_code] || q.state_code)}</span>${isAdmin ? `<span class="tag">${q.expert ? h(q.expert) : "未指定专家"}</span>` : ""}<h2>${h(q.title)}</h2><small>${h(q.asker)} · ${h(q.created)}${q.public_flag ? " · 已公开" : ""}</small></a>`).join("") || '<p class="empty">还没有问题。</p>'}</div>`
-  );
-}
-async function questionDetail(id) {
-  const q = await api("/questions/" + encodeURIComponent(id));
-  const mine = state.user?.id === q.asker_id;
-  const assigned = state.user?.id === q.expert_id;
-  const isAdmin = state.user?.role === "ADMIN";
-  let actions = "";
-  if (isAdmin && ["OPEN", "ASSIGNED"].includes(q.state_code))
-    actions = `<form id="assign-form" data-id="${h(q.id)}" class="form-stack"><label class="field">分派给专家<select name="expertId"><option value="expert">周老师（演示专家）</option></select></label><button class="btn primary">分派</button></form>`;
-  if (assigned && ["ASSIGNED", "REPLIED"].includes(q.state_code))
-    actions = `<form id="qreply-form" data-id="${h(q.id)}" class="form-stack"><label class="field">答复内容<textarea name="body" required maxlength="2000"></textarea></label><button class="btn primary">提交答复</button></form>`;
-  if (mine && q.state_code === "REPLIED")
-    actions = `<form id="qclose-form" data-id="${h(q.id)}" class="form-stack"><label class="checkline"><input type="checkbox" name="publicFlag"> 公开这条问答（帮助其他人）</label><button class="btn primary">确认解决并关闭</button></form>`;
-  return (
-    back("community/questions", "专家问答") +
-    title(q.title, `${h(q.asker)} · ${h(q.created)} · ${h(qStates[q.state_code] || q.state_code)}${q.expert ? " · 专家：" + h(q.expert) : ""}`) +
-    `<section class="panel"><p>${h(q.body)}</p></section>
-    <section class="panel mt"><h2>专家答复</h2><ol class="timeline">${q.replies.map((rp) => `<li><b>${h(rp.author)}</b> <small>${h(rp.created)}</small><p>${h(rp.body)}</p></li>`).join("") || "<li>还没有答复。</li>"}</ol>${actions ? `<div class="mt">${actions}</div>` : ""}</section>`
-  );
-}
-function newQuestionModal() {
-  modal(
-    "向专家提问",
-    `<form id="new-question-form" class="form-stack"><label class="field">标题<input name="title" required maxlength="200" placeholder="例如：如何区分喜鹊和灰喜鹊？"></label><label class="field">问题背景<textarea name="body" required maxlength="2000" placeholder="描述你观察到的细节、时间地点，方便专家判断。"></textarea></label><p class="hint">提交后由管理员分派专家，答复会以站内通知提醒你。</p><button class="btn primary">提交问题</button></form>`,
-  );
-}
-// —— 刘子健负责：知音页（声音上传/播放/模拟辨识） ——
-async function soundPage() {
-  if (!state.user) return title("知音") + gate("登录后使用声音辨识", ["observer"]);
-  const tasks = await api("/sound/tasks");
-  return (
-    title("知音 · 声音辨识", "上传 WAV/MP3 或选演示音频，提交后返回候选鸟类与辨识说明（模拟接口，已标注）。") +
-    `<section class="panel"><h2>上传声音</h2><form id="sound-form" class="form-stack"><label class="field">音频文件<input type="file" name="file" accept="audio/wav,audio/mpeg,audio/webm,.wav,.mp3"></label><div><span class="hint">或者用演示音频</span><div class="chips">${["bird-1", "bird-2", "bird-3"].map((k) => `<button type="button" class="chip" data-act="sound-pick" data-id="${k}">${k}</button>`).join("")}</div></div><audio id="sound-preview" controls class="mt" hidden></audio><button class="btn primary" type="submit">${ico("scan")}提交辨识</button></form></section>
-    <section class="panel mt"><h2>辨识历史</h2><div class="selbar"><span class="hint">已选 ${tasks.filter((t) => state.selIds.has(t.id)).length} 条</span><button class="btn small danger" data-act="sound-batch-del" ${tasks.some((t) => state.selIds.has(t.id)) ? "" : "disabled"}>批量删除</button></div><div class="post-list">${tasks.map((t) => `<div class="post-card"><label class="checkline"><input type="checkbox" data-act="sel-one" data-id="${h(t.id)}"></label><small>${h(t.file_name)} · ${h(t.created)}</small><audio controls src="/api/sound/tasks/${h(t.id)}/audio"></audio><button class="btn small" data-act="sound-detail" data-id="${h(t.id)}">查看候选</button></div>`).join("") || '<p class="empty">还没有辨识记录。</p>'}</div></section>`
+    title("知音辨识结果", result.file_name, '<a class="textlink" href="/identify/history">返回辨识历史</a>') +
+    `<section class="panel">
+      <span class="tag">${h(result.model_name)}</span>
+      <audio controls src="/api/sound/tasks/${taskId}/audio" class="mt"></audio>
+      <div class="mt">${candidates}</div>
+      <div class="actions"><button class="btn primary" data-act="sound-save" data-id="${h(id)}">保存为观察记录</button></div>
+    </section>`
   );
 }
 // —— 蔡元涵负责：个人资料弹窗 ——
@@ -615,108 +548,6 @@ function accountForm(signup = false) {
     `<form class="form-stack" id="account-form" data-signup="${signup}"><label class="field">账号<input name="username" autocomplete="username" required maxlength="32"></label>${signup ? '<label class="field">显示姓名<input name="name" required maxlength="64"></label>' : ""}<label class="field">密码<input type="password" name="password" required ${signup ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}></label><button class="btn primary" type="submit">${signup ? "注册并登录" : "登录"}</button></form><button class="textlink mt" data-act="account" data-signup="${!signup}">${signup ? "已有账号，去登录" : "注册个人观察账号"}</button>`,
   );
 }
-const seedSample = "seed-closeup";
-let chosenFile = null,
-  chosenSample = "",
-  tempUrl = "";
-function dropFile(file) {
-  if (!file) return;
-  if (!/image\/(jpeg|png)/i.test(file.type) && !/\.(jpe?g|png)$/i.test(file.name)) {
-    errorUI(new Error("请选择 JPG 或 PNG 照片"));
-    return;
-  }
-  if (file.size > 10 * 1024 * 1024) {
-    errorUI(new Error("照片超过 10 MB"));
-    return;
-  }
-  chosenFile = file;
-  chosenSample = "";
-  if (tempUrl) URL.revokeObjectURL(tempUrl);
-  tempUrl = URL.createObjectURL(file);
-  updatePick();
-}
-function updatePick() {
-  const src = chosenFile
-    ? tempUrl
-    : chosenSample === seedSample
-      ? "/challenge/seed.jpg"
-      : lookup(chosenSample)?.photo;
-  const view = $("#drop-view");
-  if (!view) return;
-  view.innerHTML = src
-    ? `<img src="${h(src)}" alt="待识别照片"><small>点击更换照片</small>`
-    : `${ico("camera")}<strong>点击选择，或拖入照片</strong><small>JPG / PNG，最大 10 MB</small>`;
-  document
-    .querySelectorAll(".pick-samples button")
-    .forEach((button) => button.classList.toggle("on", button.dataset.id === chosenSample));
-}
-function upload(id = "") {
-  chosenSample = id;
-  chosenFile = null;
-  if (tempUrl) {
-    URL.revokeObjectURL(tempUrl);
-    tempUrl = "";
-  }
-  const observationFields = state.user
-    ? `<label class="field">任务类型<select name="taskType" aria-describedby="task-type-hint">
-        ${Object.entries(taskTypeLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
-      </select></label>
-      <p class="hint" id="task-type-hint">当前各任务类型共用本地 CLIP 物种候选。</p>
-      <label class="field">观察说明（选填）<textarea name="note" maxlength="1200" placeholder="在哪里看到的？有什么特征？"></textarea></label>`
-    : "";
-  modal(
-    "识别自然照片",
-    `<form id="upload-form" class="form-stack"><label class="drop" id="drop"><span id="drop-view"></span><input id="photo-file" type="file" accept="image/jpeg,image/png" aria-label="选择照片"></label><div><span class="hint">或者用公开样片试试</span><div class="pick-samples">${["kingfisher", "ginkgo", "lotus", "hoopoe"].map((k) => `<button type="button" data-act="pick" data-id="${k}"><img src="${lookup(k).photo}" alt="">${h(lookup(k).cn)}</button>`).join("")}<button type="button" data-act="pick" data-id="seed-closeup"><img src="/challenge/seed.jpg" alt="">种子特写</button></div></div>${observationFields}<button class="btn primary" type="submit">${ico("scan")}${state.user ? "开始识别" : "试用识别（不保存）"}</button><p class="hint" id="infer-hint">${state.user ? "照片在本机识别，结果会存入当前账号的观察手记。" : "游客试用仅在本机计算候选，不写入任何业务数据；登录后可保存观察并请专家复核。"}</p></form>`,
-  );
-  updatePick();
-  const drop = $("#drop");
-  drop.ondragover = (e) => {
-    e.preventDefault();
-    drop.classList.add("drag");
-  };
-  drop.ondragleave = () => drop.classList.remove("drag");
-  drop.ondrop = (e) => {
-    e.preventDefault();
-    drop.classList.remove("drag");
-    dropFile(e.dataTransfer.files[0]);
-  };
-  $("#photo-file").onchange = (e) => dropFile(e.target.files[0]);
-}
-async function submitUpload(form) {
-  const file = chosenFile;
-  const sample = chosenSample;
-  const note = form.elements.note?.value || "";
-  const taskType = form.elements.taskType?.value || "GENERAL";
-  if (!file && !sample) throw Error("请先选择一张照片或样图");
-  $("#infer-hint").textContent = "正在本机分析照片…";
-  const fd = new FormData();
-  if (file) {
-    fd.append("file", file);
-  } else if (sample === seedSample) {
-    const response = await fetch("/challenge/seed.jpg");
-    if (!response.ok) throw Error("读取种子样片失败，请重新选择");
-    fd.append("file", await response.blob(), "现场试传.jpg");
-  } else {
-    fd.append("sample", sample);
-  }
-  if (!state.user) {
-    const d = await api("/try", { method: "POST", body: fd });
-    const formEl = $("#upload-form");
-    if (formEl) formEl.outerHTML = trialResult(d);
-    return;
-  }
-  fd.append("taskType", taskType);
-  fd.append(
-    "note",
-    note ||
-      (sample === seedSample ? "种子特写 · 摄影 Douglas Goldman，CC BY-SA，iNaturalist 照片 343545534。" : ""),
-  );
-  const o = await api("/observations", { method: "POST", body: fd });
-  toast("识别完成，观察已保存");
-  if (!$("#dialog").open || form !== $("#upload-form")) return;
-  closeModal();
-  go("obs/" + o.id);
-}
 async function recordList(queue) {
   if (!state.user || (queue && state.user.role !== "EXPERT"))
     return (
@@ -736,8 +567,8 @@ async function recordList(queue) {
     title(
       queue ? "专家复核" : "我的观察",
       queue
-        ? "核对原始照片与候选，留下判断依据，或请观察者补充材料。"
-        : "照片、模型候选和专家答复都保存在同一条记录中。",
+        ? "核对照片或录音与候选，留下判断依据，或请观察者补充材料。"
+        : "照片或录音、识别候选和专家答复都保存在同一条记录中。",
       queue ? "" : `<button class="btn primary" data-act="upload">${ico("upload")}上传照片</button>`,
     ) +
     (data.items.length
@@ -762,7 +593,18 @@ function observation(o) {
   if (expert && o.owner_id === "observer")
     switcher = `<button class="btn" data-act="switch" data-role="observer" data-target="obs/${o.id}">以观察者身份查看 ${ico("arrow")}</button>`;
   const sample = lookup(o.sample_id);
-  const taskTypeLabel = taskTypeLabels[o.task_type] ?? taskTypeLabels.GENERAL;
+  const isSound = Boolean(o.sound_task_id);
+  const taskTypeLabel = isSound ? "声音辨识" : (taskTypeLabels[o.task_type] ?? taskTypeLabels.GENERAL);
+  const media = isSound
+    ? `<h2>观察录音</h2><audio controls class="mt" src="/api/sound/observations/${h(o.id)}/audio"></audio>`
+    : `<img class="detail-img" src="/api/observations/${o.id}/photo" alt="原始观察照片"><p class="caption">${sample ? `教学样片 · ${h(sample.credit)} · <a href="${h(sample.photo_source)}" target="_blank" rel="noreferrer">原图</a>` : "观察者上传的照片"}${o.original_available ? ' · <a href="/api/observations/' + o.id + '/original">下载原文件</a>' : ""}</p>`;
+  const simulatedImage = !isSound && o.model_name?.includes("模拟");
+  const modelLabel = isSound || simulatedImage ? o.model_name : "本地 CLIP";
+  let scoreHint = isSound
+    ? "分值来自知音模拟辨识。"
+    : `分数是图像与物种描述的余弦相似度。候选范围为本地图鉴 ${state.catalog.length} 种。`;
+  if (simulatedImage) scoreHint = "这是演示结果，个体编号或目标数量见观察说明。";
+  const reviewHint = isSound ? "有疑问可以连同录音发给鉴定专家。" : "有疑问可以连同原图发给鉴定专家。";
   return (
     back(expert ? "expert" : "records", expert ? "专家复核" : "我的观察") +
     title(
@@ -770,7 +612,7 @@ function observation(o) {
       `${o.owner_name} · ${o.created}`,
       `<div class="chips"><span class="tag">${h(taskTypeLabel)}</span>${badge(o.state_code)}</div>`,
     ) +
-    `<div class="layout2"><div class="pile"><section class="panel"><img class="detail-img" src="/api/observations/${o.id}/photo" alt="原始观察照片"><p class="caption">${sample ? `教学样片 · ${h(sample.credit)} · <a href="${h(sample.photo_source)}" target="_blank" rel="noreferrer">原图</a>` : "观察者上传的照片"}${o.original_available ? ' · <a href="/api/observations/' + o.id + '/original">下载原文件</a>' : ""}</p>${o.note ? `<h3 class="mt">观察说明</h3><p>${h(o.note)}</p>` : ""}</section><section class="panel"><h2>处理记录</h2><ol class="timeline">${o.events.map((e) => `<li><b>${h(verbs[e.event_type] || e.event_type)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p>${e.has_photo ? `<a target="_blank" href="/api/observations/${o.id}/photo?event=${e.id}"><img src="/api/observations/${o.id}/photo?event=${e.id}" alt="补充照片"></a>` : ""}</li>`).join("")}</ol></section></div><div class="pile"><section class="panel"><div class="section-head"><h2>识别候选</h2><span class="tag">本地 CLIP</span></div>${o.uncertain ? '<div class="notice">这张照片可能超出图鉴范围，或几个候选难以区分。建议补拍细节或请专家复核。</div>' : ""}<div>${o.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint">分数是图像与物种描述的余弦相似度。候选范围为本地图鉴 ${state.catalog.length} 种。</p></section><section class="panel"><h2>专家复核</h2>${o.conclusion_name ? `<p>专家确认物种为 <strong>${h(o.conclusion_name)}</strong>。原始模型候选保留在上方。</p>` : `<p>${h({ SAVED: "有疑问可以连同原图发给鉴定专家。", PENDING: "已送达周老师的复核工作台。", MORE: "请根据处理记录里的意见补材料。", UNRESOLVED: "现有证据尚不足以确认到物种。" }[o.state_code] || "")}</p>`}${actions}${switcher ? `<div class="actions">${switcher}</div>` : ""}</section></div></div>`
+    `<div class="layout2"><div class="pile"><section class="panel">${media}${o.note ? `<h3 class="mt">观察说明</h3><p>${h(o.note)}</p>` : ""}</section><section class="panel"><h2>处理记录</h2><ol class="timeline">${o.events.map((e) => `<li><b>${h(verbs[e.event_type] || e.event_type)}</b> <small>${h(e.actor_name)} · ${h(e.created)}</small><p>${h(e.body)}</p>${e.has_photo ? `<a target="_blank" href="/api/observations/${o.id}/photo?event=${e.id}"><img src="/api/observations/${o.id}/photo?event=${e.id}" alt="补充照片"></a>` : ""}</li>`).join("")}</ol></section></div><div class="pile"><section class="panel"><div class="section-head"><h2>识别候选</h2><span class="tag">${h(modelLabel)}</span></div>${o.uncertain ? '<div class="notice">这张照片可能超出图鉴范围，或几个候选难以区分。建议补拍细节或请专家复核。</div>' : ""}<div>${o.candidates.map((c) => `<a class="cand" href="#species/${c.id}"><img src="${h(c.photo)}" alt=""><span class="names"><strong>${h(c.cn)}</strong><small class="latin">${h(c.latin)}</small></span><span class="score">${Number(c.similarity).toFixed(3)}</span></a>`).join("")}</div><p class="hint">${h(scoreHint)}</p></section><section class="panel"><h2>专家复核</h2>${o.conclusion_name ? `<p>专家确认物种为 <strong>${h(o.conclusion_name)}</strong>。原始模型候选保留在上方。</p>` : `<p>${h({ SAVED: reviewHint, PENDING: "已送达周老师的复核工作台。", MORE: "请根据处理记录里的意见补材料。", UNRESOLVED: "现有证据尚不足以确认到物种。" }[o.state_code] || "")}</p>`}${actions}${switcher ? `<div class="actions">${switcher}</div>` : ""}</section></div></div>`
   );
 }
 // —— 蔡元涵负责：批量删除确认弹窗（统一组件，各列表共用）——
@@ -789,31 +631,14 @@ function confirmBatch(kind, count, note, path, ids) {
     await render();
   };
 }
-async function notices() {
-  if (!state.user) {
-    roles();
-    return;
-  }
-  const list = await api("/notices");
-  modal(
-    "站内通知",
-    list.length
-      ? `<button class="btn small" data-act="notices-read-all">全部标记已读</button>
-        <div class="role-list">${list.map((n) => `<div class="role-card"><button class="role-main" data-act="notice-open" data-id="${n.id}" data-target="obs/${h(n.target_id)}"><span class="tag">${n.is_read ? "已读" : "未读"}</span><span><b>${h(n.body)}</b><small>${h(n.created)}</small></span></button><button class="iconbtn" data-act="notice-del" data-id="${n.id}" aria-label="删除通知">${ico("x")}</button></div>`).join("")}</div>`
-      : '<p class="hint">专家答复及补材料提醒会出现在这里。</p>',
-  );
-}
 // —— 蔡元涵负责：系统概览页（统计卡片、专家申请审核、账号管理、物种档案管理、数据库浏览）——
 async function admin() {
   if (state.user?.role !== "ADMIN") return title("系统概览") + gate("管理员可查看全局数据", ["admin"]);
-  const [d, applies, dbv, acc, pendPosts, reports, qdata, sstats, smp] = await Promise.all([
+  const [d, applies, dbv, acc, sstats, smp] = await Promise.all([
     api("/admin"),
     api("/admin/applies"),
     api(`/admin/db?table=${encodeURIComponent(state.adminDb)}`),
     api(`/admin/accounts?q=${encodeURIComponent(state.adminAccQ)}&offset=${state.adminAccOffset}`),
-    api("/admin/posts"),
-    api("/admin/reports"),
-    api("/questions"),
     api("/samples/stats"),
     api("/samples?offset=0"),
   ]);
@@ -839,9 +664,7 @@ async function admin() {
     <div class="chart-row"><section class="panel chart-card"><h2>近 7 日新增观察</h2>${lineChart(trend)}</section><section class="panel chart-card"><h2>任务状态</h2>${barChart((d.taskStatuses || []).map((s) => ({ label: states[s.state_code] || s.state_code, qty: s.qty })))}</section></div>
     <section class="panel mt"><h2>作业区点位分布</h2><p class="hint">点位坐标来自数据库 field_point 表（WGS84）。点击点位或名称可联动下方明细。</p>${adminMap(d, state.adminArea)}${areaPanel(d, state.adminArea)}</section>
     <section class="panel mt"><h2>专家申请审核</h2>${applies.length ? applies.map((p) => `<div class="apply-row"><div class="names"><strong>${h(p.display_name)} · ${h(p.direction)}</strong><small>${h(p.intro)}</small><small class="hint">${h(p.created)}${p.review_note ? " · 意见：" + h(p.review_note) : ""}</small></div>${p.state_code === "PENDING" ? `<div class="actions"><button class="btn small" data-act="apply-review" data-id="${p.id}" data-approve="1">通过授权</button><button class="btn small" data-act="apply-review" data-id="${p.id}" data-approve="0">退回</button></div>` : `<span class="tag">${p.state_code === "APPROVED" ? "已授权" : "已退回"}</span>`}</div>`).join("") : '<p class="hint">暂无专家申请。注册用户在角色菜单中可提交申请。</p>'}</section>
-    <section class="panel mt"><h2>社区内容审核</h2>${pendPosts.length ? pendPosts.map((p) => `<div class="apply-row"><div class="names"><strong>${h(p.title)} <small class="latin">${h(p.category)} · ${h(p.author)} · ${h(p.created)}</small></strong><a class="textlink" href="#post/${h(p.id)}">查看内容</a></div><div class="actions"><button class="btn small" data-act="post-review" data-id="${h(p.id)}" data-action="APPROVED">通过</button><button class="btn small" data-act="post-review" data-id="${h(p.id)}" data-action="REJECTED">退回</button><button class="btn small danger" data-act="post-review" data-id="${h(p.id)}" data-action="REMOVE">下架</button></div></div>`).join("") : '<p class="hint">暂无待审核的帖子。</p>'}</section>
-    <section class="panel mt"><h2>举报处理</h2>${reports.length ? reports.map((rp) => `<div class="apply-row"><div class="names"><strong>${h(rp.title)}</strong><small>${h(rp.reason)} · ${h(rp.reporter)} · ${h(rp.created)}</small>${rp.state_code === "HANDLED" ? `<small class="hint">已处理：${h(rp.handle_note)}</small>` : ""}</div>${rp.state_code === "PENDING" ? '<div class="actions"><button class="btn small" data-act="report-handle" data-id="' + rp.id + '" data-post="' + h(rp.post_id) + '">处理</button></div>' : `<span class="tag">已处理</span>`}</div>`).join("") : '<p class="hint">暂无举报。</p>'}</section>
-    <section class="panel mt"><h2>专家问题分派</h2>${qdata.items.filter((q) => ["OPEN", "ASSIGNED"].includes(q.state_code)).map((q) => `<div class="apply-row"><div class="names"><strong>${h(q.title)}</strong><small>${h(q.asker)} · ${h(qStates[q.state_code] || q.state_code)}${q.expert ? " · 已分给 " + h(q.expert) : ""}</small></div><div class="actions"><button class="btn small" data-act="q-assign" data-id="${h(q.id)}">${q.expert ? "重新分派" : "分派给专家"}</button></div></div>`).join("") || '<p class="hint">暂无待分派的问题。</p>'}</section>
+    <section class="panel mt"><div class="section-head"><h2>社区审核</h2><a class="btn small" href="/community/moderation">进入社区审核</a></div></section>
     <section class="panel mt"><h2>样本管理</h2><div class="metric-grid">${[["样本总数", sstats.total], ["待鉴定", sstats.pending]].map((v) => `<div class="panel stat"><small>${v[0]}</small><b>${v[1]}</b></div>`).join("")}</div><form id="sample-form" class="form-stack mt"><div class="two-fields"><label class="field">物种（空=待鉴定）<select name="species"><option value="">待鉴定</option>${state.catalog.map((s) => `<option value="${s.id}">${h(s.cn)}</option>`).join("")}</select></label><label class="field">介质<select name="media"><option value="IMAGE">图像</option><option value="AUDIO">音频</option></select></label></div><label class="field">来源<select name="source"><option>识别</option><option>观察</option><option>录入</option></select></label><label class="field">文件<input type="file" name="file" required></label><button class="btn primary">上传样本</button></form><div class="selbar mt"><span class="hint">已选 ${(state.adminSamples || []).filter((x) => state.selIds.has(x.id)).length} 条</span><button class="btn small danger" data-act="samples-batch-del" ${(state.adminSamples || []).some((x) => state.selIds.has(x.id)) ? "" : "disabled"}>批量删除</button></div><div class="acc-list">${(state.adminSamples || []).map((x) => `<div class="acc-row"><label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(x.id)}" ${state.selIds.has(x.id) ? "checked" : ""}></label><span class="names"><strong>${x.cn ? h(x.cn) : "待鉴定"}</strong><small>${h(x.media_type)} · ${h(x.source_type)} · ${h(x.created)}</small></span>${x.has_file ? `<a class="textlink" href="/api/samples/${h(x.id)}/file" target="_blank">查看/播放</a>` : '<span class="tag">无文件</span>'}</div>`).join("") || '<p class="hint">暂无样本。</p>'}</div></section>
     <section class="panel mt"><div class="section-head"><h2>账号管理</h2><label class="search">${ico("search")}<input id="acc-search" type="search" placeholder="搜索账号或姓名，回车查询" value="${h(state.adminAccQ)}"></label></div><div class="selbar"><span class="hint">已选 ${acc.items.filter((x) => state.selIds.has(x.id)).length} 个</span><button class="btn small danger" data-act="batch-del" data-kind="账号" data-path="/api/admin/accounts/batch-delete" data-note="删除后账号无法登录，其历史记录保留；不能删除最后一个有效超级管理员。" ${acc.items.some((x) => state.selIds.has(x.id)) ? "" : "disabled"}>批量删除</button></div><div class="acc-list">${acc.items.map((row) => `<div class="acc-row"><label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(row.id)}" ${state.selIds.has(row.id) ? "checked" : ""} aria-label="选择账号"></label><span class="names"><strong>${h(row.display_name)} <small class="latin">${h(row.username)}</small></strong><small>${h(roleName[row.role_code] || row.role_code)} · ${h(row.org_code)} · ${h(row.created)}</small></span>${row.deleted ? '<span class="tag">已删除</span>' : row.disabled ? '<span class="tag warn">已停用</span>' : ""}<button class="btn small" data-act="acc-toggle" data-id="${h(row.id)}" data-disabled="${row.disabled}" ${row.deleted ? "disabled" : ""}>${row.disabled ? "恢复" : "停用"}</button><button class="btn small" data-act="acc-reset" data-id="${h(row.id)}" ${row.deleted ? "disabled" : ""}>重置密码</button><button class="btn small danger" data-act="acc-del-one" data-id="${h(row.id)}" ${row.deleted ? "disabled" : ""}>删除</button></div>`).join("") || '<p class="hint">没有匹配的账号。</p>'}</div><div class="subbar"><span class="hint">共 ${acc.total} 个账号</span>${state.adminAccOffset ? '<button class="chip" data-act="acc-prev">上一页</button>' : ""}${acc.total > state.adminAccOffset + 20 ? '<button class="chip" data-act="acc-next">下一页</button>' : ""}</div></section>
     <section class="panel mt"><div class="section-head"><h2>物种档案管理</h2><span class="hint">逻辑删除，历史候选与观察不受影响</span></div><div class="selbar"><span class="hint">已选 ${state.catalog.filter((s) => state.selIds.has(s.id)).length} 种</span><button class="btn small danger" data-act="batch-del" data-kind="物种档案" data-path="/api/admin/species/batch-delete" data-note="删除后物种不再出现在图鉴与分类目录，已产生的识别候选与观察记录保留。" ${state.catalog.some((s) => state.selIds.has(s.id)) ? "" : "disabled"}>批量删除</button></div><div class="acc-list">${state.catalog.map((s) => `<div class="acc-row"><label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(s.id)}" ${state.selIds.has(s.id) ? "checked" : ""} aria-label="选择物种"></label><img class="acc-img" src="${h(s.photo)}" alt=""><span class="names"><strong>${h(s.cn)} <small class="latin">${h(s.latin)}</small></strong><small>${h(s.kind)} · ${h(s.family)}</small></span><a class="textlink" href="#species/${h(s.id)}">查看档案</a></div>`).join("")}</div></section>
@@ -871,19 +694,23 @@ async function render() {
         html = await favoritesPage();
         break;
       case "community":
-        html = id === "mine" ? await myPostsPage() : await communityPage();
-        break;
+        location.replace("/community" + (id === "mine" || id === "questions" ? "/" + id : ""));
+        return;
       case "post":
-        html = await postDetail(id);
-        break;
+        location.replace(id ? "/community/posts/" + encodeURIComponent(id) : "/community");
+        return;
       case "question":
-        html = await questionDetail(id);
-        break;
+        location.replace(id ? "/community/questions/" + encodeURIComponent(id) : "/community/questions");
+        return;
       case "ke":
         html = await knowledgeEntityPage(id);
         break;
       case "sound":
-        html = await soundPage();
+        if (!id) {
+          location.replace("/identify/upload#sound");
+          return;
+        }
+        html = await legacySoundResult(id);
         break;
       case "taxonomy":
         html = await taxonomyPage();
@@ -958,26 +785,11 @@ document.addEventListener("click", (e) => {
       case "account":
         accountForm(b.dataset.signup === "true");
         break;
-      case "notices":
-        await notices();
+      case "upload": {
+        const sample = b.dataset.id;
+        location.assign(sample ? "/identify/upload?sample=" + encodeURIComponent(sample) : "/identify/upload");
         break;
-      case "notice-open":
-        await post("/notices/" + b.dataset.id + "/read");
-        await refresh();
-        closeModal();
-        go(b.dataset.target);
-        break;
-      case "upload":
-        upload(b.dataset.id || "");
-        break;
-      case "pick":
-        chosenFile = null;
-        $("#photo-file").value = "";
-        if (tempUrl) URL.revokeObjectURL(tempUrl);
-        tempUrl = "";
-        chosenSample = b.dataset.id;
-        updatePick();
-        break;
+      }
       case "filter":
         state.filter = b.dataset.val;
         await render();
@@ -1035,46 +847,11 @@ document.addEventListener("click", (e) => {
       case "profile":
         profileModal();
         break;
-      case "new-post":
-        newPostModal();
-        break;
-      case "new-question":
-        newQuestionModal();
-        break;
-      case "comm-cat":
-        state.commCat = b.dataset.val;
-        await render();
-        break;
-      case "post-like":
-        await post(`/posts/${b.dataset.id}/like`);
-        await render();
-        break;
-      case "post-report":
-        modal(
-          "举报帖子",
-          `<form id="report-form" data-id="${h(b.dataset.id)}" class="form-stack"><label class="field">举报原因<textarea name="reason" required maxlength="400" placeholder="例如：内容与事实不符、侵犯隐私等"></textarea></label><button class="btn danger">提交举报</button></form>`,
-        );
-        break;
-      case "sound-pick":
-        state.soundSample = b.dataset.id;
-        const pv = $("#sound-preview");
-        if (pv) {
-          pv.src = "/audio/" + b.dataset.id + ".wav";
-          pv.hidden = false;
-        }
-        $("#sound-form")?.querySelector('input[name="file"]') && ($("#sound-form").querySelector('input[name="file"]').value = "");
-        break;
-      case "sound-detail":
-        const sd = await api("/sound/tasks/" + encodeURIComponent(b.dataset.id));
-        modal(
-          "辨识结果",
-          `<span class="tag">${h(sd.model_name)}</span><audio controls src="/api/sound/tasks/${h(sd.id)}/audio" class="mt"></audio><div class="mt">${sd.candidateList.map((c, i) => `<div class="cand"><span class="score">${c.score}</span><span class="names"><strong>${i + 1}. ${h(c.name)}</strong><small class="latin">${h(c.latin)}</small><small>${h(c.note)}</small></span></div>`).join("")}</div><p class="hint mt">以上为可重复验证的模拟辨识结果，用于演示知音业务流程。</p>`,
-        );
-        break;
-      case "sound-batch-del": {
-        const ids = [...state.selIds];
-        if (!ids.length) return;
-        confirmBatch("声音辨识记录", ids.length, "删除后不再显示。", "/sound/tasks/batch-delete", ids);
+      case "sound-save": {
+        const id = encodeURIComponent(b.dataset.id);
+        const observation = await post("/sound/tasks/" + id + "/save-observation");
+        toast("已保存到我的观察");
+        go("obs/" + observation.id);
         break;
       }
       case "refresh-db":
@@ -1099,17 +876,6 @@ document.addEventListener("click", (e) => {
         if (fn) await fn();
         break;
       }
-      case "notice-del":
-        await post("/notices/batch-delete", { ids: [b.dataset.id] });
-        toast("通知已删除");
-        await notices();
-        break;
-      case "notices-read-all":
-        await post("/notices/read-all");
-        await refresh();
-        header(pathNow().split("/")[0]);
-        await notices();
-        break;
       case "acc-toggle":
         await post(`/admin/accounts/${b.dataset.id}/toggle`, { disabled: b.dataset.disabled !== "true" });
         toast(b.dataset.disabled === "true" ? "账号已恢复" : "账号已停用");
@@ -1122,25 +888,6 @@ document.addEventListener("click", (e) => {
         toast("密码已重置");
         break;
       }
-      case "post-review": {
-        const note = b.dataset.action === "APPROVED" ? "" : window.prompt("审核意见（可空）") || "";
-        await post(`/admin/posts/${b.dataset.id}/review`, { action: b.dataset.action, note });
-        toast("审核完成");
-        await render();
-        break;
-      }
-      case "report-handle": {
-        const note = window.prompt("处理意见（可空）") || "";
-        await post(`/admin/reports/${b.dataset.id}/handle`, { action: "REMOVE", note });
-        toast("举报已处理");
-        await render();
-        break;
-      }
-      case "q-assign":
-        await post(`/questions/${b.dataset.id}/assign`, { expertId: "expert" });
-        toast("已分派给专家");
-        await render();
-        break;
       case "samples-batch-del": {
         const ids = [...state.selIds];
         if (!ids.length) return;
@@ -1237,56 +984,6 @@ document.addEventListener("submit", (e) => {
         closeModal();
         await render();
         return;
-      case "new-post-form": {
-        const fd = new FormData(form);
-        await api("/posts", { method: "POST", body: fd });
-        toast("已提交审核，通过后公开");
-        closeModal();
-        go("community/mine");
-        return;
-      }
-      case "comment-form":
-        await post(`/posts/${id}/comments`, values);
-        toast("评论已发表");
-        break;
-      case "report-form":
-        await post(`/posts/${id}/report`, values);
-        toast("举报已提交，管理员会审核处理");
-        closeModal();
-        await render();
-        return;
-      case "new-question-form":
-        await post("/questions", values);
-        toast("问题已提交，等待管理员分派");
-        closeModal();
-        await render();
-        return;
-      case "assign-form":
-        await post(`/questions/${id}/assign`, values);
-        toast("已分派");
-        break;
-      case "qreply-form":
-        await post(`/questions/${id}/reply`, values);
-        toast("答复已发送");
-        break;
-      case "qclose-form":
-        await post(`/questions/${id}/close`, { publicFlag: !!values.publicFlag });
-        toast("问题已关闭");
-        break;
-      case "sound-form": {
-        const fd = new FormData();
-        const f = form.elements.file.files[0];
-        if (f) fd.append("file", f);
-        else if (state.soundSample) fd.append("sample", state.soundSample);
-        else throw Error("请先选择音频文件或演示音频");
-        const d = await api("/sound/identify", { method: "POST", body: fd });
-        modal(
-          "辨识结果",
-          `<span class="tag">${h(d.model_name)}</span><audio controls src="/api/sound/tasks/${h(d.id)}/audio" class="mt"></audio><div class="mt">${d.candidateList.map((c, i) => `<div class="cand"><span class="score">${c.score}</span><span class="names"><strong>${i + 1}. ${h(c.name)}</strong><small class="latin">${h(c.latin)}</small><small>${h(c.note)}</small></span></div>`).join("")}</div>`,
-        );
-        await render();
-        return;
-      }
       case "qa-form": {
         // 岳家齐：智能问答提交
         const result = await post("/chat", { question: values.question });
@@ -1305,9 +1002,6 @@ document.addEventListener("submit", (e) => {
         await refresh();
         closeModal();
         go("home");
-        return;
-      case "upload-form":
-        await submitUpload(form);
         return;
       case "request-form":
         await post("/observations/" + id + "/request", values);

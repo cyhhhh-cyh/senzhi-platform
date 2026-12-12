@@ -119,6 +119,23 @@ CREATE TABLE IF NOT EXISTS sound_task (
  candidates VARCHAR(1000) NOT NULL, model_name VARCHAR(80) NOT NULL, uncertain BOOLEAN NOT NULL,
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
+ALTER TABLE observation ADD COLUMN IF NOT EXISTS sound_task_id VARCHAR(50) REFERENCES sound_task(id);
+
+-- JSP 识图与知音：任务保存处理状态，观察记录继续使用项目已有的表。
+CREATE TABLE IF NOT EXISTS identify_task (
+ id VARCHAR(50) PRIMARY KEY,
+ owner_id VARCHAR(50) NOT NULL REFERENCES account(id),
+ task_type VARCHAR(20) NOT NULL, file_name VARCHAR(200) NOT NULL, mime VARCHAR(30) NOT NULL,
+ media_data BLOB, sample_id VARCHAR(50), note VARCHAR(1200) NOT NULL,
+ status_code VARCHAR(20) NOT NULL, error_message VARCHAR(250), attempt_id VARCHAR(50),
+ result_json CLOB, sound_task_id VARCHAR(50) REFERENCES sound_task(id),
+ observation_id VARCHAR(50) REFERENCES observation(id),
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+ALTER TABLE identify_task ADD COLUMN IF NOT EXISTS history_hidden BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_identify_owner ON identify_task(owner_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_identify_observation ON identify_task(observation_id);
 
 -- ============ 专家问答（毛熙正） ============
 -- 状态：OPEN 待分配 → ASSIGNED 已分派 → REPLIED 已答复 → CLOSED 已关闭（拒绝接收回到 OPEN）
@@ -148,6 +165,7 @@ CREATE TABLE IF NOT EXISTS post_comment (
  post_id VARCHAR(50) NOT NULL REFERENCES post(id), author_id VARCHAR(50) NOT NULL REFERENCES account(id),
  body VARCHAR(1000) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE post_comment ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE;
 -- 点赞：帖子+用户组合主键，每个用户对同一帖子只能一条有效点赞
 CREATE TABLE IF NOT EXISTS post_like (
  post_id VARCHAR(50) NOT NULL REFERENCES post(id), user_id VARCHAR(50) NOT NULL REFERENCES account(id),

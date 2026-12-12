@@ -4,14 +4,12 @@ import static cn.senzhi.Accounts.bad;
 import static cn.senzhi.Accounts.require;
 import static cn.senzhi.Accounts.text;
 
+import cn.senzhi.identify.SoundRecognitionService;
 import jakarta.servlet.http.HttpServletRequest;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -31,50 +29,22 @@ import org.springframework.web.multipart.MultipartFile;
  *
  * 任务书允许“可重复验证的模拟接口”：本模块用预置样例返回预设候选，
  * 界面上明确标注“模拟辨识”，真实声谱分析列为扩展功能。
- * 流程：上传/选样 → 试听 → 提交辨识 → 查看候选（鸟类，含分值）→ 历史查询。
+ * 流程：上传/选样 → 试听 → 提交辨识 → 查看候选 → 保存为观察记录。
  */
 @RestController
 @RequestMapping("/api/sound")
 public class SoundApi {
 
   private final JdbcTemplate db;
+  private final ObservationService observations;
+  private final SoundRecognitionService sounds;
 
-  public SoundApi(JdbcTemplate db) {
+  public SoundApi(JdbcTemplate db, ObservationService observations, SoundRecognitionService sounds) {
     this.db = db;
+    this.observations = observations;
+    this.sounds = sounds;
   }
 
-  /** 三个内置演示音频对应的“模拟辨识结果”（bird-1/2/3 各一行）。 */
-  private static final String[][] PRESET_CANDIDATES = {
-    {"白头鹎|Pycnonotus sinensis|0.86|鸣声清脆多音节，常在城市绿地出现", "麻雀|Passer montanus|0.71|短促唧喳声", "普通翠鸟|Alcedo atthis|0.58|尖锐单音节哨音"},
-    {"普通翠鸟|Alcedo atthis|0.84|短促尖锐的哨声", "白头鹎|Pycnonotus sinensis|0.69|鸣声多音节", "家燕|Hirundo rustica|0.55|轻快颤音"},
-    {"家燕|Hirundo rustica|0.87|轻快而细碎的颤音", "麻雀|Passer montanus|0.66|短促唧喳", "戴胜|Upupa epops|0.53|低沉的“呼—呼”声"},
-  };
-
-  /** 把候选数组拼成 JSON 字符串存库。 */
-  private static String candidatesJson(String[] arr) {
-    StringBuilder sb = new StringBuilder("[");
-    for (int i = 0; i < arr.length; i++) {
-      if (i > 0) {
-        sb.append(",");
-      }
-      sb.append("{\"name\":\"")
-          .append(arr[i].split("\\|")[0])
-          .append("\",\"latin\":\"")
-          .append(arr[i].split("\\|")[1])
-          .append("\",\"score\":")
-          .append(arr[i].split("\\|")[2])
-          .append(",\"note\":\"")
-          .append(arr[i].split("\\|")[3])
-          .append("\"}");
-    }
-    sb.append("]");
-    return sb.toString();
-  }
-
-  /**
-   * 提交辨识：支持上传音频文件（WAV/MP3/WebM，≤10MB）或选内置演示音频。
-   * 上传的文件按内容哈希映射到一组预设结果（可重复验证），并标注模拟。
-   */
   @PostMapping("/identify")
   @Transactional
   @Audited("声音辨识")
@@ -83,71 +53,7 @@ public class SoundApi {
       @RequestParam(required = false) MultipartFile file,
       @RequestParam(required = false) String sample) {
     Accounts.Actor actor = require(r);
-    boolean hasFile = file != null && !file.isEmpty();
-    if (!hasFile && (sample == null || sample.isBlank())) {
-      throw bad("请上传音频或选择演示音频");
-    }
-    if (hasFile && sample != null && !sample.isBlank()) {
-      throw bad("上传音频和演示音频只能选一个");
-    }
-
-    byte[] data;
-    String mime;
-    String fileName;
-    String presetKey;
-    try {
-      if (!hasFile) {
-        // 内置演示音频
-        if (!List.of("bird-1", "bird-2", "bird-3").contains(sample)) {
-          throw bad("未知的演示音频");
-        }
-        try (InputStream in = new ClassPathResource("static/audio/" + sample + ".wav").getInputStream()) {
-          data = in.readAllBytes();
-        }
-        mime = "audio/wav";
-        fileName = sample + ".wav";
-        presetKey = sample;
-      } else {
-        // 校验类型与大小
-        String contentType = file.getContentType() == null ? "" : file.getContentType();
-        String name = file.getOriginalFilename() == null ? "audio" : file.getOriginalFilename().toLowerCase();
-        boolean okType =
-            contentType.contains("wav") || contentType.contains("mpeg")
-                || contentType.contains("webm") || name.endsWith(".wav")
-                || name.endsWith(".mp3") || name.endsWith(".webm");
-        if (!okType) {
-          throw bad("请上传 WAV、MP3 或 WebM 音频");
-        }
-        if (file.getSize() > 10 * 1024 * 1024L) {
-          throw bad("音频超过 10 MB");
-        }
-        data = file.getBytes();
-        mime = contentType.isBlank() ? "audio/wav" : contentType;
-        fileName = file.getOriginalFilename() == null ? "upload" : file.getOriginalFilename();
-        // 模拟接口：按内容哈希选一组预设结果，保证同一文件结果可重复
-        int hash = 0;
-        for (byte b : data) {
-          hash = (hash * 31 + b) & 0x7fffffff;
-        }
-        presetKey = "bird-" + ((hash % 3) + 1);
-      }
-    } catch (java.io.IOException e) {
-      throw bad("音频无法读取");
-    }
-
-    String[] preset = PRESET_CANDIDATES[Integer.parseInt(presetKey.substring(5)) - 1];
-    String id = UUID.randomUUID().toString();
-    db.update(
-        "insert into sound_task(id,owner_id,audio_data,mime,file_name,candidates,model_name,uncertain)"
-            + " values(?,?,?,?,?,?,?,?)",
-        id,
-        actor.getId(),
-        data,
-        mime,
-        text(fileName, 200),
-        candidatesJson(preset),
-        "模拟接口（演示样例，非真实声谱分析）",
-        false);
+    String id = sounds.identify(actor, sounds.read(file, sample));
     return buildDetail(id, actor);
   }
 
@@ -182,16 +88,14 @@ public class SoundApi {
       throw Accounts.missing();
     }
     Map<String, Object> out = new LinkedHashMap<>(rows.get(0));
-    // 把候选 JSON 字符串解析成数组，方便前端渲染
-    try {
-      out.put(
-          "candidateList",
-          new com.fasterxml.jackson.databind.ObjectMapper()
-              .readValue((String) out.get("candidates"), List.class));
-    } catch (Exception e) {
-      out.put("candidateList", new ArrayList<>());
-    }
+    out.put("candidateList", sounds.readCandidates((String) out.get("candidates")));
     return out;
+  }
+
+  @PostMapping("/tasks/{id}/save-observation")
+  @Audited("保存声音观察")
+  public Map<String, String> saveObservation(HttpServletRequest r, @PathVariable String id) {
+    return Map.of("id", sounds.saveObservation(require(r), id));
   }
 
   /** 播放音频（浏览器 <audio> 直接引用）。 */
@@ -203,6 +107,19 @@ public class SoundApi {
             "select audio_data,mime from sound_task where id=? and owner_id=? and deleted=false",
             id,
             actor.getId());
+    return audioResponse(rows);
+  }
+
+  /** 能查看观察详情的用户可以播放该观察关联的音频。 */
+  @GetMapping("/observations/{id}/audio")
+  public ResponseEntity<byte[]> observationAudio(HttpServletRequest r, @PathVariable String id) {
+    Map<String, Object> observation = observations.visible(id, require(r));
+    List<Map<String, Object>> rows = db.queryForList(
+        "select audio_data,mime from sound_task where id=?", observation.get("sound_task_id"));
+    return audioResponse(rows);
+  }
+
+  private ResponseEntity<byte[]> audioResponse(List<Map<String, Object>> rows) {
     if (rows.isEmpty()) {
       throw Accounts.missing();
     }

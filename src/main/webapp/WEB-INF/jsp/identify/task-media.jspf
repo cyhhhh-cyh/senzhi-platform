@@ -1,0 +1,18 @@
+<%@ page pageEncoding="UTF-8" %>
+<c:url var="mediaUrl" value="/identify/tasks/${task.id}/media"/>
+<c:choose>
+  <c:when test="${task.sound}">
+    <audio controls preload="metadata" src="${mediaUrl}">浏览器不支持播放此录音。</audio>
+  </c:when>
+  <c:otherwise>
+    <div class="identify-photo">
+      <img src="${mediaUrl}" alt="本次任务的原始图片">
+      <c:forEach var="box" items="${result.boxes}" varStatus="row">
+        <span class="identify-box" aria-hidden="true"
+              style="left:${box.x}%;top:${box.y}%;width:${box.width}%;height:${box.height}%">
+          ${row.count}
+        </span>
+      </c:forEach>
+    </div>
+  </c:otherwise>
+</c:choose>

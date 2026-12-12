@@ -1,0 +1,276 @@
+body {
+  max-width: 960px;
+  margin: 24px auto;
+  padding: 0 16px;
+  background: #f7f8f6;
+  color: #202821;
+  font: 16px/1.5 Arial, "Microsoft YaHei", sans-serif;
+}
+
+nav {
+  padding-bottom: 12px;
+  border-bottom: 1px solid #d7ded7;
+}
+
+nav a, .actions a {
+  display: inline-block;
+  margin-right: 12px;
+  color: #305847;
+}
+
+section {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid #d7ded7;
+  border-radius: 4px;
+  background: #fff;
+}
+
+section h2:first-child {
+  margin-top: 0;
+}
+
+.identify-upload-page > h1 {
+  margin: 22px 0 18px;
+  font-size: 1.8rem;
+  line-height: 1.25;
+}
+
+.identify-upload-page .identify-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.identify-upload-page .identify-nav a {
+  margin: 0;
+  font-size: 0.9rem;
+  text-underline-offset: 3px;
+}
+
+.upload-forms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.upload-forms > section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 18px;
+  border-radius: 8px;
+}
+
+.upload-forms > section:only-child {
+  grid-column: 1 / -1;
+}
+
+.upload-forms h2 {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+}
+
+.upload-hint {
+  margin: 0 0 16px;
+  color: #505e54;
+  font-size: 0.875rem;
+}
+
+.upload-forms form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.upload-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.upload-options label {
+  flex: 1 1 128px;
+  min-width: 0;
+}
+
+.upload-forms label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.upload-forms input[type="file"], .upload-forms select, .upload-forms textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  box-sizing: border-box;
+  border: 1px solid #bfcac3;
+  border-radius: 5px;
+  background: #fff;
+  color: #202821;
+  font: inherit;
+  font-weight: 400;
+}
+
+.upload-forms select, .upload-forms textarea {
+  padding: 8px 10px;
+}
+
+.upload-forms input::file-selector-button {
+  margin-right: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-right: 1px solid #bfcac3;
+  background: #eef2ee;
+  color: #305847;
+  font: inherit;
+  cursor: pointer;
+}
+
+.upload-forms textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.upload-forms button {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 8px 16px;
+  border-radius: 6px;
+}
+
+.upload-forms .actions {
+  margin-bottom: 14px;
+}
+
+@media (max-width: 700px) {
+  .upload-forms {
+    grid-template-columns: 1fr;
+  }
+}
+
+.trial-candidates li {
+  margin: 8px 0;
+}
+
+.trial-candidates a {
+  color: #305847;
+}
+
+.trial-candidates img {
+  width: 48px;
+  height: 48px;
+  margin-right: 6px;
+  vertical-align: middle;
+  object-fit: cover;
+}
+
+label, audio {
+  display: block;
+  margin: 10px 0;
+}
+
+input[type="file"], select, textarea, audio {
+  max-width: 100%;
+}
+
+select, textarea, button {
+  font: inherit;
+}
+
+textarea {
+  display: block;
+  width: min(100%, 28em);
+  box-sizing: border-box;
+}
+
+button {
+  padding: 5px 12px;
+  border: 1px solid #305847;
+  border-radius: 4px;
+  background: #305847;
+  color: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.delete-button {
+  border-color: #86423c;
+  background: #fff;
+  color: #86423c;
+}
+
+.notice {
+  color: #a00000;
+}
+
+.identify-photo {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.identify-photo img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.identify-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #c00000;
+  color: #c00000;
+  pointer-events: none;
+}
+
+table {
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+
+th, td {
+  border: 1px solid #d7ded7;
+  padding: 6px 9px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.history-table {
+  width: 100%;
+}
+
+.history-table th {
+  background: #eef2ee;
+  text-align: left;
+}
+
+.history-table a {
+  overflow-wrap: anywhere;
+  color: #305847;
+}
+
+.check-label {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.history-actions, .history-message {
+  margin: 0 0 12px;
+}
+
+.history-actions span {
+  margin-left: 8px;
+  color: #505950;
+}

@@ -1,0 +1,341 @@
+package cn.senzhi.identify;
+
+import static cn.senzhi.Accounts.bad;
+import static cn.senzhi.Accounts.conflict;
+import static cn.senzhi.Accounts.missing;
+import static cn.senzhi.Accounts.text;
+
+import cn.senzhi.Accounts;
+import cn.senzhi.ClipClassifier;
+import cn.senzhi.ObservationService;
+import cn.senzhi.PhotoService;
+import cn.senzhi.store.IdentifyTaskMapper;
+import cn.senzhi.store.NatureMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+/** 管理 JSP 识图和知音的任务，保存观察时调用项目已有服务。 */
+@Service
+public class IdentifyService {
+  private static final Logger log = LoggerFactory.getLogger(IdentifyService.class);
+  private static final Set<String> IMAGE_TYPES = Set.of("ANIMAL", "PLANT", "INDIVIDUAL", "COUNT");
+  private static final List<String> INDIVIDUAL_SAMPLES = List.of("kingfisher", "hoopoe", "mallard");
+
+  private final JdbcTemplate db;
+  private final IdentifyTaskMapper tasks;
+  private final NatureMapper catalog;
+  private final PhotoService photos;
+  private final ClipClassifier classifier;
+  private final SoundRecognitionService sounds;
+  private final ObservationService observations;
+  private final TransactionTemplate transactions;
+  private final ObjectMapper json;
+
+  public IdentifyService(JdbcTemplate db, IdentifyTaskMapper tasks, NatureMapper catalog,
+      PhotoService photos, ClipClassifier classifier, SoundRecognitionService sounds,
+      ObservationService observations, TransactionTemplate transactions, ObjectMapper json) {
+    this.db = db;
+    this.tasks = tasks;
+    this.catalog = catalog;
+    this.photos = photos;
+    this.classifier = classifier;
+    this.sounds = sounds;
+    this.observations = observations;
+    this.transactions = transactions;
+    this.json = json;
+  }
+
+  /** 游客试用只计算候选，从图鉴读取物种信息。 */
+  public Map<String, Object> trial(MultipartFile file, String sample) {
+    PhotoService.Photo photo = "seed-closeup".equals(sample) && (file == null || file.isEmpty())
+        ? photos.readSeedSample() : photos.read(file, sample);
+    ClipClassifier.Result result = classifier.predict(photo.getPixels());
+    List<Map<String, Object>> candidates = new ArrayList<>();
+    for (ClipClassifier.Match match : result.getCandidates()) {
+      Map<String, Object> species = catalog.species(match.getId());
+      if (species != null) {
+        Map<String, Object> candidate = new LinkedHashMap<>(species);
+        candidate.put("similarity", match.getSimilarity());
+        candidates.add(candidate);
+      }
+    }
+    return Map.of("model", ClipClassifier.NAME, "uncertain", result.isUncertain(),
+        "trial", true, "candidates", candidates);
+  }
+
+  public String upload(Accounts.Actor actor, String type, MultipartFile file, String sample, String note) {
+    if ("SOUND".equals(type)) {
+      SoundRecognitionService.Audio audio = sounds.read(file, sample);
+      return createTask(actor, type, audio.fileName(), audio.mime(), audio.data(), audio.sample(), note);
+    }
+    if (!IMAGE_TYPES.contains(type)) {
+      throw bad("请选择一个识别任务类型");
+    }
+    if ("seed-closeup".equals(sample) && (file == null || file.isEmpty())) {
+      PhotoService.Photo photo = photos.readSeedSample();
+      String description = text(note, 1200);
+      if (description.isBlank()) {
+        description = "种子特写 · 摄影 Douglas Goldman，CC BY-SA，iNaturalist 照片 343545534。";
+      }
+      return createTask(actor, type, "种子特写.jpg", photo.getMime(), photo.getOriginal(), null,
+          description);
+    }
+    PhotoService.Photo photo = photos.read(file, sample);
+    String fileName = photo.getSample() == null
+        ? text(file.getOriginalFilename(), 200) : photo.getSample() + ".jpg";
+    return createTask(actor, type, fileName, photo.getMime(), photo.getOriginal(), photo.getSample(), note);
+  }
+
+  private String createTask(Accounts.Actor actor, String type, String fileName, String mime,
+      byte[] data, String sample, String note) {
+    String id = UUID.randomUUID().toString();
+    db.update("""
+        insert into identify_task(id,owner_id,task_type,file_name,mime,media_data,sample_id,note,status_code)
+        values(?,?,?,?,?,?,?,?,'PENDING')
+        """, id, actor.getId(), type, fileName.isBlank() ? "上传的文件" : fileName, mime, data, sample,
+        text(note, 1200));
+    return id;
+  }
+
+  public IdentifyTask detail(String id, Accounts.Actor actor) {
+    IdentifyTask task = tasks.find(id);
+    if (task == null) {
+      throw missing();
+    }
+    if (!task.getOwnerId().equals(actor.getId())) {
+      if (task.getObservationId() == null) {
+        throw missing();
+      }
+      observations.visible(task.getObservationId(), actor);
+    }
+    return task;
+  }
+
+  private IdentifyTask ownTask(String id, Accounts.Actor actor) {
+    IdentifyTask task = tasks.find(id);
+    if (task == null || !task.getOwnerId().equals(actor.getId())) {
+      throw missing();
+    }
+    return task;
+  }
+
+  @Transactional
+  public int removeHistory(Accounts.Actor actor, List<String> taskIds, List<String> soundIds) {
+    int count = taskIds.size() + soundIds.size();
+    if (count == 0) {
+      throw bad("请先勾选要删除的辨识记录");
+    }
+    if (count > 20) {
+      throw bad("一次最多删除本页的 20 条辨识记录");
+    }
+    int removed = 0;
+    if (!taskIds.isEmpty()) {
+      removed = tasks.hideHistory(actor.getId(), taskIds);
+    }
+    if (!soundIds.isEmpty()) {
+      removed += tasks.hideLegacySoundHistory(actor.getId(), soundIds);
+    }
+    return removed;
+  }
+
+  public byte[] media(IdentifyTask task) {
+    return db.queryForObject("""
+        select coalesce(t.media_data,s.audio_data,o.original_data) as media
+        from identify_task t
+        left join sound_task s on s.id=t.sound_task_id
+        left join observation o on o.id=t.observation_id
+        where t.id=?
+        """, (rs, row) -> rs.getBytes("media"), task.getId());
+  }
+
+  /** 先提交“处理中”，再推理。超过五分钟的处理可重新开始。 */
+  public void run(String id, Accounts.Actor actor) {
+    IdentifyTask task = ownTask(id, actor);
+    String attempt = UUID.randomUUID().toString();
+    int started = db.update("""
+        update identify_task set status_code='RUNNING',attempt_id=?,error_message=null,
+          updated_at=current_timestamp
+        where id=? and owner_id=? and (status_code in ('PENDING','FAILED') or
+          (status_code='RUNNING' and updated_at < dateadd('MINUTE',-5,current_timestamp)))
+        """, attempt, id, actor.getId());
+    if (started != 1) {
+      return;
+    }
+
+    try {
+      byte[] data = media(task);
+      String imageResult = null;
+      if (!task.isSound()) {
+        imageResult = encode(recognizeImage(task, data));
+      }
+      String result = imageResult;
+      transactions.executeWithoutResult(status -> finish(task, actor, attempt, data, result));
+    } catch (ResponseStatusException e) {
+      failTask(id, attempt, text(e.getReason(), 250));
+    } catch (RuntimeException e) {
+      log.warn("识别任务 {} 处理失败", id, e);
+      failTask(id, attempt, "识别暂时失败，请重试");
+    }
+  }
+
+  private void finish(IdentifyTask task, Accounts.Actor actor, String attempt, byte[] data, String result) {
+    String soundId = null;
+    if (task.isSound()) {
+      SoundRecognitionService.Audio audio = new SoundRecognitionService.Audio(
+          data, task.getMime(), task.getFileName(), task.getSampleId());
+      soundId = sounds.identify(actor, audio);
+    }
+    int finished = db.update("""
+        update identify_task set status_code='SUCCEEDED',result_json=?,sound_task_id=?,
+          media_data=case when task_type='SOUND' then null else media_data end,
+          attempt_id=null,updated_at=current_timestamp
+        where id=? and status_code='RUNNING' and attempt_id=?
+        """, result, soundId, task.getId(), attempt);
+    if (finished != 1) {
+      throw conflict("这次处理已被新的重试接管");
+    }
+  }
+
+  private void failTask(String id, String attempt, String reason) {
+    db.update("""
+        update identify_task set status_code='FAILED',error_message=?,attempt_id=null,
+          updated_at=current_timestamp where id=? and attempt_id=?
+        """, reason, id, attempt);
+  }
+
+  private Map<String, Object> recognizeImage(IdentifyTask task, byte[] data) {
+    if ("INDIVIDUAL".equals(task.getTaskType())) {
+      return matchIndividual(task.getSampleId(), data);
+    }
+    if ("COUNT".equals(task.getTaskType())) {
+      return countTargets(data);
+    }
+
+    PhotoService.Photo photo = photos.readStored(data, task.getSampleId());
+    String kind = "ANIMAL".equals(task.getTaskType()) ? "动物" : "植物";
+    List<String> ids = db.queryForList(
+        "select id from species where kind=? and deleted=false", String.class, kind);
+    ClipClassifier.Result result = classifier.predict(photo.getPixels(), new HashSet<>(ids));
+    List<Map<String, Object>> candidates = new ArrayList<>();
+    for (ClipClassifier.Match match : result.getCandidates()) {
+      Map<String, Object> species = catalog.species(match.getId());
+      if (species != null) {
+        candidates.add(Map.of("id", match.getId(), "name", species.get("cn"),
+            "latin", species.get("latin"), "score", match.getSimilarity()));
+      }
+    }
+    return Map.of("model", ClipClassifier.NAME, "candidates", candidates,
+        "uncertain", result.isUncertain() || candidates.isEmpty());
+  }
+
+  private Map<String, Object> matchIndividual(String sampleId, byte[] data) {
+    int index = sampleId == null ? -1 : INDIVIDUAL_SAMPLES.indexOf(sampleId);
+    if (index < 0) {
+      index = Math.floorMod(Arrays.hashCode(data), INDIVIDUAL_SAMPLES.size());
+    }
+    String reference = INDIVIDUAL_SAMPLES.get(index);
+    Map<String, Object> species = catalog.species(reference);
+    String name = species == null ? reference : String.valueOf(species.get("cn"));
+    return Map.of("model", "个体比对（模拟）", "individualId", "DEMO-00" + (index + 1),
+        "referenceId", reference, "referenceName", name,
+        "explanation", "按样图或文件内容选取演示个体，用于验证编号和档案的展示。");
+  }
+
+  private Map<String, Object> countTargets(byte[] data) {
+    int count = 1 + Math.floorMod(Arrays.hashCode(data), 3);
+    List<Map<String, Integer>> boxes = new ArrayList<>();
+    for (int i = 0; i < count; i++) {
+      boxes.add(Map.of("x", 10 + i * 27, "y", 20 + i * 12, "width", 18, "height", 24));
+    }
+    return Map.of("model", "影像目标计数（模拟）", "count", count, "boxes", boxes,
+        "explanation", "演示框的坐标按图片宽高的百分比保存。");
+  }
+
+  public Map<String, Object> result(IdentifyTask task) {
+    if (!"SUCCEEDED".equals(task.getStatusCode())) {
+      return Map.of();
+    }
+    if (task.isSound()) {
+      Map<String, Object> sound = db.queryForMap(
+          "select candidates,model_name,uncertain from sound_task where id=?", task.getSoundTaskId());
+      List<Map<String, Object>> candidates = json.convertValue(
+          sounds.readCandidates((String) sound.get("candidates")), new TypeReference<>() {});
+      return Map.of("model", sound.get("model_name"), "candidates", candidates,
+          "uncertain", sound.get("uncertain"));
+    }
+    try {
+      return json.readValue(task.getResultJson(), new TypeReference<>() {});
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("无法读取保存的识图结果", e);
+    }
+  }
+
+  /** 同一任务重复点击保存时，返回已有的观察编号。 */
+  @Transactional
+  public String saveObservation(String id, Accounts.Actor actor) {
+    List<String> locked = db.queryForList(
+        "select id from identify_task where id=? and owner_id=? for update",
+        String.class, id, actor.getId());
+    if (locked.isEmpty()) {
+      throw missing();
+    }
+    IdentifyTask task = ownTask(id, actor);
+    if (!"SUCCEEDED".equals(task.getStatusCode())) {
+      throw conflict("请先完成辨识");
+    }
+    if (task.getObservationId() != null) {
+      return task.getObservationId();
+    }
+
+    String observationId;
+    if (task.isSound()) {
+      observationId = sounds.saveObservation(actor, task.getSoundTaskId(), task.getNote());
+    } else {
+      Map<String, Object> result = result(task);
+      JsonNode values = json.valueToTree(result);
+      List<ClipClassifier.Match> matches = new ArrayList<>();
+      for (JsonNode candidate : values.path("candidates")) {
+        matches.add(new ClipClassifier.Match(candidate.path("id").asText(), candidate.path("score").asDouble()));
+      }
+      PhotoService.Photo photo = photos.readStored(media(task), task.getSampleId());
+      String note = task.getNote();
+      if (values.has("individualId")) {
+        note = "模拟个体编号：" + values.get("individualId").asText() + "。 " + note;
+      } else if (values.has("count")) {
+        note = "模拟目标数量：" + values.get("count").asInt() + "。 " + note;
+      }
+      observationId = observations.create(actor, photo,
+          new ClipClassifier.Result(matches, values.path("uncertain").asBoolean()),
+          text(note, 1200), task.getTaskType(), values.path("model").asText(),
+          "已保存识图结果，原辨识记录保留在识别历史中");
+    }
+    db.update("update identify_task set observation_id=?,media_data=null where id=?", observationId, id);
+    return observationId;
+  }
+
+  private String encode(Map<String, Object> result) {
+    try {
+      return json.writeValueAsString(result);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("无法保存识图结果", e);
+    }
+  }
+}
