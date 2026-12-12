@@ -1,0 +1,147 @@
+body {
+  max-width: 960px;
+  margin: 24px auto;
+  padding: 0 16px;
+  background: #f7f8f6;
+  color: #202821;
+  font: 16px/1.5 Arial, "Microsoft YaHei", sans-serif;
+}
+
+nav {
+  padding-bottom: 12px;
+  border-bottom: 1px solid #d7ded7;
+}
+
+nav a, .actions a {
+  display: inline-block;
+  margin-right: 12px;
+  color: #305847;
+}
+
+section {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid #d7ded7;
+  border-radius: 4px;
+  background: #fff;
+}
+
+section h2:first-child {
+  margin-top: 0;
+}
+
+.upload-forms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.upload-forms section {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+label, audio {
+  display: block;
+  margin: 10px 0;
+}
+
+input[type="file"], select, textarea, audio {
+  max-width: 100%;
+}
+
+select, textarea, button {
+  font: inherit;
+}
+
+textarea {
+  display: block;
+  width: min(100%, 28em);
+  box-sizing: border-box;
+}
+
+button {
+  padding: 5px 12px;
+  border: 1px solid #305847;
+  border-radius: 4px;
+  background: #305847;
+  color: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.delete-button {
+  border-color: #86423c;
+  background: #fff;
+  color: #86423c;
+}
+
+.notice {
+  color: #a00000;
+}
+
+.identify-photo {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.identify-photo img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.identify-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #c00000;
+  color: #c00000;
+  pointer-events: none;
+}
+
+table {
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+
+th, td {
+  border: 1px solid #d7ded7;
+  padding: 6px 9px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.history-table {
+  width: 100%;
+}
+
+.history-table th {
+  background: #eef2ee;
+  text-align: left;
+}
+
+.history-table a {
+  overflow-wrap: anywhere;
+  color: #305847;
+}
+
+.check-label {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.history-actions, .history-message {
+  margin: 0 0 12px;
+}
+
+.history-actions span {
+  margin-left: 8px;
+  color: #505950;
+}

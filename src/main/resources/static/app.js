@@ -786,10 +786,12 @@ function observation(o) {
   const media = isSound
     ? `<h2>观察录音</h2><audio controls class="mt" src="/api/sound/observations/${h(o.id)}/audio"></audio>`
     : `<img class="detail-img" src="/api/observations/${o.id}/photo" alt="原始观察照片"><p class="caption">${sample ? `教学样片 · ${h(sample.credit)} · <a href="${h(sample.photo_source)}" target="_blank" rel="noreferrer">原图</a>` : "观察者上传的照片"}${o.original_available ? ' · <a href="/api/observations/' + o.id + '/original">下载原文件</a>' : ""}</p>`;
-  const modelLabel = isSound ? o.model_name : "本地 CLIP";
-  const scoreHint = isSound
+  const simulatedImage = !isSound && o.model_name?.includes("模拟");
+  const modelLabel = isSound || simulatedImage ? o.model_name : "本地 CLIP";
+  let scoreHint = isSound
     ? "分值来自知音模拟辨识。"
     : `分数是图像与物种描述的余弦相似度。候选范围为本地图鉴 ${state.catalog.length} 种。`;
+  if (simulatedImage) scoreHint = "这是演示结果，个体编号或目标数量见观察说明。";
   const reviewHint = isSound ? "有疑问可以连同录音发给鉴定专家。" : "有疑问可以连同原图发给鉴定专家。";
   return (
     back(expert ? "expert" : "records", expert ? "专家复核" : "我的观察") +
