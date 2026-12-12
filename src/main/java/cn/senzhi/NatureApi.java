@@ -64,6 +64,7 @@ public class NatureApi {
   private final ClipClassifier clip; // 本地识别服务
   private final ObservationService observations; // 观察与复核服务
   private final IdentifyService identify;
+  private final NoticeService noticeService;
 
   /** 构造函数注入依赖（Spring IoC 知识点：依赖由容器管理）。 */
   public NatureApi(
@@ -73,7 +74,8 @@ public class NatureApi {
       PhotoService photos,
       ClipClassifier clip,
       ObservationService observations,
-      IdentifyService identify) {
+      IdentifyService identify,
+      NoticeService noticeService) {
     this.db = db;
     this.store = store;
     this.accounts = accounts;
@@ -81,6 +83,7 @@ public class NatureApi {
     this.clip = clip;
     this.observations = observations;
     this.identify = identify;
+    this.noticeService = noticeService;
   }
 
   // ==================== 1. 启动引导 ====================
@@ -104,12 +107,7 @@ public class NatureApi {
               "select count(*) from observation where owner_id=? and deleted=false",
               Integer.class,
               actor.getId()));
-      out.put(
-          "unread",
-          db.queryForObject(
-              "select count(*) from notice where recipient=? and is_read=false",
-              Integer.class,
-              actor.getId()));
+      out.put("unread", noticeService.unread(actor.getId()));
     }
     return out;
   }
@@ -409,25 +407,20 @@ public class NatureApi {
   /** 我的通知列表（最近 50 条）。 */
   @GetMapping("/notices")
   public List<Map<String, Object>> notices(HttpServletRequest r) {
-    return db.queryForList(
-        "select id,target_id,body,is_read,formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
-            + " from notice where recipient=? order by id desc limit 50",
-        require(r).getId());
+    return noticeService.inbox(require(r).getId());
   }
 
   /** 单条标记已读。 */
   @PostMapping("/notices/{id}/read")
   public Map<String, Boolean> mark(HttpServletRequest r, @PathVariable long id) {
-    db.update("update notice set is_read=true where id=? and recipient=?", id, require(r).getId());
+    noticeService.mark(require(r).getId(), id);
     return Map.of("ok", true);
   }
 
   /** 全部标记已读（毛熙正）。 */
   @PostMapping("/notices/read-all")
   public Map<String, Boolean> readAll(HttpServletRequest r) {
-    db.update(
-        "update notice set is_read=true where recipient=? and is_read=false",
-        require(r).getId());
+    noticeService.markAll(require(r).getId());
     return Map.of("ok", true);
   }
 
@@ -537,33 +530,8 @@ public class NatureApi {
 
   /** 批量删除通知：只能删自己的（物理删除，通知没有历史价值）。 */
   @PostMapping("/notices/batch-delete")
-  @Audited("批量删除通知")
   public Map<String, Object> deleteNotices(HttpServletRequest r, @RequestBody Map<String, Object> b) {
-    Accounts.Actor actor = require(r);
-    List<Map<String, Object>> results = new ArrayList<>();
-    int ok = 0;
-    for (Object rawId : rawIds(b)) {
-      String id = text(rawId, 20);
-      Map<String, Object> item = new LinkedHashMap<>();
-      item.put("id", id);
-      try {
-        int n =
-            db.update(
-                "delete from notice where id=? and recipient=?",
-                Long.parseLong(id),
-                actor.getId());
-        if (n != 1) {
-          throw missing();
-        }
-        item.put("ok", true);
-        ok++;
-      } catch (RuntimeException e) {
-        item.put("ok", false);
-        item.put("reason", "删除失败");
-      }
-      results.add(item);
-    }
-    return batchResult(results, ok);
+    return noticeService.delete(require(r).getId(), rawIds(b));
   }
 
   /** 批量删除账号：不能删自己、不能删最后一个有效超级管理员。 */

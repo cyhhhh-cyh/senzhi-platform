@@ -1,0 +1,37 @@
+<%@ page pageEncoding="UTF-8" %>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><c:out value="${pageTitle}"/> · 森知</title>
+  <link rel="stylesheet" href="<c:url value='/community.css'/>">
+  <c:if test="${section == 'notices'}">
+    <script defer src="<c:url value='/community-notices.js'/>"></script>
+  </c:if>
+</head>
+<body>
+<header class="site-bar">
+  <div class="frame bar-content">
+    <a class="site-name" href="<c:url value='/'/>#home">森知观察台</a>
+    <nav aria-label="社区导航">
+      <a class="${section == 'posts' ? 'current' : ''}" href="<c:url value='/community'/>">社区动态</a>
+      <a class="${section == 'questions' ? 'current' : ''}" href="<c:url value='/community/questions'/>">专家问答</a>
+      <c:if test="${not empty actor}">
+        <a class="${section == 'mine' ? 'current' : ''}" href="<c:url value='/community/mine'/>">我的发布</a>
+        <a class="${section == 'notices' ? 'current' : ''}" href="<c:url value='/community/notices'/>">站内通知</a>
+        <c:if test="${actor.role == 'ADMIN'}">
+          <a class="${section == 'moderation' ? 'current' : ''}" href="<c:url value='/community/moderation'/>">社区审核</a>
+        </c:if>
+      </c:if>
+    </nav>
+    <c:choose>
+      <c:when test="${not empty actor}"><span class="account"><c:out value="${actor.name}"/></span></c:when>
+      <c:otherwise><a class="account" href="<c:url value='/'/>#home">返回观察台登录</a></c:otherwise>
+    </c:choose>
+  </div>
+</header>
+<main class="frame">
+  <c:if test="${not empty message}">
+    <p class="feedback" role="status"><c:out value="${message}"/></p>
+  </c:if>

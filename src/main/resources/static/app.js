@@ -87,7 +87,6 @@ const state = {
   adminDb: "account",
   adminAccQ: "",
   adminAccOffset: 0,
-  commCat: "",
   selIds: new Set(),
   pendingBatch: null,
   qaAnswer: null,
@@ -140,7 +139,7 @@ function header(page) {
     ["records", "我的观察"],
     ["expert", "专家复核"],
     ["field", "调查任务"],
-    ["community", "社区问答"],
+    ["/community", "社区问答"],
     ["/identify/upload", "识图与知音"],
   ];
   if (state.user?.role === "ADMIN") nav.push(["admin", "系统概览"]);
@@ -152,7 +151,7 @@ function header(page) {
     )
     .join("");
   $("#userbar").innerHTML = state.user
-    ? `<button class="iconbtn" data-act="notices" aria-label="查看站内通知">${ico("bell")}${state.stats.unread ? '<i class="dot"></i>' : ""}</button><button class="profile" data-act="roles"><span class="avatar">${h(state.user.name.slice(0, 1))}</span>${h(roleName[state.user.role])}${ico("chev")}</button>`
+    ? `<a class="iconbtn" href="/community/notices" aria-label="查看站内通知">${ico("bell")}${state.stats.unread ? '<i class="dot"></i>' : ""}</a><button class="profile" data-act="roles"><span class="avatar">${h(state.user.name.slice(0, 1))}</span>${h(roleName[state.user.role])}${ico("chev")}</button>`
     : `<button class="btn small" data-act="roles">${ico("user")} 演示登录</button>`;
 }
 function modal(title, html) {
@@ -476,84 +475,6 @@ function areaPanel(d, id) {
   const pts = (d.points || []).filter((p) => p.task_id === id);
   return `<div class="area-detail"><div class="section-head"><h3>${h(t.title)}</h3>${badge(t.state_code)}</div><p class="hint">${h(t.area_name)} · 计划点 ${t.point_count} 个 · 已采集 ${t.visit_count} 个 · <a href="#task/${h(t.task_id)}">进入任务详情</a></p><div class="area-table">${pts.map((p) => `<div class="area-row"><span>${h(p.label)}</span><span class="mono">${Number(p.lng).toFixed(6)}, ${Number(p.lat).toFixed(6)}</span><span class="tag">${p.source_type ? h(states[p.source_type] || p.source_type) : "未采集"}</span><span class="tag ${["EXCEPTION", "RETURNED"].includes(p.result_code) ? "warn" : ""}">${p.result_code ? h(states[p.result_code] || p.result_code) : "—"}</span></div>`).join("")}</div></div>`;
 }
-// —— 毛熙正负责：社区页（社区动态 + 专家问答两个页签） ——
-const postCats = { NOTE: "观察笔记", SCIENCE: "科普分享", IDENTIFY: "求鉴定" };
-const qStates = { OPEN: "待分配", ASSIGNED: "已分派", REPLIED: "已答复", CLOSED: "已关闭" };
-async function communityPage() {
-  const tab = pathNow().split("/")[1] || "posts";
-  if (tab === "questions") return questionList();
-  const data = await api(`/posts?offset=${state.offset}`);
-  const cat = state.commCat || "";
-  const items = cat ? data.items.filter((p) => p.category === cat) : data.items;
-  return (
-    title("社区", "分享观察笔记与科普内容；发布内容审核通过后公开。", `<button class="btn primary" data-act="new-post">${ico("upload")}发布分享</button>`) +
-    `<div class="chips">${["", "NOTE", "SCIENCE", "IDENTIFY"].map((k) => `<button data-act="comm-cat" data-val="${k}" class="chip ${cat === k ? "on" : ""}">${k ? postCats[k] : "全部"}</button>`).join("")}<a class="chip" href="#community/questions">专家问答</a></div>
-    <div class="post-list">${items.map((p) => `<a class="post-card" href="#post/${p.id}"><span class="tag">${h(postCats[p.category] || p.category)}</span><h2>${h(p.title)}</h2><p>${h(p.body.slice(0, 120))}…</p><small>${h(p.author)} · ${h(p.created)} · 赞 ${p.likes} · 评论 ${p.comments}</small></a>`).join("") || '<p class="empty">还没有公开的分享。</p>'}</div>
-    ${state.user ? `<div class="subbar"><a class="textlink" href="#community/mine">我的发布</a><a class="textlink" href="#community/questions">专家问答</a></div>` : ""}`
-  );
-}
-async function myPostsPage() {
-  if (!state.user) return title("我的发布") + gate("登录后查看自己的帖子", ["observer"]);
-  const items = await api("/my/posts");
-  return (
-    title("我的发布", "含草稿、待审核与被退回的内容。") +
-    `<div class="post-list">${items.map((p) => `<a class="post-card" href="#post/${p.id}"><span class="tag ${p.state_code === "REJECTED" ? "warn" : ""}">${h({ PENDING: "待审核", PUBLISHED: "已发布", REJECTED: "已退回", REMOVED: "已下架", DRAFT: "草稿" }[p.state_code] || p.state_code)}</span><h2>${h(p.title)}</h2>${p.review_note ? `<p class="hint">审核意见：${h(p.review_note)}</p>` : ""}<small>${h(p.created)}</small></a>`).join("") || '<p class="empty">还没有发布过内容。</p>'}</div>`
-  );
-}
-async function postDetail(id) {
-  const p = await api("/posts/" + encodeURIComponent(id));
-  const mine = state.user?.id === p.author_id;
-  return (
-    back("community", "社区") +
-    title(p.title, `${h(p.author)} · ${h(p.created)} · ${h(postCats[p.category] || p.category)}`) +
-    `<section class="panel"><p>${h(p.body)}</p>${p.has_image ? `<img class="post-img" src="/api/posts/${h(p.id)}/image" alt="帖子图片">` : ""}<div class="actions"><button class="btn small" data-act="post-like" data-id="${h(p.id)}">${p.liked ? "已赞" : "点赞"} · ${p.likes}</button>${!mine ? '<button class="btn small" data-act="post-report" data-id="' + h(p.id) + '">举报</button>' : ""}</div></section>
-    <section class="panel mt"><h2>评论（${p.comments.length}）</h2>${state.user ? `<form id="comment-form" data-id="${h(p.id)}" class="form-stack"><label class="field">写下评论<textarea name="body" required maxlength="1000"></textarea></label><button class="btn small">发表评论</button></form>` : '<p class="hint">登录后可评论。</p>'}<ol class="timeline">${p.comments.map((c) => `<li><b>${h(c.author)}</b> <small>${h(c.created)}</small><p>${h(c.body)}</p></li>`).join("") || "<li>还没有评论。</li>"}</ol></section>`
-  );
-}
-function newPostModal() {
-  modal(
-    "发布分享",
-    `<form id="new-post-form" class="form-stack"><label class="field">分类<select name="category"><option value="NOTE">观察笔记</option><option value="SCIENCE">科普分享</option><option value="IDENTIFY">求鉴定</option></select></label><label class="field">标题<input name="title" required maxlength="200"></label><label class="field">正文<textarea name="body" required maxlength="4000"></textarea></label><label class="field">配图（选填）<input type="file" name="file" accept="image/jpeg,image/png"></label><p class="hint">提交后进入待审核，管理员审核通过后公开。</p><button class="btn primary">提交</button></form>`,
-  );
-}
-// —— 毛熙正负责：专家问答列表页 ——
-async function questionList() {
-  const data = await api("/questions");
-  const mine = state.user?.id;
-  const isExpert = state.user?.role === "EXPERT";
-  const isAdmin = state.user?.role === "ADMIN";
-  const items = data.items;
-  return (
-    title("专家问答", "向专家提问，或回答分派给你的问题。", state.user ? `<button class="btn primary" data-act="new-question">${ico("upload")}我要提问</button>` : "") +
-    `<div class="chips"><a class="chip" href="#community/posts">社区动态</a></div>
-    <div class="post-list">${items.map((q) => `<a class="post-card" href="#question/${q.id}"><span class="tag">${h(qStates[q.state_code] || q.state_code)}</span>${isAdmin ? `<span class="tag">${q.expert ? h(q.expert) : "未指定专家"}</span>` : ""}<h2>${h(q.title)}</h2><small>${h(q.asker)} · ${h(q.created)}${q.public_flag ? " · 已公开" : ""}</small></a>`).join("") || '<p class="empty">还没有问题。</p>'}</div>`
-  );
-}
-async function questionDetail(id) {
-  const q = await api("/questions/" + encodeURIComponent(id));
-  const mine = state.user?.id === q.asker_id;
-  const assigned = state.user?.id === q.expert_id;
-  const isAdmin = state.user?.role === "ADMIN";
-  let actions = "";
-  if (isAdmin && ["OPEN", "ASSIGNED"].includes(q.state_code))
-    actions = `<form id="assign-form" data-id="${h(q.id)}" class="form-stack"><label class="field">分派给专家<select name="expertId"><option value="expert">周老师（演示专家）</option></select></label><button class="btn primary">分派</button></form>`;
-  if (assigned && ["ASSIGNED", "REPLIED"].includes(q.state_code))
-    actions = `<form id="qreply-form" data-id="${h(q.id)}" class="form-stack"><label class="field">答复内容<textarea name="body" required maxlength="2000"></textarea></label><button class="btn primary">提交答复</button></form>`;
-  if (mine && q.state_code === "REPLIED")
-    actions = `<form id="qclose-form" data-id="${h(q.id)}" class="form-stack"><label class="checkline"><input type="checkbox" name="publicFlag"> 公开这条问答（帮助其他人）</label><button class="btn primary">确认解决并关闭</button></form>`;
-  return (
-    back("community/questions", "专家问答") +
-    title(q.title, `${h(q.asker)} · ${h(q.created)} · ${h(qStates[q.state_code] || q.state_code)}${q.expert ? " · 专家：" + h(q.expert) : ""}`) +
-    `<section class="panel"><p>${h(q.body)}</p></section>
-    <section class="panel mt"><h2>专家答复</h2><ol class="timeline">${q.replies.map((rp) => `<li><b>${h(rp.author)}</b> <small>${h(rp.created)}</small><p>${h(rp.body)}</p></li>`).join("") || "<li>还没有答复。</li>"}</ol>${actions ? `<div class="mt">${actions}</div>` : ""}</section>`
-  );
-}
-function newQuestionModal() {
-  modal(
-    "向专家提问",
-    `<form id="new-question-form" class="form-stack"><label class="field">标题<input name="title" required maxlength="200" placeholder="例如：如何区分喜鹊和灰喜鹊？"></label><label class="field">问题背景<textarea name="body" required maxlength="2000" placeholder="描述你观察到的细节、时间地点，方便专家判断。"></textarea></label><p class="hint">提交后由管理员分派专家，答复会以站内通知提醒你。</p><button class="btn primary">提交问题</button></form>`,
-  );
-}
 // 辨识历史中的旧知音记录继续使用原来的音频和保存接口。
 async function legacySoundResult(id) {
   if (!state.user) return title("知音辨识结果") + gate("登录后查看声音辨识记录", ["observer"]);
@@ -710,31 +631,14 @@ function confirmBatch(kind, count, note, path, ids) {
     await render();
   };
 }
-async function notices() {
-  if (!state.user) {
-    roles();
-    return;
-  }
-  const list = await api("/notices");
-  modal(
-    "站内通知",
-    list.length
-      ? `<button class="btn small" data-act="notices-read-all">全部标记已读</button>
-        <div class="role-list">${list.map((n) => `<div class="role-card"><button class="role-main" data-act="notice-open" data-id="${n.id}" data-target="obs/${h(n.target_id)}"><span class="tag">${n.is_read ? "已读" : "未读"}</span><span><b>${h(n.body)}</b><small>${h(n.created)}</small></span></button><button class="iconbtn" data-act="notice-del" data-id="${n.id}" aria-label="删除通知">${ico("x")}</button></div>`).join("")}</div>`
-      : '<p class="hint">专家答复及补材料提醒会出现在这里。</p>',
-  );
-}
 // —— 蔡元涵负责：系统概览页（统计卡片、专家申请审核、账号管理、物种档案管理、数据库浏览）——
 async function admin() {
   if (state.user?.role !== "ADMIN") return title("系统概览") + gate("管理员可查看全局数据", ["admin"]);
-  const [d, applies, dbv, acc, pendPosts, reports, qdata, sstats, smp] = await Promise.all([
+  const [d, applies, dbv, acc, sstats, smp] = await Promise.all([
     api("/admin"),
     api("/admin/applies"),
     api(`/admin/db?table=${encodeURIComponent(state.adminDb)}`),
     api(`/admin/accounts?q=${encodeURIComponent(state.adminAccQ)}&offset=${state.adminAccOffset}`),
-    api("/admin/posts"),
-    api("/admin/reports"),
-    api("/questions"),
     api("/samples/stats"),
     api("/samples?offset=0"),
   ]);
@@ -760,9 +664,7 @@ async function admin() {
     <div class="chart-row"><section class="panel chart-card"><h2>近 7 日新增观察</h2>${lineChart(trend)}</section><section class="panel chart-card"><h2>任务状态</h2>${barChart((d.taskStatuses || []).map((s) => ({ label: states[s.state_code] || s.state_code, qty: s.qty })))}</section></div>
     <section class="panel mt"><h2>作业区点位分布</h2><p class="hint">点位坐标来自数据库 field_point 表（WGS84）。点击点位或名称可联动下方明细。</p>${adminMap(d, state.adminArea)}${areaPanel(d, state.adminArea)}</section>
     <section class="panel mt"><h2>专家申请审核</h2>${applies.length ? applies.map((p) => `<div class="apply-row"><div class="names"><strong>${h(p.display_name)} · ${h(p.direction)}</strong><small>${h(p.intro)}</small><small class="hint">${h(p.created)}${p.review_note ? " · 意见：" + h(p.review_note) : ""}</small></div>${p.state_code === "PENDING" ? `<div class="actions"><button class="btn small" data-act="apply-review" data-id="${p.id}" data-approve="1">通过授权</button><button class="btn small" data-act="apply-review" data-id="${p.id}" data-approve="0">退回</button></div>` : `<span class="tag">${p.state_code === "APPROVED" ? "已授权" : "已退回"}</span>`}</div>`).join("") : '<p class="hint">暂无专家申请。注册用户在角色菜单中可提交申请。</p>'}</section>
-    <section class="panel mt"><h2>社区内容审核</h2>${pendPosts.length ? pendPosts.map((p) => `<div class="apply-row"><div class="names"><strong>${h(p.title)} <small class="latin">${h(p.category)} · ${h(p.author)} · ${h(p.created)}</small></strong><a class="textlink" href="#post/${h(p.id)}">查看内容</a></div><div class="actions"><button class="btn small" data-act="post-review" data-id="${h(p.id)}" data-action="APPROVED">通过</button><button class="btn small" data-act="post-review" data-id="${h(p.id)}" data-action="REJECTED">退回</button><button class="btn small danger" data-act="post-review" data-id="${h(p.id)}" data-action="REMOVE">下架</button></div></div>`).join("") : '<p class="hint">暂无待审核的帖子。</p>'}</section>
-    <section class="panel mt"><h2>举报处理</h2>${reports.length ? reports.map((rp) => `<div class="apply-row"><div class="names"><strong>${h(rp.title)}</strong><small>${h(rp.reason)} · ${h(rp.reporter)} · ${h(rp.created)}</small>${rp.state_code === "HANDLED" ? `<small class="hint">已处理：${h(rp.handle_note)}</small>` : ""}</div>${rp.state_code === "PENDING" ? '<div class="actions"><button class="btn small" data-act="report-handle" data-id="' + rp.id + '" data-post="' + h(rp.post_id) + '">处理</button></div>' : `<span class="tag">已处理</span>`}</div>`).join("") : '<p class="hint">暂无举报。</p>'}</section>
-    <section class="panel mt"><h2>专家问题分派</h2>${qdata.items.filter((q) => ["OPEN", "ASSIGNED"].includes(q.state_code)).map((q) => `<div class="apply-row"><div class="names"><strong>${h(q.title)}</strong><small>${h(q.asker)} · ${h(qStates[q.state_code] || q.state_code)}${q.expert ? " · 已分给 " + h(q.expert) : ""}</small></div><div class="actions"><button class="btn small" data-act="q-assign" data-id="${h(q.id)}">${q.expert ? "重新分派" : "分派给专家"}</button></div></div>`).join("") || '<p class="hint">暂无待分派的问题。</p>'}</section>
+    <section class="panel mt"><div class="section-head"><h2>社区审核</h2><a class="btn small" href="/community/moderation">进入社区审核</a></div></section>
     <section class="panel mt"><h2>样本管理</h2><div class="metric-grid">${[["样本总数", sstats.total], ["待鉴定", sstats.pending]].map((v) => `<div class="panel stat"><small>${v[0]}</small><b>${v[1]}</b></div>`).join("")}</div><form id="sample-form" class="form-stack mt"><div class="two-fields"><label class="field">物种（空=待鉴定）<select name="species"><option value="">待鉴定</option>${state.catalog.map((s) => `<option value="${s.id}">${h(s.cn)}</option>`).join("")}</select></label><label class="field">介质<select name="media"><option value="IMAGE">图像</option><option value="AUDIO">音频</option></select></label></div><label class="field">来源<select name="source"><option>识别</option><option>观察</option><option>录入</option></select></label><label class="field">文件<input type="file" name="file" required></label><button class="btn primary">上传样本</button></form><div class="selbar mt"><span class="hint">已选 ${(state.adminSamples || []).filter((x) => state.selIds.has(x.id)).length} 条</span><button class="btn small danger" data-act="samples-batch-del" ${(state.adminSamples || []).some((x) => state.selIds.has(x.id)) ? "" : "disabled"}>批量删除</button></div><div class="acc-list">${(state.adminSamples || []).map((x) => `<div class="acc-row"><label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(x.id)}" ${state.selIds.has(x.id) ? "checked" : ""}></label><span class="names"><strong>${x.cn ? h(x.cn) : "待鉴定"}</strong><small>${h(x.media_type)} · ${h(x.source_type)} · ${h(x.created)}</small></span>${x.has_file ? `<a class="textlink" href="/api/samples/${h(x.id)}/file" target="_blank">查看/播放</a>` : '<span class="tag">无文件</span>'}</div>`).join("") || '<p class="hint">暂无样本。</p>'}</div></section>
     <section class="panel mt"><div class="section-head"><h2>账号管理</h2><label class="search">${ico("search")}<input id="acc-search" type="search" placeholder="搜索账号或姓名，回车查询" value="${h(state.adminAccQ)}"></label></div><div class="selbar"><span class="hint">已选 ${acc.items.filter((x) => state.selIds.has(x.id)).length} 个</span><button class="btn small danger" data-act="batch-del" data-kind="账号" data-path="/api/admin/accounts/batch-delete" data-note="删除后账号无法登录，其历史记录保留；不能删除最后一个有效超级管理员。" ${acc.items.some((x) => state.selIds.has(x.id)) ? "" : "disabled"}>批量删除</button></div><div class="acc-list">${acc.items.map((row) => `<div class="acc-row"><label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(row.id)}" ${state.selIds.has(row.id) ? "checked" : ""} aria-label="选择账号"></label><span class="names"><strong>${h(row.display_name)} <small class="latin">${h(row.username)}</small></strong><small>${h(roleName[row.role_code] || row.role_code)} · ${h(row.org_code)} · ${h(row.created)}</small></span>${row.deleted ? '<span class="tag">已删除</span>' : row.disabled ? '<span class="tag warn">已停用</span>' : ""}<button class="btn small" data-act="acc-toggle" data-id="${h(row.id)}" data-disabled="${row.disabled}" ${row.deleted ? "disabled" : ""}>${row.disabled ? "恢复" : "停用"}</button><button class="btn small" data-act="acc-reset" data-id="${h(row.id)}" ${row.deleted ? "disabled" : ""}>重置密码</button><button class="btn small danger" data-act="acc-del-one" data-id="${h(row.id)}" ${row.deleted ? "disabled" : ""}>删除</button></div>`).join("") || '<p class="hint">没有匹配的账号。</p>'}</div><div class="subbar"><span class="hint">共 ${acc.total} 个账号</span>${state.adminAccOffset ? '<button class="chip" data-act="acc-prev">上一页</button>' : ""}${acc.total > state.adminAccOffset + 20 ? '<button class="chip" data-act="acc-next">下一页</button>' : ""}</div></section>
     <section class="panel mt"><div class="section-head"><h2>物种档案管理</h2><span class="hint">逻辑删除，历史候选与观察不受影响</span></div><div class="selbar"><span class="hint">已选 ${state.catalog.filter((s) => state.selIds.has(s.id)).length} 种</span><button class="btn small danger" data-act="batch-del" data-kind="物种档案" data-path="/api/admin/species/batch-delete" data-note="删除后物种不再出现在图鉴与分类目录，已产生的识别候选与观察记录保留。" ${state.catalog.some((s) => state.selIds.has(s.id)) ? "" : "disabled"}>批量删除</button></div><div class="acc-list">${state.catalog.map((s) => `<div class="acc-row"><label class="entry-check"><input type="checkbox" data-act="sel-one" data-id="${h(s.id)}" ${state.selIds.has(s.id) ? "checked" : ""} aria-label="选择物种"></label><img class="acc-img" src="${h(s.photo)}" alt=""><span class="names"><strong>${h(s.cn)} <small class="latin">${h(s.latin)}</small></strong><small>${h(s.kind)} · ${h(s.family)}</small></span><a class="textlink" href="#species/${h(s.id)}">查看档案</a></div>`).join("")}</div></section>
@@ -792,14 +694,14 @@ async function render() {
         html = await favoritesPage();
         break;
       case "community":
-        html = id === "mine" ? await myPostsPage() : await communityPage();
-        break;
+        location.replace("/community" + (id === "mine" || id === "questions" ? "/" + id : ""));
+        return;
       case "post":
-        html = await postDetail(id);
-        break;
+        location.replace(id ? "/community/posts/" + encodeURIComponent(id) : "/community");
+        return;
       case "question":
-        html = await questionDetail(id);
-        break;
+        location.replace(id ? "/community/questions/" + encodeURIComponent(id) : "/community/questions");
+        return;
       case "ke":
         html = await knowledgeEntityPage(id);
         break;
@@ -883,15 +785,6 @@ document.addEventListener("click", (e) => {
       case "account":
         accountForm(b.dataset.signup === "true");
         break;
-      case "notices":
-        await notices();
-        break;
-      case "notice-open":
-        await post("/notices/" + b.dataset.id + "/read");
-        await refresh();
-        closeModal();
-        go(b.dataset.target);
-        break;
       case "upload": {
         const sample = b.dataset.id;
         location.assign(sample ? "/identify/upload?sample=" + encodeURIComponent(sample) : "/identify/upload");
@@ -954,26 +847,6 @@ document.addEventListener("click", (e) => {
       case "profile":
         profileModal();
         break;
-      case "new-post":
-        newPostModal();
-        break;
-      case "new-question":
-        newQuestionModal();
-        break;
-      case "comm-cat":
-        state.commCat = b.dataset.val;
-        await render();
-        break;
-      case "post-like":
-        await post(`/posts/${b.dataset.id}/like`);
-        await render();
-        break;
-      case "post-report":
-        modal(
-          "举报帖子",
-          `<form id="report-form" data-id="${h(b.dataset.id)}" class="form-stack"><label class="field">举报原因<textarea name="reason" required maxlength="400" placeholder="例如：内容与事实不符、侵犯隐私等"></textarea></label><button class="btn danger">提交举报</button></form>`,
-        );
-        break;
       case "sound-save": {
         const id = encodeURIComponent(b.dataset.id);
         const observation = await post("/sound/tasks/" + id + "/save-observation");
@@ -1003,17 +876,6 @@ document.addEventListener("click", (e) => {
         if (fn) await fn();
         break;
       }
-      case "notice-del":
-        await post("/notices/batch-delete", { ids: [b.dataset.id] });
-        toast("通知已删除");
-        await notices();
-        break;
-      case "notices-read-all":
-        await post("/notices/read-all");
-        await refresh();
-        header(pathNow().split("/")[0]);
-        await notices();
-        break;
       case "acc-toggle":
         await post(`/admin/accounts/${b.dataset.id}/toggle`, { disabled: b.dataset.disabled !== "true" });
         toast(b.dataset.disabled === "true" ? "账号已恢复" : "账号已停用");
@@ -1026,25 +888,6 @@ document.addEventListener("click", (e) => {
         toast("密码已重置");
         break;
       }
-      case "post-review": {
-        const note = b.dataset.action === "APPROVED" ? "" : window.prompt("审核意见（可空）") || "";
-        await post(`/admin/posts/${b.dataset.id}/review`, { action: b.dataset.action, note });
-        toast("审核完成");
-        await render();
-        break;
-      }
-      case "report-handle": {
-        const note = window.prompt("处理意见（可空）") || "";
-        await post(`/admin/reports/${b.dataset.id}/handle`, { action: "REMOVE", note });
-        toast("举报已处理");
-        await render();
-        break;
-      }
-      case "q-assign":
-        await post(`/questions/${b.dataset.id}/assign`, { expertId: "expert" });
-        toast("已分派给专家");
-        await render();
-        break;
       case "samples-batch-del": {
         const ids = [...state.selIds];
         if (!ids.length) return;
@@ -1141,42 +984,6 @@ document.addEventListener("submit", (e) => {
         closeModal();
         await render();
         return;
-      case "new-post-form": {
-        const fd = new FormData(form);
-        await api("/posts", { method: "POST", body: fd });
-        toast("已提交审核，通过后公开");
-        closeModal();
-        go("community/mine");
-        return;
-      }
-      case "comment-form":
-        await post(`/posts/${id}/comments`, values);
-        toast("评论已发表");
-        break;
-      case "report-form":
-        await post(`/posts/${id}/report`, values);
-        toast("举报已提交，管理员会审核处理");
-        closeModal();
-        await render();
-        return;
-      case "new-question-form":
-        await post("/questions", values);
-        toast("问题已提交，等待管理员分派");
-        closeModal();
-        await render();
-        return;
-      case "assign-form":
-        await post(`/questions/${id}/assign`, values);
-        toast("已分派");
-        break;
-      case "qreply-form":
-        await post(`/questions/${id}/reply`, values);
-        toast("答复已发送");
-        break;
-      case "qclose-form":
-        await post(`/questions/${id}/close`, { publicFlag: !!values.publicFlag });
-        toast("问题已关闭");
-        break;
       case "qa-form": {
         // 岳家齐：智能问答提交
         const result = await post("/chat", { question: values.question });
