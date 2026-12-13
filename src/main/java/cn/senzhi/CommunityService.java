@@ -541,7 +541,12 @@ public class CommunityService {
     }
     db.update("insert into expert_reply(question_id,author_id,body) values(?,?,?)",
         id, actor.getId(), "（提问人补充）" + body);
-    notify(askerId(id), id, "已收到补充材料：" + titleOfQuestion(id));
+    // 补充材料提醒应发给受理专家，让专家继续处理
+    String expertId =
+        db.queryForObject("select expert_id from expert_question where id=?", String.class, id);
+    if (expertId != null) {
+      notify(expertId, id, "提问人已补充材料：" + titleOfQuestion(id));
+    }
   }
 
   /** 专家答复：ACCEPTED（处理中）→ REPLIED（已答复），通知提问人。 */
