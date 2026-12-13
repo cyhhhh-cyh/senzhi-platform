@@ -133,18 +133,20 @@ public class FieldApi {
   // 边界三种：rect（两个对角点）/ circle（圆心半径）/ polygon（顶点，首尾闭合）。
   // 中心点只用于地图定位视图，不代表边界；有执行记录后只停用不物理删除。
 
-  /** 作业区列表：管理员看全部，其余看本单位。 */
+  /** 作业区列表：管理员看全部，其余看本单位；带建档人姓名。 */
   @GetMapping("/areas")
   public List<Map<String, Object>> areas(HttpServletRequest r) {
     Accounts.Actor a = require(r, "MANAGER", "RANGER", "ADMIN");
     String base =
-        "select id,name,org_code,habitat,center_lat,center_lng,boundary_json,state_code,"
-            + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
-            + " from work_area where deleted=false";
+        "select w.id,w.name,w.org_code,w.habitat,w.center_lat,w.center_lng,w.boundary_json,"
+            + " w.state_code,w.manager_id,coalesce(m.display_name,m.username) as manager_name,"
+            + " formatdatetime(w.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " from work_area w left join account m on m.id=w.manager_id"
+            + " where w.deleted=false";
     if (a.getRole().equals("ADMIN")) {
-      return db.queryForList(base + " order by created_at desc");
+      return db.queryForList(base + " order by w.created_at desc");
     }
-    return db.queryForList(base + " and org_code=? order by created_at desc", a.getOrg());
+    return db.queryForList(base + " and w.org_code=? order by w.created_at desc", a.getOrg());
   }
 
   /** 新建作业区请求体。 */
@@ -251,6 +253,56 @@ public class FieldApi {
         lng,
         raw);
     return Map.of("id", id);
+  }
+
+  /** 批量归档作业区：逻辑删除，边界与历史记录保留（任务书：有执行记录的作业区仅归档）。 */
+  @PostMapping("/areas/batch-delete")
+  @Transactional
+  @Audited("批量归档作业区")
+  public Map<String, Object> archiveAreas(
+      HttpServletRequest r, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Object ids = b.get("ids");
+    if (!(ids instanceof List) || ((List<?>) ids).isEmpty() || ((List<?>) ids).size() > 200) {
+      throw bad("请先勾选要归档的作业区");
+    }
+    List<Map<String, Object>> results = new ArrayList<>();
+    int ok = 0;
+    for (Object raw : (List<?>) ids) {
+      String id = text(raw, 50);
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("id", id);
+      try {
+        List<Map<String, Object>> rows =
+            db.queryForList("select * from work_area where id=? and deleted=false", id);
+        if (rows.isEmpty()) {
+          throw conflict("作业区不存在或已归档");
+        }
+        Map<String, Object> wa = rows.get(0);
+        // 只有管理员或本单位带队人可以归档
+        boolean allowed =
+            a.getRole().equals("ADMIN")
+                || (a.getOrg().equals(wa.get("org_code")) && a.getRole().equals("MANAGER"));
+        if (!allowed) {
+          throw denied();
+        }
+        int n = db.update("update work_area set deleted=true where id=? and deleted=false", id);
+        if (n != 1) {
+          throw conflict("作业区不存在或已归档");
+        }
+        item.put("ok", true);
+        ok++;
+      } catch (ResponseStatusException e) {
+        item.put("ok", false);
+        item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
+      }
+      results.add(item);
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("results", results);
+    out.put("okCount", ok);
+    out.put("failCount", results.size() - ok);
+    return out;
   }
 
   // ==================== 任务列表与发布 ====================
