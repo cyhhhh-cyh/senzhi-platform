@@ -110,6 +110,27 @@ public class PhotoService {
     }
   }
 
+  /** 种子特写是公开教学样片，没有对应的图鉴物种编号。 */
+  public Photo readSeedSample() {
+    try (InputStream in = new ClassPathResource("static/challenge/seed.jpg").getInputStream()) {
+      return decode(in, null);
+    } catch (IOException e) {
+      throw bad("种子样片无法读取，请选择其他样图");
+    }
+  }
+
+  /** 重新处理已保存的上传文件，用于识别任务重试和保存观察。 */
+  public Photo readStored(byte[] original, String sample) {
+    if (original == null || original.length == 0 || original.length > 10 * 1024 * 1024L) {
+      throw bad("请提供 10 MB 以内的图片");
+    }
+    try (InputStream in = new ByteArrayInputStream(original)) {
+      return decode(in, sample);
+    } catch (IOException e) {
+      throw bad("图片无法读取，请选择有效的 JPG 或 PNG 文件");
+    }
+  }
+
   /**
    * 按 EXIF Orientation 旋转图像。
    * 手机竖拍照片的像素是横着存的，靠 EXIF 标记方向，不处理的话显示出来是横的。

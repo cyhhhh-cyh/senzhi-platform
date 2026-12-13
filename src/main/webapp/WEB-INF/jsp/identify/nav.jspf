@@ -1,0 +1,12 @@
+<%@ page pageEncoding="UTF-8" %>
+<nav class="identify-nav" aria-label="识图与知音导航">
+  <a href="<c:url value='/'/>#home">森知观察台</a>
+  <a href="<c:url value='/identify/upload'/>">上传</a>
+  <c:if test="${not empty actor}">
+    <a href="<c:url value='/identify/history'/>">辨识历史</a>
+    <a href="<c:url value='/'/>#records">我的观察</a>
+    <c:if test="${actor.role == 'EXPERT'}">
+      <a href="<c:url value='/identify/expert'/>">待复核任务</a>
+    </c:if>
+  </c:if>
+</nav>

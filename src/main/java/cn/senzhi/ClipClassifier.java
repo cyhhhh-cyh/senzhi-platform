@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
@@ -102,6 +103,11 @@ public class ClipClassifier implements AutoCloseable {
 
   /** 对一张照片做识别，返回前三名候选。 */
   public Result predict(BufferedImage source) {
+    return predict(source, null);
+  }
+
+  /** 指定图鉴编号范围，在排序前筛选动物或植物。 */
+  public Result predict(BufferedImage source, Set<String> speciesIds) {
     // 1. 中心裁剪成正方形，缩放到 224x224
     BufferedImage crop = new BufferedImage(224, 224, BufferedImage.TYPE_INT_RGB);
     int w = source.getWidth();
@@ -148,21 +154,25 @@ public class ClipClassifier implements AutoCloseable {
           similarity += image[i] * text[i];
         }
         similarity /= norm;
-        if (term.getKey().startsWith("_")) {
+        if (term.getKey().startsWith("_")
+            || (speciesIds != null && !speciesIds.contains(term.getKey()))) {
           other = Math.max(other, similarity);
         } else {
           all.add(new Match(term.getKey(), similarity));
         }
       }
       all.sort(Comparator.comparingDouble(Match::getSimilarity).reversed());
+      if (all.isEmpty()) {
+        return new Result(List.of(), true);
+      }
 
       // 6. 不确定判定（三个经验阈值，说明见类注释）
       double first = all.get(0).getSimilarity();
       boolean uncertain =
           first < 0.235
-              || first - all.get(1).getSimilarity() < 0.018
+              || (all.size() > 1 && first - all.get(1).getSimilarity() < 0.018)
               || first - other < 0.014;
-      return new Result(List.copyOf(all.subList(0, 3)), uncertain);
+      return new Result(List.copyOf(all.subList(0, Math.min(3, all.size()))), uncertain);
     } catch (OrtException e) {
       throw new IllegalStateException("本地模型推理失败", e);
     }

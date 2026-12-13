@@ -45,6 +45,20 @@ public class ObservationService {
       ClipClassifier.Result result,
       String note,
       String taskType) {
+    return create(actor, photo, result, note, taskType,
+        ClipClassifier.NAME, "已保存照片及本地模型的三个候选");
+  }
+
+  /** 新的辨识任务可以记录各自的结果来源和保存说明。 */
+  @Transactional
+  public String create(
+      Accounts.Actor actor,
+      PhotoService.Photo photo,
+      ClipClassifier.Result result,
+      String note,
+      String taskType,
+      String modelName,
+      String savedMessage) {
     String id = UUID.randomUUID().toString();
     db.update(
         "insert into"
@@ -56,7 +70,7 @@ public class ObservationService {
         note,
         photo.getSample(),
         photo.getJpeg(),
-        ClipClassifier.NAME,
+        modelName,
         result.isUncertain(),
         photo.getOriginal(),
         photo.getMime(),
@@ -71,7 +85,7 @@ public class ObservationService {
           cand.getId(),
           cand.getSimilarity());
     }
-    event(id, actor, "SAVED", "已保存照片及本地模型的三个候选", null);
+    event(id, actor, "SAVED", savedMessage, null);
     return id;
   }
 
