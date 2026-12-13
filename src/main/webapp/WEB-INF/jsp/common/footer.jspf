@@ -1,3 +1,4 @@
+<%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" %>
 </main>
 <footer class="site-footer">
   <p>森知自然观察台 · 北京林业大学 Java Web 课程设计 · 教学演示数据，识别结果仅供参考</p>
