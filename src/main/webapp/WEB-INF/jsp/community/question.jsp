@@ -3,24 +3,24 @@
 <c:set var="pageTitle" value="${question.title}"/>
 <c:set var="section" value="questions"/>
 <%@ include file="header.jspf" %>
-  <article class="paper story">
-    <p class="meta"><c:out value="${question.asker}"/> · <c:out value="${question.created}"/>
+  <article>
+    <p><c:out value="${question.asker}"/> · <c:out value="${question.created}"/>
       · <c:out value="${questionStates[question.state_code]}"/>
       <c:if test="${question.public_flag}"> · 已公开</c:if>
     </p>
     <h1><c:out value="${question.title}"/></h1>
     <p class="user-text"><c:out value="${question.body}"/></p>
-    <c:if test="${not empty question.expert}"><p class="meta">受理专家　<c:out value="${question.expert}"/></p></c:if>
+    <c:if test="${not empty question.expert}"><p>受理专家　<c:out value="${question.expert}"/></p></c:if>
   </article>
 
-  <section class="paper discussion">
+  <section>
     <h2>专家答复</h2>
-    <c:if test="${empty question.replies}"><p class="empty">还没有专家答复。</p></c:if>
+    <c:if test="${empty question.replies}"><p>还没有专家答复。</p></c:if>
     <c:if test="${not empty question.replies}">
-      <ol class="answer-timeline">
+      <ol>
         <c:forEach var="answer" items="${question.replies}">
           <li>
-            <p class="meta"><strong><c:out value="${answer.author}"/></strong> · <c:out value="${answer.created}"/></p>
+            <p><strong><c:out value="${answer.author}"/></strong> · <c:out value="${answer.created}"/></p>
             <p class="user-text"><c:out value="${answer.body}"/></p>
           </li>
         </c:forEach>
@@ -29,7 +29,7 @@
 
     <c:if test="${actor.role == 'ADMIN' and (question.state_code == 'OPEN' or question.state_code == 'ASSIGNED')}">
       <c:choose>
-        <c:when test="${empty experts}"><p class="empty">暂无可受理的专家。</p></c:when>
+        <c:when test="${empty experts}"><p>暂无可受理的专家。</p></c:when>
         <c:otherwise>
           <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/assign'/>">
             <label>受理专家
@@ -55,7 +55,7 @@
     </c:if>
     <c:if test="${not empty actor and actor.id == question.asker_id and question.state_code == 'REPLIED'}">
       <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/close'/>">
-        <label class="checkline"><input type="checkbox" name="publicFlag" value="true">公开这条问答</label>
+        <label><input type="checkbox" name="publicFlag" value="true">公开这条问答</label>
         <button type="submit">确认解决并关闭</button>
       </form>
     </c:if>

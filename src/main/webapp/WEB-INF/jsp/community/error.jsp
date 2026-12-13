@@ -3,7 +3,7 @@
 <c:set var="pageTitle" value="社区操作提示"/>
 <%@ include file="header.jspf" %>
   <h1>社区操作提示</h1>
-  <section class="paper">
+  <section>
     <p role="alert"><c:out value="${errorMessage}" default="暂时无法完成这次操作。"/></p>
     <c:choose>
       <c:when test="${status == 401}"><a href="<c:url value='/'/>#home">前往观察台登录</a></c:when>

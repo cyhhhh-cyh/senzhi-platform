@@ -4,7 +4,7 @@
 <c:set var="section" value="posts"/>
 <%@ include file="header.jspf" %>
   <h1><c:out value="${pageTitle}"/></h1>
-  <form class="paper editor" method="post" enctype="multipart/form-data" action="<c:url value='/community/posts'/>">
+  <form class="editor" method="post" enctype="multipart/form-data" action="<c:url value='/community/posts'/>">
     <c:if test="${not empty draft}"><input type="hidden" name="id" value="<c:out value='${draft.id}'/>"></c:if>
     <label>分类
       <select name="category">
@@ -16,7 +16,7 @@
     <label>标题<input name="title" maxlength="200" required value="<c:out value='${draft.title}'/>"></label>
     <label>正文<textarea name="body" rows="8" maxlength="4000" required><c:out value="${draft.body}"/></textarea></label>
     <label>配图（选填，最大 10 MB）<input type="file" name="file" accept="image/jpeg,image/png"></label>
-    <c:if test="${draft.has_image}"><p class="meta">已保存配图。选择新图片可替换。</p></c:if>
+    <c:if test="${draft.has_image}"><p>已保存配图。选择新图片可替换。</p></c:if>
     <div class="actions">
       <button type="submit">提交审核</button>
       <button type="submit" name="draft" value="true" formnovalidate>存为草稿</button>
