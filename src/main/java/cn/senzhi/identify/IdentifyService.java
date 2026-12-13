@@ -109,13 +109,13 @@ public class IdentifyService {
   /** 生成任务编号，把文件和说明以“待处理”状态写入任务表。 */
   private String createTask(Accounts.Actor actor, String type, String fileName, String mime,
       byte[] data, String sample, String note) {
-    String id = UUID.randomUUID().toString();
+    String taskId = UUID.randomUUID().toString();
     db.update("""
         insert into identify_task(id,owner_id,task_type,file_name,mime,media_data,sample_id,note,status_code)
         values(?,?,?,?,?,?,?,?,'PENDING')
-        """, id, actor.getId(), type, fileName.isBlank() ? "上传的文件" : fileName, mime, data, sample,
+        """, taskId, actor.getId(), type, fileName.isBlank() ? "上传的文件" : fileName, mime, data, sample,
         text(note, 1200));
-    return id;
+    return taskId;
   }
 
   /** 上传者可查看自己的任务，其他人按关联观察的权限查看。 */
@@ -124,12 +124,14 @@ public class IdentifyService {
     if (task == null) {
       throw missing();
     }
-    if (!task.getOwnerId().equals(actor.getId())) {
-      if (task.getObservationId() == null) {
-        throw missing();
-      }
-      observations.visible(task.getObservationId(), actor);
+    if (task.getOwnerId().equals(actor.getId())) {
+      return task;
     }
+    String observationId = task.getObservationId();
+    if (observationId == null) {
+      throw missing();
+    }
+    observations.visible(observationId, actor);
     return task;
   }
 
@@ -174,33 +176,36 @@ public class IdentifyService {
   }
 
   /** 先提交“处理中”，再推理。超过五分钟的处理可重新开始。 */
-  public void run(String id, Accounts.Actor actor) {
-    IdentifyTask task = ownTask(id, actor);
+  public void run(String taskId, Accounts.Actor actor) {
+    IdentifyTask task = ownTask(taskId, actor);
     // 每次处理都有自己的编号，写回成功或失败时只更新当前这一次。
-    String attempt = UUID.randomUUID().toString();
-    int started = db.update("""
+    String attemptId = UUID.randomUUID().toString();
+    int updatedRows = db.update("""
         update identify_task set status_code='RUNNING',attempt_id=?,error_message=null,
           updated_at=current_timestamp
         where id=? and owner_id=? and (status_code in ('PENDING','FAILED') or
           (status_code='RUNNING' and updated_at < date_sub(current_timestamp, interval 5 minute)))
-        """, attempt, id, actor.getId());
-    if (started != 1) {
+        """, attemptId, taskId, actor.getId());
+    if (updatedRows != 1) {
       return;
     }
 
     try {
-      byte[] data = media(task);
-      String imageResult = null;
-      if (!task.isSound()) {
-        imageResult = encode(recognizeImage(task, data));
+      byte[] mediaData = media(task);
+      String imageResultJson;
+      if (task.isSound()) {
+        imageResultJson = null;
+      } else {
+        Map<String, Object> imageResult = recognizeImage(task, mediaData);
+        imageResultJson = encode(imageResult);
       }
-      String result = imageResult;
-      transactions.executeWithoutResult(status -> finish(task, actor, attempt, data, result));
+      transactions.executeWithoutResult(
+          status -> finish(task, actor, attemptId, mediaData, imageResultJson));
     } catch (ResponseStatusException e) {
-      failTask(id, attempt, text(e.getReason(), 250));
+      failTask(taskId, attemptId, text(e.getReason(), 250));
     } catch (RuntimeException e) {
-      log.warn("识别任务 {} 处理失败", id, e);
-      failTask(id, attempt, "识别暂时失败，请重试");
+      log.warn("识别任务 {} 处理失败", taskId, e);
+      failTask(taskId, attemptId, "识别暂时失败，请重试");
     }
   }
 
@@ -304,15 +309,15 @@ public class IdentifyService {
 
   /** 将成功的任务保存为观察，重复点击时返回已有的观察编号。 */
   @Transactional
-  public String saveObservation(String id, Accounts.Actor actor) {
+  public String saveObservation(String taskId, Accounts.Actor actor) {
     // 锁住当前任务，避免同一条任务同时被保存两次。
-    List<String> locked = db.queryForList(
+    List<String> lockedTaskIds = db.queryForList(
         "select id from identify_task where id=? and owner_id=? for update",
-        String.class, id, actor.getId());
-    if (locked.isEmpty()) {
+        String.class, taskId, actor.getId());
+    if (lockedTaskIds.isEmpty()) {
       throw missing();
     }
-    IdentifyTask task = ownTask(id, actor);
+    IdentifyTask task = ownTask(taskId, actor);
     if (!"SUCCEEDED".equals(task.getStatusCode())) {
       throw conflict("请先完成辨识");
     }
@@ -324,27 +329,36 @@ public class IdentifyService {
     if (task.isSound()) {
       observationId = sounds.saveObservation(actor, task.getSoundTaskId(), task.getNote());
     } else {
-      Map<String, Object> result = result(task);
-      JsonNode values = json.valueToTree(result);
-      List<ClipClassifier.Match> matches = new ArrayList<>();
-      for (JsonNode candidate : values.path("candidates")) {
-        matches.add(new ClipClassifier.Match(candidate.path("id").asText(), candidate.path("score").asDouble()));
-      }
-      PhotoService.Photo photo = photos.readStored(media(task), task.getSampleId());
-      String note = task.getNote();
-      if (values.has("individualId")) {
-        note = "模拟个体编号：" + values.get("individualId").asText() + "。 " + note;
-      } else if (values.has("count")) {
-        note = "模拟目标数量：" + values.get("count").asInt() + "。 " + note;
-      }
-      observationId = observations.create(actor, photo,
-          new ClipClassifier.Result(matches, values.path("uncertain").asBoolean()),
-          text(note, 1200), task.getTaskType(), values.path("model").asText(),
-          "已保存识图结果，原辨识记录保留在识别历史中");
+      observationId = saveImageObservation(task, actor);
     }
     // 记住观察编号，原文件之后从观察或知音记录里读取。
-    db.update("update identify_task set observation_id=?,media_data=null where id=?", observationId, id);
+    db.update("update identify_task set observation_id=?,media_data=null where id=?", observationId, taskId);
     return observationId;
+  }
+
+  /** 将图片的辨识结果和原图交给观察服务保存。 */
+  private String saveImageObservation(IdentifyTask task, Accounts.Actor actor) {
+    Map<String, Object> imageResult = result(task);
+    JsonNode values = json.valueToTree(imageResult);
+    List<ClipClassifier.Match> matches = new ArrayList<>();
+    for (JsonNode candidate : values.path("candidates")) {
+      String speciesId = candidate.path("id").asText();
+      double score = candidate.path("score").asDouble();
+      matches.add(new ClipClassifier.Match(speciesId, score));
+    }
+    byte[] originalImage = media(task);
+    PhotoService.Photo photo = photos.readStored(originalImage, task.getSampleId());
+    String note = task.getNote();
+    if (values.has("individualId")) {
+      note = "模拟个体编号：" + values.get("individualId").asText() + "。 " + note;
+    } else if (values.has("count")) {
+      note = "模拟目标数量：" + values.get("count").asInt() + "。 " + note;
+    }
+    ClipClassifier.Result candidates =
+        new ClipClassifier.Result(matches, values.path("uncertain").asBoolean());
+    return observations.create(actor, photo, candidates, text(note, 1200),
+        task.getTaskType(), values.path("model").asText(),
+        "已保存识图结果，原辨识记录保留在识别历史中");
   }
 
   /** 将图片辨识结果转成 JSON 字符串，方便写进任务表。 */

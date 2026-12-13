@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="<c:url value='/identify.css'/>">
 </head>
 <body>
-<main class="identify-upload-page">
+<main>
   <%@ include file="nav.jspf" %>
   <h1>识图与知音</h1>
   <%-- 游客提交到试用接口，登录后提交会创建辨识任务。 --%>
@@ -38,17 +38,13 @@
       </ol>
     </section>
   </c:if>
-  <div class="upload-forms">
     <section>
       <h2>${visitor ? '游客试用' : '识图'}</h2>
-      <p class="upload-hint">JPG 或 PNG，最多 10 MB。</p>
       <c:if test="${visitor}">
         <p>游客可以试用图片识别。登录后可使用全部任务类型并保存观察。</p>
         <div class="actions"><a href="<c:url value='/'/>#home">返回观察台登录</a></div>
       </c:if>
       <form method="post" enctype="multipart/form-data" action="<c:url value='${imageAction}'/>">
-        <label>图片文件<input type="file" name="file" accept="image/jpeg,image/png"></label>
-        <div class="upload-options">
           <c:if test="${not visitor}">
             <label>任务类型
               <select name="taskType">
@@ -59,6 +55,8 @@
               </select>
             </label>
           </c:if>
+          <p>上传一张 JPG 或 PNG（最多 10 MB），也可以选一张演示样图。</p>
+          <label>图片文件 <input type="file" name="file" accept="image/jpeg,image/png"></label>
           <label>图片样例
             <select name="sample">
               <option value="">使用上传文件</option>
@@ -70,7 +68,6 @@
               <option value="seed-closeup" ${selectedSample == 'seed-closeup' ? 'selected' : ''}>种子特写</option>
             </select>
           </label>
-        </div>
         <c:if test="${not visitor}">
           <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
         </c:if>
@@ -78,13 +75,14 @@
       </form>
     </section>
     <c:if test="${not visitor}">
+      <hr>
       <section id="sound">
         <h2>知音</h2>
-        <p class="upload-hint">WAV、MP3 或 WebM，最多 10 MB。</p>
+        <p>上传一段 WAV、MP3 或 WebM（最多 10 MB），也可以选一段演示录音。</p>
         <%-- 录音表单固定提交 SOUND，识图表单的类型由下拉框决定。 --%>
         <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
           <input type="hidden" name="taskType" value="SOUND">
-          <label>录音文件<input type="file" name="file" accept=".wav,.mp3,.webm,audio/wav,audio/mpeg,audio/webm"></label>
+          <label>录音文件 <input type="file" name="file" accept=".wav,.mp3,.webm,audio/wav,audio/mpeg,audio/webm"></label>
           <label>声音样例
             <select name="sample">
               <option value="">使用上传文件</option>
@@ -98,7 +96,6 @@
         </form>
       </section>
     </c:if>
-  </div>
 </main>
 </body>
 </html>

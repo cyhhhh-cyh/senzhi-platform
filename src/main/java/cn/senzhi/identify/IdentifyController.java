@@ -82,8 +82,9 @@ public class IdentifyController {
   public String upload(HttpServletRequest request, @RequestParam(defaultValue = "") String taskType,
       @RequestParam(required = false) MultipartFile file,
       @RequestParam(required = false) String sample, @RequestParam(defaultValue = "") String note) {
-    String id = identify.upload(require(request), taskType, file, sample, note);
-    return resultRedirect(id);
+    Accounts.Actor user = require(request);
+    String taskId = identify.upload(user, taskType, file, sample, note);
+    return resultRedirect(taskId);
   }
 
   /** 按任务编号查详情，把任务状态和辨识结果交给结果页。 */
@@ -100,9 +101,10 @@ public class IdentifyController {
 
   /** 处理“开始辨识”和“重试辨识”按钮，再回到同一个结果页。 */
   @PostMapping("/tasks/{id}/run")
-  public String run(HttpServletRequest request, @PathVariable String id) {
-    identify.run(id, require(request));
-    return resultRedirect(id);
+  public String run(HttpServletRequest request, @PathVariable("id") String taskId) {
+    Accounts.Actor user = require(request);
+    identify.run(taskId, user);
+    return resultRedirect(taskId);
   }
 
   /** 返回图片或录音的内容，供结果页和复核页显示或播放。 */
@@ -115,9 +117,10 @@ public class IdentifyController {
 
   /** 把辨识结果保存到“我的观察”，然后打开该记录的复核页。 */
   @PostMapping("/tasks/{id}/save")
-  public String save(HttpServletRequest request, @PathVariable String id) {
-    identify.saveObservation(id, require(request));
-    return "redirect:/identify/tasks/" + id + "/review";
+  public String save(HttpServletRequest request, @PathVariable("id") String taskId) {
+    Accounts.Actor user = require(request);
+    identify.saveObservation(taskId, user);
+    return "redirect:/identify/tasks/" + taskId + "/review";
   }
 
   /** 分页查询当前账号的辨识历史，每页最多显示 20 条。 */
