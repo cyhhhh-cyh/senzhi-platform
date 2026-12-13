@@ -182,7 +182,7 @@ public class IdentifyService {
         update identify_task set status_code='RUNNING',attempt_id=?,error_message=null,
           updated_at=current_timestamp
         where id=? and owner_id=? and (status_code in ('PENDING','FAILED') or
-          (status_code='RUNNING' and updated_at < dateadd('MINUTE',-5,current_timestamp)))
+          (status_code='RUNNING' and updated_at < date_sub(current_timestamp, interval 5 minute)))
         """, attempt, id, actor.getId());
     if (started != 1) {
       return;

@@ -45,7 +45,7 @@ public interface NatureMapper {
       "select o.id,o.owner_id,o.sample_id,o.note,o.state_code,o.uncertain,"
           + " o.original_data is not null as original_available,o.expert_id,o.conclusion_id,"
           + " o.model_name,o.task_type,o.sound_task_id, a.display_name as owner_name,"
-          + " cs.cn as conclusion_name,formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created"
+          + " cs.cn as conclusion_name,date_format(o.created_at,'%Y-%m-%d %H:%i') as created"
           + " from observation o join account a on a.id=o.owner_id"
           + " left join species cs on cs.id=o.conclusion_id"
           + " where o.id=#{id} and o.deleted=false")
@@ -62,7 +62,7 @@ public interface NatureMapper {
   @Select(
       "select e.id,e.event_type,e.body,e.image_data is not null as has_photo,"
           + " a.display_name as actor_name,"
-          + " formatdatetime(e.created_at,'yyyy-MM-dd HH:mm') as created"
+          + " date_format(e.created_at,'%Y-%m-%d %H:%i') as created"
           + " from review_event e join account a on a.id=e.actor_id"
           + " where observation_id=#{id} order by e.id")
   List<Map<String, Object>> history(String id);
@@ -74,7 +74,7 @@ public interface NatureMapper {
           + " order by t.created_at desc,t.id limit 1) as identify_task_id,"
           + " s.cn as first_name,cs.cn as conclusion_name,"
           + " a.display_name as owner_name,"
-          + " formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created"
+          + " date_format(o.created_at,'%Y-%m-%d %H:%i') as created"
           + " from observation o join account a on a.id=o.owner_id"
           + " left join candidate c on c.observation_id=o.id and c.rank_no=1"
           + " left join species s on s.id=c.species_id"

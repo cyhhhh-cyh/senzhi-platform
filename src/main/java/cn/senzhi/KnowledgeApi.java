@@ -116,7 +116,7 @@ public class KnowledgeApi {
         new StringBuilder(
             "select s.id,s.species_id,sp.cn,s.media_type,s.file_name,s.source_type,"
                 + " s.file_data is not null as has_file,"
-                + " formatdatetime(s.created_at,'yyyy-MM-dd HH:mm') as created"
+                + " date_format(s.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from species_sample s left join species sp on sp.id=s.species_id"
                 + " where s.deleted=false");
     List<Object> args = new ArrayList<>();

@@ -1,0 +1,160 @@
+/* 森知自然观察台 · 主站页面样式（课程风格：简洁朴素） */
+body {
+  max-width: 1000px;
+  margin: 24px auto;
+  padding: 0 16px;
+  background: #f7f8f6;
+  color: #202821;
+  font: 16px/1.5 Arial, "Microsoft YaHei", sans-serif;
+}
+
+a { color: #305847; }
+a:hover { color: #1f4030; }
+
+/* 顶部导航 */
+header.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #d7ded7;
+  margin-bottom: 20px;
+}
+.site-nav .site-name { font-weight: bold; color: #202821; text-decoration: none; font-size: 1.05rem; }
+.site-nav nav { display: flex; flex-wrap: wrap; gap: 4px 16px; flex: 1; }
+.site-nav nav a { color: #305847; font-size: .92rem; text-decoration: none; }
+.site-nav nav a.current { font-weight: bold; text-decoration: underline; }
+.account { color: #505e54; font-size: .9rem; display: flex; align-items: center; gap: 8px; }
+button.logout { background: none; border: none; color: #305847; cursor: pointer; text-decoration: underline; padding: 0; font: inherit; font-size: .9rem; }
+
+/* 内容卡片 */
+section.card {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid #d7ded7;
+  border-radius: 4px;
+  background: #fff;
+}
+section.card h1:first-child, section.card h2:first-child, section.card h3:first-child { margin-top: 0; }
+
+h1 { margin: 20px 0 12px; font-size: 1.7rem; line-height: 1.25; }
+h2 { margin: 16px 0 10px; font-size: 1.2rem; }
+h3 { margin: 12px 0 6px; font-size: 1rem; }
+
+/* 提示条 */
+.feedback {
+  margin: 0 0 16px;
+  padding: 9px 12px;
+  background: #eaf3ee;
+  border: 1px solid #c4dccf;
+  border-radius: 4px;
+  color: #25523c;
+}
+.feedback.warn { background: #fbeeea; border-color: #e8c9bf; color: #7d3c26; }
+.notice { margin: 12px 0; padding: 9px 12px; background: #fff7e6; border: 1px solid #eeddb4; border-radius: 4px; color: #7a5b1e; }
+
+/* 状态标签 */
+.status {
+  display: inline-block;
+  padding: 2px 7px;
+  background: #e9ede8;
+  color: #305847;
+  border-radius: 4px;
+  font-size: .83rem;
+  white-space: nowrap;
+}
+.status.warn { background: #f7e8e3; color: #8a362c; }
+.status.ok { background: #e7f2ea; color: #2a5c3d; }
+.meta { color: #505e54; font-size: .88rem; margin: 4px 0; }
+.empty { color: #505e54; margin: 10px 0; }
+
+/* 按钮 */
+button, .button {
+  display: inline-block;
+  border: 1px solid #305847;
+  border-radius: 4px;
+  background: #305847;
+  color: #fff;
+  padding: 6px 12px;
+  cursor: pointer;
+  text-decoration: none;
+  font: inherit;
+  line-height: 1.4;
+}
+button:hover, .button:hover { background: #24402f; color: #fff; text-decoration: none; }
+.button.secondary, button.secondary { background: transparent; color: #305847; }
+.button.danger, button.danger { background: transparent; color: #8a362c; border-color: #8a362c; }
+.button.danger:hover, button.danger:hover { background: #8a362c; color: #fff; }
+
+/* 表单 */
+form.form label { display: block; margin-bottom: 12px; font-weight: 600; font-size: .9rem; }
+form.form input, form.form select, form.form textarea { display: block; margin-top: 5px; width: 100%; max-width: 660px; }
+input:not([type="checkbox"]), select, textarea {
+  max-width: 100%;
+  border: 1px solid #bfcac3;
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: #fff;
+  color: #202821;
+  font: inherit;
+}
+textarea { resize: vertical; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
+.inline { display: inline; margin: 0; }
+
+/* 图鉴卡片网格 */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; }
+.species-card {
+  border: 1px solid #d7ded7;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #fff;
+  text-decoration: none;
+  color: inherit;
+}
+.species-card img { width: 100%; height: 120px; object-fit: cover; display: block; }
+.species-card .cap { padding: 8px 10px; }
+.species-card .cap strong { display: block; color: #202821; font-size: .95rem; }
+.species-card .cap small { color: #505e54; }
+.species-card:hover { border-color: #305847; }
+
+/* 表格 */
+table.list { width: 100%; border-collapse: collapse; margin-top: 8px; }
+table.list th, table.list td { padding: 8px 10px; border-bottom: 1px solid #d7ded7; text-align: left; font-size: .92rem; }
+table.list th { background: #f0f4f1; }
+
+/* 行列表（观察记录、任务、通知等） */
+.row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #e3e8e3; flex-wrap: wrap; }
+.row:last-child { border-bottom: none; }
+.row a strong { color: #202821; }
+
+/* 候选与样本条目 */
+.cand { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #e3e8e3; flex-wrap: wrap; }
+.cand:last-child { border-bottom: none; }
+.cand img { width: 54px; height: 54px; object-fit: cover; border-radius: 3px; }
+.cand .score { margin-left: auto; font-weight: bold; color: #305847; }
+
+/* 事件流水 */
+.timeline { list-style: none; margin: 8px 0; padding-left: 16px; border-left: 3px solid #d7ded7; }
+.timeline li { padding: 6px 0; }
+.timeline li + li { border-top: 1px solid #e3e8e3; }
+.timeline p { margin: 2px 0; }
+
+/* 两栏布局 */
+.two-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: start; }
+.detail-hero { display: grid; grid-template-columns: 280px 1fr; gap: 16px; margin-bottom: 16px; }
+.hero-img { width: 100%; border-radius: 4px; border: 1px solid #d7ded7; }
+.img-frame { max-width: 100%; border-radius: 4px; border: 1px solid #d7ded7; }
+
+/* 分页 */
+.pager { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; font-size: .9rem; align-items: center; }
+
+footer.site-footer { margin-top: 26px; padding-top: 12px; border-top: 1px solid #d7ded7; color: #505e54; font-size: .85rem; }
+footer.site-footer p { margin: 3px 0; }
+
+@media (max-width: 760px) {
+  .two-cols, .detail-hero { grid-template-columns: 1fr; }
+  header.site-nav { flex-direction: column; align-items: flex-start; }
+  body { margin: 16px auto; }
+}

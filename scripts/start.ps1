@@ -4,6 +4,29 @@ $root = Split-Path -Parent $PSScriptRoot
 $port = if ($env:SENZHI_PORT) { [int]$env:SENZHI_PORT } else { 18761 }
 $url = "http://127.0.0.1:$port"
 
+# ---- 课程环境：MySQL 8.4 数据库 ----
+# 数据库默认连接 jdbc:mysql://127.0.0.1:3306/senzhi，账号 senzhi / SenZhi2026（见 application.properties）。
+# 数据目录与配置放在 D:\senzhi-mysql（纯英文路径），未运行时自动拉起 mysqld。
+$mysqlIni = 'D:\senzhi-mysql\my.ini'
+$mysqlRunning = [bool](Get-NetTCPConnection -LocalPort 3306 -State Listen -ErrorAction SilentlyContinue)
+if (!$mysqlRunning) {
+    $mysqld = Join-Path ${env:ProgramFiles} 'MySQL\MySQL Server 8.4\bin\mysqld.exe'
+    if (!(Test-Path -LiteralPath $mysqld)) {
+        $cmd = Get-Command mysqld.exe -ErrorAction SilentlyContinue
+        if ($cmd) { $mysqld = $cmd.Source } else { throw '未找到 MySQL Server 8.4（mysqld.exe），请先安装 MySQL 8.4。' }
+    }
+    if (!(Test-Path -LiteralPath $mysqlIni)) { throw "MySQL 配置文件不存在：$mysqlIni" }
+    Start-Process -WindowStyle Hidden -FilePath $mysqld -ArgumentList "--defaults-file=$mysqlIni"
+    $tries = 0
+    while ($tries -lt 50) {
+        Start-Sleep -Milliseconds 500
+        if (Get-NetTCPConnection -LocalPort 3306 -State Listen -ErrorAction SilentlyContinue) { $mysqlRunning = $true; break }
+        $tries++
+    }
+    if (!$mysqlRunning) { throw 'MySQL 启动失败，请查看 D:\senzhi-mysql\data\mysql.err' }
+}
+Write-Output "MySQL is ready at 127.0.0.1:3306"
+
 function Test-Senzhi {
     try {
         $status = Invoke-RestMethod -Uri "$url/api/bootstrap" -TimeoutSec 2

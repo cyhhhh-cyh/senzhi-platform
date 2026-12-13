@@ -89,6 +89,20 @@ public class Accounts {
 
   // ==================== 参数校验 ====================
 
+  /** MySQL 布尔表达式返回 0/1，JSP 的 EL 与 JSON 前端需要真布尔值，这里统一转换。 */
+  public static boolean truthy(Object value) {
+    if (value == null) {
+      return false;
+    }
+    if (value instanceof Boolean) {
+      return (Boolean) value;
+    }
+    if (value instanceof Number) {
+      return ((Number) value).intValue() != 0;
+    }
+    return !value.toString().isBlank() && !"0".equals(value.toString());
+  }
+
   /** 把参数转成字符串，去掉首尾空白，并限制最大长度。 */
   public static String text(Object value, int max) {
     String s = value == null ? "" : value.toString().strip();

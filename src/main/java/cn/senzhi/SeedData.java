@@ -74,9 +74,12 @@ public class SeedData implements ApplicationRunner {
           json.readValue(input, new TypeReference<List<Map<String, Object>>>() {});
       for (Map<String, Object> r : rows) {
         db.update(
-            "merge into species"
+            "insert into species"
                 + " (id,cn,latin,kind,family,en,clue,habitat,photo,credit,source,photo_source,license)"
-                + " key(id) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                + " values(?,?,?,?,?,?,?,?,?,?,?,?,?) as new"
+                + " on duplicate key update cn=new.cn,latin=new.latin,kind=new.kind,family=new.family,"
+                + " en=new.en,clue=new.clue,habitat=new.habitat,photo=new.photo,credit=new.credit,"
+                + " source=new.source,photo_source=new.photo_source,license=new.license",
             r.get("id"),
             r.get("cn"),
             r.get("latin"),
@@ -110,8 +113,10 @@ public class SeedData implements ApplicationRunner {
   private void insertNode(Map<String, Object> node, Object parent, int ord) {
     String id = (String) node.get("id");
     db.update(
-        "merge into taxon (id,parent_id,name,latin,rank_code,ord,source)"
-            + " key(id) values(?,?,?,?,?,?,?)",
+        "insert into taxon (id,parent_id,name,latin,rank_code,ord,source)"
+            + " values(?,?,?,?,?,?,?) as new"
+            + " on duplicate key update parent_id=new.parent_id,name=new.name,latin=new.latin,"
+            + " rank_code=new.rank_code,ord=new.ord,source=new.source",
         id,
         parent,
         node.get("name"),

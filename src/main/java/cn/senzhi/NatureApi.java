@@ -459,7 +459,7 @@ public class NatureApi {
     require(r, "ADMIN");
     return db.queryForList(
         "select p.id,p.user_id,p.direction,p.intro,p.state_code,p.review_note,"
-            + " a.display_name,formatdatetime(p.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " a.display_name,date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
             + " from expert_apply p join account a on a.id=p.user_id"
             + " order by case when p.state_code='PENDING' then 0 else 1 end, p.id desc limit 50");
   }
@@ -668,7 +668,7 @@ public class NatureApi {
     Accounts.Actor actor = require(r);
     return db.queryForList(
         "select s.id,s.cn,s.latin,s.kind,s.photo,"
-            + " formatdatetime(f.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " date_format(f.created_at,'%Y-%m-%d %H:%i') as created"
             + " from favorite f join species s on s.id=f.species_id"
             + " where f.user_id=? and s.deleted=false order by f.created_at desc",
         actor.getId());
@@ -748,7 +748,7 @@ public class NatureApi {
     Accounts.Actor actor = require(r);
     return db.queryForList(
         "select id,question,answer,mode,"
-            + " formatdatetime(created_at,'yyyy-MM-dd HH:mm:ss') as created_at"
+            + " date_format(created_at,'%Y-%m-%d %H:%i:%s') as created_at"
             + " from chat_message where user_id=? order by created_at desc,id desc limit 20",
         actor.getId());
   }
@@ -822,7 +822,7 @@ public class NatureApi {
       items =
           db.queryForList(
               "select id,username,display_name,role_code,org_code,disabled,deleted,"
-                  + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+                  + " date_format(created_at,'%Y-%m-%d %H:%i') as created"
                   + " from account order by deleted,disabled desc,id limit 20 offset ?",
               start);
       total = db.queryForObject("select count(*) from account", Integer.class);
@@ -830,7 +830,7 @@ public class NatureApi {
       items =
           db.queryForList(
               "select id,username,display_name,role_code,org_code,disabled,deleted,"
-                  + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+                  + " date_format(created_at,'%Y-%m-%d %H:%i') as created"
                   + " from account where username like ? or display_name like ?"
                   + " order by deleted,disabled desc,id limit 20 offset ?",
               "%" + query + "%",
@@ -899,7 +899,7 @@ public class NatureApi {
     out.put(
         "time",
         db.queryForObject(
-            "select formatdatetime(current_timestamp,'yyyy-MM-dd HH:mm:ss')", String.class));
+            "select date_format(current_timestamp,'%Y-%m-%d %H:%i:%s')", String.class));
     return out;
   }
 
@@ -942,9 +942,9 @@ public class NatureApi {
     out.put(
         "trend",
         db.queryForList(
-            "select formatdatetime(created_at,'yyyy-MM-dd') as ds,count(*) as qty from observation"
+            "select date_format(created_at,'%Y-%m-%d') as ds,count(*) as qty from observation"
                 + " where created_at >= current_date - 6 and deleted=false"
-                + " group by formatdatetime(created_at,'yyyy-MM-dd') order by 1"));
+                + " group by date_format(created_at,'%Y-%m-%d') order by 1"));
     // 作业区（任务）列表（地图联动用）
     out.put(
         "areas",
@@ -969,18 +969,18 @@ public class NatureApi {
             "select o.id,o.state_code,o.uncertain,a.display_name as owner_name,"
                 + " (select s.cn from candidate c join species s on s.id=c.species_id"
                 + "  where c.observation_id=o.id and c.rank_no=1) as first_name,"
-                + " formatdatetime(o.created_at,'yyyy-MM-dd HH:mm') as created"
+                + " date_format(o.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from observation o join account a on a.id=o.owner_id"
                 + " where o.deleted=false order by o.created_at desc limit 10"));
     // 统计时间（任务书要求显示）
     out.put(
         "statTime",
-        db.queryForObject("select formatdatetime(current_timestamp,'yyyy-MM-dd HH:mm')", String.class));
+        db.queryForObject("select date_format(current_timestamp,'%Y-%m-%d %H:%i')", String.class));
     // 最近操作日志
     out.put(
         "logs",
         db.queryForList(
-            "select who,action_name,formatdatetime(created_at,'MM-dd HH:mm') as created from"
+            "select who,action_name,date_format(created_at,'%m-%d %H:%i') as created from"
                 + " operation_log order by id desc limit 30"));
     return out;
   }

@@ -107,7 +107,12 @@ public class ObservationService {
   public Map<String, Object> detail(String id, Accounts.Actor actor) {
     Map<String, Object> result = new LinkedHashMap<>(visible(id, actor));
     result.put("candidates", store.candidates(id));
-    result.put("events", store.history(id));
+    List<Map<String, Object>> events = store.history(id);
+    for (Map<String, Object> event : events) {
+      // MySQL 的 is not null 返回 0/1，JSP 里需要真布尔值
+      event.put("has_photo", Accounts.truthy(event.get("has_photo")));
+    }
+    result.put("events", events);
     return result;
   }
 

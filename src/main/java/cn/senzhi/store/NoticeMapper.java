@@ -10,7 +10,7 @@ import org.apache.ibatis.annotations.Update;
 /** 站内通知查询。每次操作都按收件人限制范围。 */
 public interface NoticeMapper {
   @Select("""
-      select id,target_id,body,is_read,formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created
+      select id,target_id,body,is_read,date_format(created_at,'%Y-%m-%d %H:%i') as created
       from notice where recipient=#{recipient} order by id desc limit 50
       """)
   List<Map<String, Object>> inbox(@Param("recipient") String recipient);

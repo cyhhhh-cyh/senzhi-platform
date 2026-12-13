@@ -44,7 +44,7 @@ public class CommunityService {
             + " a.display_name as author,"
             + " (select count(*) from post_like l where l.post_id=p.id) as likes,"
             + " (select count(*) from post_comment c where c.post_id=p.id and c.hidden=false) as comments,"
-            + " formatdatetime(p.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
             + " from post p join account a on a.id=p.author_id"
             + " where p.state_code='PUBLISHED' and p.deleted=false";
     List<Map<String, Object>> items;
@@ -66,6 +66,9 @@ public class CommunityService {
               cat);
     }
     Map<String, Object> out = new LinkedHashMap<>();
+    for (Map<String, Object> item : items) {
+      item.put("has_image", Accounts.truthy(item.get("has_image")));
+    }
     out.put("items", items);
     out.put("total", total);
     out.put("offset", start);
@@ -80,7 +83,7 @@ public class CommunityService {
                 + " p.image_data is not null as has_image,p.state_code,"
                 + " a.display_name as author,"
                 + " (select count(*) from post_like l where l.post_id=p.id) as likes,"
-                + " formatdatetime(p.created_at,'yyyy-MM-dd HH:mm') as created"
+                + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from post p join account a on a.id=p.author_id where p.id=? and p.deleted=false",
             id);
     if (rows.isEmpty()) {
@@ -94,6 +97,7 @@ public class CommunityService {
       throw denied(); // 游客和非作者只能看已发布
     }
     Map<String, Object> out = new LinkedHashMap<>(row);
+    out.put("has_image", Accounts.truthy(row.get("has_image")));
     if (!mine && !admin) {
       out.remove("review_note");
     }
@@ -101,7 +105,7 @@ public class CommunityService {
         "comments",
         db.queryForList(
             "select c.id,c.body,a.display_name as author,"
-                + " formatdatetime(c.created_at,'yyyy-MM-dd HH:mm') as created"
+                + " date_format(c.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from post_comment c join account a on a.id=c.author_id"
                 + " where c.post_id=? and c.hidden=false order by c.id",
             id));
@@ -165,7 +169,7 @@ public class CommunityService {
   public List<Map<String, Object>> myPosts(Accounts.Actor actor) {
     return db.queryForList(
         "select id,category,title,state_code,review_note,"
-            + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+            + " date_format(created_at,'%Y-%m-%d %H:%i') as created"
             + " from post where author_id=? and deleted=false order by created_at desc",
         actor.getId());
   }
@@ -234,7 +238,7 @@ public class CommunityService {
   public List<Map<String, Object>> recentComments() {
     return db.queryForList("""
         select c.id,c.post_id,c.body,p.title,a.display_name as author,
-          formatdatetime(c.created_at,'yyyy-MM-dd HH:mm') as created
+          date_format(c.created_at,'%Y-%m-%d %H:%i') as created
         from post_comment c join post p on p.id=c.post_id join account a on a.id=c.author_id
         where c.hidden=false and p.deleted=false and p.state_code='PUBLISHED'
         order by c.id desc limit 50
@@ -255,7 +259,7 @@ public class CommunityService {
     return db.queryForList(
         "select p.id,p.category,p.title,p.state_code,p.review_note,"
             + " a.display_name as author,"
-            + " formatdatetime(p.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
             + " from post p join account a on a.id=p.author_id"
             + " where p.deleted=false and p.state_code=? and p.state_code<>'DRAFT' order by p.created_at desc limit 50",
         st);
@@ -302,7 +306,7 @@ public class CommunityService {
     return db.queryForList(
         "select rp.id,rp.post_id,p.title,rp.reason,rp.state_code,rp.handle_note,"
             + " a.display_name as reporter,"
-            + " formatdatetime(rp.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " date_format(rp.created_at,'%Y-%m-%d %H:%i') as created"
             + " from post_report rp join post p on p.id=rp.post_id join account a on a.id=rp.reporter_id"
             + " order by case when rp.state_code='PENDING' then 0 else 1 end, rp.id desc limit 50");
   }
@@ -361,7 +365,7 @@ public class CommunityService {
       items =
           db.queryForList(
               "select q.id,q.title,q.state_code, a.display_name as asker,"
-                  + " formatdatetime(q.created_at,'yyyy-MM-dd HH:mm') as created"
+                  + " date_format(q.created_at,'%Y-%m-%d %H:%i') as created"
                   + " from expert_question q join account a on a.id=q.asker_id"
                   + " where q.public_flag=true and q.deleted=false order by q.created_at desc limit 50");
     } else if ("ADMIN".equals(actor.getRole())) {
@@ -369,7 +373,7 @@ public class CommunityService {
           db.queryForList(
               "select q.id,q.title,q.state_code,q.public_flag, a.display_name as asker,"
                   + " ea.display_name as expert,"
-                  + " formatdatetime(q.created_at,'yyyy-MM-dd HH:mm') as created"
+                  + " date_format(q.created_at,'%Y-%m-%d %H:%i') as created"
                   + " from expert_question q join account a on a.id=q.asker_id"
                   + " left join account ea on ea.id=q.expert_id"
                   + " where q.deleted=false order by q.created_at desc limit 50");
@@ -377,7 +381,7 @@ public class CommunityService {
       items =
           db.queryForList(
               "select q.id,q.title,q.state_code,q.public_flag, a.display_name as asker,"
-                  + " formatdatetime(q.created_at,'yyyy-MM-dd HH:mm') as created"
+                  + " date_format(q.created_at,'%Y-%m-%d %H:%i') as created"
                   + " from expert_question q join account a on a.id=q.asker_id"
                   + " where q.deleted=false and (q.expert_id=? or q.asker_id=? or q.public_flag=true)"
                   + " order by q.created_at desc limit 50",
@@ -387,7 +391,7 @@ public class CommunityService {
       items =
           db.queryForList(
               "select q.id,q.title,q.state_code,q.public_flag, a.display_name as asker,"
-                  + " formatdatetime(q.created_at,'yyyy-MM-dd HH:mm') as created"
+                  + " date_format(q.created_at,'%Y-%m-%d %H:%i') as created"
                   + " from expert_question q join account a on a.id=q.asker_id"
                   + " where q.deleted=false and (q.asker_id=? or q.public_flag=true)"
                   + " order by q.created_at desc limit 50",
@@ -404,7 +408,7 @@ public class CommunityService {
         db.queryForList(
             "select q.id,q.title,q.body,q.state_code,q.public_flag,q.asker_id,q.expert_id,"
                 + " a.display_name as asker, ea.display_name as expert,"
-                + " formatdatetime(q.created_at,'yyyy-MM-dd HH:mm') as created"
+                + " date_format(q.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from expert_question q join account a on a.id=q.asker_id"
                 + " left join account ea on ea.id=q.expert_id where q.id=? and q.deleted=false",
             id);
@@ -426,7 +430,7 @@ public class CommunityService {
         "replies",
         db.queryForList(
             "select r.id,r.body,a.display_name as author,"
-                + " formatdatetime(r.created_at,'yyyy-MM-dd HH:mm') as created"
+                + " date_format(r.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from expert_reply r join account a on a.id=r.author_id"
                 + " where r.question_id=? order by r.id",
             id));

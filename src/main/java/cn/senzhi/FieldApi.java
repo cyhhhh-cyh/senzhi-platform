@@ -99,7 +99,7 @@ public class FieldApi {
     String sql =
         "select p.id,p.ord,p.label,p.lat,p.lng,p.radius,v.id as visit_id,v.source_type,"
             + " v.result_code,v.distance_m, v.lat as actual_lat,v.lng as actual_lng,v.accuracy_m,"
-            + " v.note,v.check_note, formatdatetime(v.captured_at,'yyyy-MM-dd HH:mm') as captured"
+            + " v.note,v.check_note, date_format(v.captured_at,'%Y-%m-%d %H:%i') as captured"
             + " from field_point p left join field_visit v on v.point_id=p.id"
             + " where p.task_id=? order by p.ord";
     return db.queryForList(sql, id);
@@ -140,7 +140,7 @@ public class FieldApi {
     String base =
         "select w.id,w.name,w.org_code,w.habitat,w.center_lat,w.center_lng,w.boundary_json,"
             + " w.state_code,w.manager_id,coalesce(m.display_name,m.username) as manager_name,"
-            + " formatdatetime(w.created_at,'yyyy-MM-dd HH:mm') as created"
+            + " date_format(w.created_at,'%Y-%m-%d %H:%i') as created"
             + " from work_area w left join account m on m.id=w.manager_id"
             + " where w.deleted=false";
     if (a.getRole().equals("ADMIN")) {
@@ -382,7 +382,7 @@ public class FieldApi {
         "history",
         db.queryForList(
             "select e.action_name,e.body,a.display_name as"
-                + " actor_name,formatdatetime(e.created_at,'yyyy-MM-dd HH:mm') as created from"
+                + " actor_name,date_format(e.created_at,'%Y-%m-%d %H:%i') as created from"
                 + " field_event e join account a on e.actor_id=a.id where e.task_id=? order by"
                 + " e.id",
             id));
@@ -391,7 +391,7 @@ public class FieldApi {
         db.queryForList(
             "select f.id,f.start_time,f.end_time,f.note,f.image_data is not null as has_image,"
                 + " a.display_name as pilot,"
-                + " formatdatetime(f.created_at,'yyyy-MM-dd HH:mm') as created"
+                + " date_format(f.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from drone_flight f join account a on a.id=f.pilot_id"
                 + " where f.task_id=? order by f.id",
             id));

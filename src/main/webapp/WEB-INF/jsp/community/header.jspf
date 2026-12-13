@@ -13,7 +13,7 @@
 <body>
 <header class="site-bar">
   <div class="frame bar-content">
-    <a class="site-name" href="<c:url value='/'/>#home">森知观察台</a>
+    <a class="site-name" href="<c:url value='/'/>">森知观察台</a>
     <nav aria-label="社区导航">
       <a class="${section == 'posts' ? 'current' : ''}" href="<c:url value='/community'/>">社区动态</a>
       <a class="${section == 'questions' ? 'current' : ''}" href="<c:url value='/community/questions'/>">专家问答</a>
@@ -27,7 +27,7 @@
     </nav>
     <c:choose>
       <c:when test="${not empty actor}"><span class="account"><c:out value="${actor.name}"/></span></c:when>
-      <c:otherwise><a class="account" href="<c:url value='/'/>#home">返回观察台登录</a></c:otherwise>
+      <c:otherwise><a class="account" href="<c:url value='/login'/>">返回观察台登录</a></c:otherwise>
     </c:choose>
   </div>
 </header>

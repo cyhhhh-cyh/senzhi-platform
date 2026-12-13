@@ -1,0 +1,40 @@
+<%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
+<c:set var="ctx" value="${pageContext.request.contextPath}"/>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><c:out value="${pageTitle}"/> · 森知</title>
+  <link rel="stylesheet" href="${ctx}/main.css">
+</head>
+<body>
+<header class="site-nav">
+  <a class="site-name" href="${ctx}/">森知自然观察台</a>
+  <nav>
+    <a href="${ctx}/" class="${section == 'home' ? 'current' : ''}">首页</a>
+    <a href="${ctx}/species" class="${section == 'species' ? 'current' : ''}">图鉴</a>
+    <a href="${ctx}/identify/upload" class="${section == 'identify' ? 'current' : ''}">识图与知音</a>
+    <a href="${ctx}/observations" class="${section == 'records' ? 'current' : ''}">我的观察</a>
+    <a href="${ctx}/field" class="${section == 'field' ? 'current' : ''}">调查任务</a>
+    <a href="${ctx}/community" class="${section == 'community' ? 'current' : ''}">社区问答</a>
+    <a href="${ctx}/qa" class="${section == 'qa' ? 'current' : ''}">知道</a>
+    <c:if test="${actor.role == 'ADMIN'}"><a href="${ctx}/admin" class="${section == 'admin' ? 'current' : ''}">系统概览</a></c:if>
+  </nav>
+  <span class="account">
+    <c:choose>
+      <c:when test="${empty actor}">
+        <a href="${ctx}/login">登录</a>
+      </c:when>
+      <c:otherwise>
+        <a href="${ctx}/profile"><c:out value="${actor.name}"/>（${roleName[actor.role]}）</a>
+        <form class="inline" method="post" action="${ctx}/logout"><button class="logout" type="submit">退出</button></form>
+      </c:otherwise>
+    </c:choose>
+  </span>
+</header>
+<main>
+  <c:if test="${not empty flash}"><p class="feedback">${flash}</p></c:if>
+  <c:if test="${not empty errorMessage}"><p class="feedback warn">${errorMessage}</p></c:if>

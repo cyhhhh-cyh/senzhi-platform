@@ -36,7 +36,7 @@ assert call(observer,'POST',p+'/request',json={'note':'希望核对叶缘。'}).
 assert any(i['id']==oid for i in call(expert,'GET','/api/observations?queue=true').json()['items'])
 call(expert,'POST',p+'/reply',json={'action':'MORE','note':'请附完整叶片。'})
 supp=call(observer,'POST',p+'/supplement',data={'note':'已补齐完整叶片。'},files={'file':('leaf.jpg',(photos/'ginkgo.jpg').read_bytes(),'image/jpeg')}).json()
-assert supp['events'][-1]['has_photo'] is True
+assert supp['events'][-1]['has_photo'] in (True, 1)
 assert call(expert,'GET',p+'/photo?event='+str(supp['events'][-1]['id'])).headers['Content-Type'].startswith('image/jpeg')
 done=call(expert,'POST',p+'/reply',json={'action':'CONFIRMED','species':'ginkgo','note':'教学复核：叶片扇形。'}).json()
 assert done['conclusion_name']=='银杏' and done['candidates']==obs['candidates']

@@ -63,7 +63,7 @@ public class SoundApi {
     Accounts.Actor actor = require(r);
     return db.queryForList(
         "select id,file_name,model_name,uncertain,candidates,"
-            + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+            + " date_format(created_at,'%Y-%m-%d %H:%i') as created"
             + " from sound_task where owner_id=? and deleted=false order by created_at desc,id desc",
         actor.getId());
   }
@@ -80,7 +80,7 @@ public class SoundApi {
     List<Map<String, Object>> rows =
         db.queryForList(
             "select id,file_name,model_name,uncertain,candidates,"
-                + " formatdatetime(created_at,'yyyy-MM-dd HH:mm') as created"
+                + " date_format(created_at,'%Y-%m-%d %H:%i') as created"
                 + " from sound_task where id=? and owner_id=? and deleted=false",
             id,
             actor.getId());

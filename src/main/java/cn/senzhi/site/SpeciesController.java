@@ -1,0 +1,149 @@
+package cn.senzhi.site;
+
+import cn.senzhi.Accounts;
+import cn.senzhi.KnowledgeApi;
+import cn.senzhi.NatureApi;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+/** 图鉴、物种详情、分类树与收藏（张悦文分工对应的 JSP 页面）。 */
+@Controller
+public class SpeciesController {
+  private final NatureApi nature;
+  private final KnowledgeApi knowledge;
+
+  public SpeciesController(NatureApi nature, KnowledgeApi knowledge) {
+    this.nature = nature;
+    this.knowledge = knowledge;
+  }
+
+  /** 图鉴列表：关键词 + 类别筛选 + 分页。 */
+  @GetMapping("/species")
+  public String atlas(@RequestParam(defaultValue = "") String q,
+      @RequestParam(defaultValue = "") String kind,
+      @RequestParam(defaultValue = "0") int offset, Model model) {
+    model.addAttribute("section", "species");
+    model.addAttribute("q", q);
+    model.addAttribute("kind", kind);
+    model.addAttribute("offset", offset);
+    List<Map<String, Object>> items = nature.species(q, kind, "", 21, offset);
+    boolean hasNext = items.size() > 20;
+    model.addAttribute("items", items.subList(0, Math.min(items.size(), 20)));
+    model.addAttribute("hasNext", hasNext);
+    return "species";
+  }
+
+  /** 物种详情：档案 + 该物种样本 + 收藏状态。 */
+  @GetMapping("/species/{id}")
+  public String detail(HttpServletRequest request, @PathVariable String id, Model model) {
+    model.addAttribute("section", "species");
+    Map<String, Object> item = nature.speciesOne(id);
+    model.addAttribute("sp", item);
+    Accounts.Actor actor = Accounts.current(request);
+    List<Map<String, Object>> samples = (List<Map<String, Object>>) knowledge.samples(id, "", 0).get("items");
+    for (Map<String, Object> sample : samples) {
+      sample.put("has_file", Accounts.truthy(sample.get("has_file")));
+    }
+    model.addAttribute("samples", samples);
+    if (actor != null) {
+      boolean fav = false;
+      for (Map<String, Object> f : nature.favorites(request)) {
+        if (id.equals(f.get("id"))) {
+          fav = true;
+          break;
+        }
+      }
+      model.addAttribute("favorited", fav);
+    }
+    return "species-detail";
+  }
+
+  /** 收藏 / 取消收藏（表单 POST）。 */
+  @PostMapping("/species/{id}/favorite")
+  public String favorite(HttpServletRequest request, @PathVariable String id,
+      RedirectAttributes redirect) {
+    Accounts.Actor actor = Accounts.require(request);
+    boolean fav = false;
+    for (Map<String, Object> f : nature.favorites(request)) {
+      if (id.equals(f.get("id"))) {
+        fav = true;
+        break;
+      }
+    }
+    if (fav) {
+      nature.removeFavorite(request, id);
+      redirect.addFlashAttribute("flash", "已取消收藏。");
+    } else {
+      nature.addFavorite(request, id);
+      redirect.addFlashAttribute("flash", "已收藏，可在「我的收藏」查看。");
+    }
+    return "redirect:/species/" + id;
+  }
+
+  /** 在物种详情页上传样本（张悦文：物种详情上传样本）。 */
+  @PostMapping("/species/{id}/sample")
+  public String uploadSample(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String media, @RequestParam String source,
+      @RequestParam MultipartFile file, RedirectAttributes redirect) {
+    knowledge.uploadSample(request, id, media, source, file);
+    redirect.addFlashAttribute("flash", "样本已上传，感谢补充。");
+    return "redirect:/species/" + id;
+  }
+
+  /** 我的收藏。 */
+  @GetMapping("/favorites")
+  public String favorites(HttpServletRequest request, Model model) {
+    Accounts.require(request);
+    model.addAttribute("section", "species");
+    model.addAttribute("items", nature.favorites(request));
+    return "favorites";
+  }
+
+  /** 分类目录：递归分类树（先在内存里展平成带缩进的行，交给 JSP 循环渲染）。 */
+  @GetMapping("/taxonomy")
+  public String taxonomy(Model model) {
+    model.addAttribute("section", "species");
+    List<Map<String, Object>> flat = new java.util.ArrayList<>();
+    for (Map<String, Object> root : nature.taxon()) {
+      walkTaxon(root, 0, flat);
+    }
+    model.addAttribute("rows", flat);
+    return "taxonomy";
+  }
+
+  @SuppressWarnings("unchecked")
+  private void walkTaxon(Map<String, Object> node, int depth, List<Map<String, Object>> flat) {
+    Map<String, Object> row = new LinkedHashMap<>(node);
+    row.remove("children");
+    row.put("depth", depth);
+    flat.add(row);
+    for (Map<String, Object> child : (List<Map<String, Object>>) node.get("children")) {
+      walkTaxon(child, depth + 1, flat);
+    }
+  }
+
+  /** 数据来源说明。 */
+  @GetMapping("/credits")
+  public String credits(Model model) {
+    model.addAttribute("section", "");
+    model.addAttribute(
+        "credits",
+        List.of(
+            Map.of("name", "公开样片", "source", "iNaturalist 教学演示照片（CC 许可，见物种档案出处字段）"),
+            Map.of("name", "种子特写", "source", "Douglas Goldman, CC BY-SA, iNaturalist 照片 343545534"),
+            Map.of("name", "识别模型", "source", "本地部署的 CLIP ViT-B/32 视觉模型（ONNX Runtime 推理）"),
+            Map.of("name", "声音辨识", "source", "教学模拟接口，页面已标注“模拟”"),
+            Map.of("name", "分类体系", "source", "课程教学整理的常见物种分类演示数据")));
+    return "credits";
+  }
+}

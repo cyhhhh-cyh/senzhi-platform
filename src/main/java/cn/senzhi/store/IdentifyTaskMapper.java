@@ -10,7 +10,7 @@ import org.apache.ibatis.annotations.Update;
 public interface IdentifyTaskMapper {
   String TASK_FIELDS = """
       select t.id,t.owner_id,t.task_type,t.file_name,t.status_code,
-        formatdatetime(t.created_at,'yyyy-MM-dd HH:mm') as created,
+        date_format(t.created_at,'%Y-%m-%d %H:%i') as created,
         o.id as observation_id,o.state_code as review_state
       """;
 
@@ -22,7 +22,7 @@ public interface IdentifyTaskMapper {
   /** 按编号查任务详情，同时判断卡住的任务是否可以重试。 */
   @Select(TASK_FIELDS + """
       ,t.mime,t.sample_id,t.note,t.error_message,t.result_json,t.sound_task_id,
-       (t.status_code='RUNNING' and t.updated_at < dateadd('MINUTE',-5,current_timestamp))
+       (t.status_code='RUNNING' and t.updated_at < date_sub(current_timestamp, interval 5 minute))
          as restartable
       """ + TASK_TABLE + " where t.id=#{id}")
   IdentifyTask find(@Param("id") String id);
@@ -34,7 +34,7 @@ public interface IdentifyTaskMapper {
         where t.owner_id=#{actor} and t.history_hidden=false
         union all
         select s.id,s.owner_id,'SOUND',coalesce(s.file_name,'录音'),'SUCCEEDED',
-          formatdatetime(s.created_at,'yyyy-MM-dd HH:mm'),o.id,o.state_code,s.created_at,true
+          date_format(s.created_at,'%Y-%m-%d %H:%i'),o.id,o.state_code,s.created_at,true
         from sound_task s
         left join observation o on o.id=(
           select related.id from observation related
