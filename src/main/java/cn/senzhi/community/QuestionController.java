@@ -7,6 +7,9 @@ import cn.senzhi.Accounts;
 import cn.senzhi.CommunityService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,8 +43,25 @@ public class QuestionController {
 
   @PostMapping
   public String ask(HttpServletRequest request, @RequestParam String title,
-      @RequestParam String body, RedirectAttributes redirect) {
-    String id = community.ask(require(request), Map.of("title", title, "body", body));
+      @RequestParam String body,
+      @RequestParam(required = false) org.springframework.web.multipart.MultipartFile file,
+      @RequestParam(defaultValue = "") String observationId, RedirectAttributes redirect) {
+    Map<String, Object> b = new java.util.HashMap<>();
+    b.put("title", title);
+    b.put("body", body);
+    b.put("observationId", observationId);
+    if (file != null && !file.isEmpty()) {
+      if (file.getSize() > 10 * 1024 * 1024L) {
+        throw Accounts.bad("附件图片不能超过 10 MB");
+      }
+      try {
+        b.put("attachment", file.getBytes());
+        b.put("attachmentMime", file.getContentType());
+      } catch (java.io.IOException e) {
+        throw Accounts.bad("附件读取失败");
+      }
+    }
+    String id = community.ask(require(request), b);
     redirect.addFlashAttribute("message", "问题已提交，等待管理员分派。");
     return "redirect:/community/questions/" + id;
   }
@@ -54,6 +74,19 @@ public class QuestionController {
       model.addAttribute("experts", community.experts());
     }
     return "community/question";
+  }
+
+  /** 问题附件图片。 */
+  @GetMapping("/{id}/attachment")
+  public ResponseEntity<byte[]> attachment(HttpServletRequest request, @PathVariable String id) {
+    byte[] data = community.questionAttachment(current(request), id);
+    if (data == null) {
+      throw Accounts.missing();
+    }
+    return ResponseEntity.ok()
+        .contentType(MediaType.IMAGE_JPEG)
+        .cacheControl(CacheControl.noStore())
+        .body(data);
   }
 
   @PostMapping("/{id}/assign")

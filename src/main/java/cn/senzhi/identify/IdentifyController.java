@@ -77,13 +77,21 @@ public class IdentifyController {
     return uploadPage(request, selectedSample, model);
   }
 
-  /** 接收登录用户提交的图片或录音，创建任务后打开结果页。 */
+  /** 接收登录用户提交的图片或录音，创建任务后打开结果页（可带可选经纬度）。 */
   @PostMapping("/tasks")
   public String upload(HttpServletRequest request, @RequestParam(defaultValue = "") String taskType,
       @RequestParam(required = false) MultipartFile file,
-      @RequestParam(required = false) String sample, @RequestParam(defaultValue = "") String note) {
+      @RequestParam(required = false) String sample, @RequestParam(defaultValue = "") String note,
+      @RequestParam(required = false) Double lat, @RequestParam(required = false) Double lng) {
     Accounts.Actor user = require(request);
-    String taskId = identify.upload(user, taskType, file, sample, note);
+    // 简单坐标校验：两个都要填才保存，范围检查交给服务端惯例
+    if ((lat == null) != (lng == null)) {
+      throw Accounts.bad("纬度和经度要一起填写");
+    }
+    if (lat != null && (lat < -90 || lat > 90 || lng < -180 || lng > 180)) {
+      throw Accounts.bad("经纬度超出范围");
+    }
+    String taskId = identify.upload(user, taskType, file, sample, note, lat, lng);
     return resultRedirect(taskId);
   }
 

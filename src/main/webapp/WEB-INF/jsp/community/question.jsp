@@ -10,6 +10,13 @@
     </p>
     <h1><c:out value="${question.title}"/></h1>
     <p class="user-text"><c:out value="${question.body}"/></p>
+    <c:if test="${question.has_attachment}">
+      <img src="<c:url value='/community/questions/${question.id}/attachment'/>" alt="问题附件" style="max-width:100%;max-height:320px">
+    </c:if>
+    <c:if test="${not empty question.observation_id}">
+      <p><a href="<c:url value='/observations/${question.observation_id}'/>">关联的观察记录</a>
+        <small><c:out value="${question.linked_observation_note}"/></small></p>
+    </c:if>
     <c:if test="${not empty question.expert}"><p>受理专家　<c:out value="${question.expert}"/></p></c:if>
   </article>
 

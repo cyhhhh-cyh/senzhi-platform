@@ -56,6 +56,23 @@
     </section>
   </c:if>
 
+  <c:if test="${actor.role == 'EXPERT'}">
+    <section class="card">
+      <h2>提交条目修改建议（经管理员审核后更新）</h2>
+      <form class="form" method="post" action="${ctx}/species/${sp.id}/suggest">
+        <label>修改字段
+          <select name="fieldName">
+            <option value="clue">识别要点</option>
+            <option value="habitat">生境</option>
+            <option value="source">资料来源</option>
+          </select>
+        </label>
+        <label>建议内容<textarea name="newText" required maxlength="600"></textarea></label>
+        <button class="secondary" type="submit">提交建议</button>
+      </form>
+    </section>
+  </c:if>
+
   <div class="two-cols">
     <section class="card">
       <h2>物种样本（${samples.size()}）</h2>

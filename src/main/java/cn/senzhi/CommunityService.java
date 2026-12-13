@@ -156,11 +156,12 @@ public class CommunityService {
     }
     int updated =
         db.update(
-            "update post set category=?,title=?,body=?,image_data=coalesce(?,image_data),state_code=?"
-                + " where id=? and author_id=? and state_code='DRAFT' and deleted=false",
+            "update post set category=?,title=?,body=?,image_data=coalesce(?,image_data),"
+                + " state_code=?,review_note=null"
+                + " where id=? and author_id=? and state_code in ('DRAFT','REJECTED','PUBLISHED') and deleted=false",
             cat, t, b, image, state, id, actor.getId());
     if (updated != 1) {
-      throw Accounts.conflict("只能修改自己的草稿，或帖子状态已变化，请刷新");
+      throw Accounts.conflict("只能修改自己的草稿、被退回或已发布的内容，或状态已变化，请刷新");
     }
     return id;
   }
@@ -343,18 +344,37 @@ public class CommunityService {
 
   // ==================== 专家问答 ====================
 
-  /** 提问：进 OPEN 待分配。 */
+  /** 提问：进 OPEN 待分配。可带图片附件或关联一条自己的观察记录（任务书要求）。 */
   @Audited("提交专家问题")
   public String ask(Accounts.Actor actor, Map<String, Object> b) {
     String title = required(b.get("title"), 200, "请填写问题标题");
     String body = required(b.get("body"), 2000, "请填写问题背景");
+    byte[] attachment = (byte[]) b.get("attachment");
+    String attachmentMime = text((String) b.get("attachmentMime"), 30);
+    String observationId = text(b.get("observationId"), 50);
+    // 关联观察记录必须是自己且未删除的
+    if (!observationId.isBlank()) {
+      int mine =
+          db.queryForObject(
+              "select count(*) from observation where id=? and owner_id=? and deleted=false",
+              Integer.class,
+              observationId,
+              actor.getId());
+      if (mine != 1) {
+        throw bad("只能关联自己的观察记录");
+      }
+    }
     String id = UUID.randomUUID().toString();
     db.update(
-        "insert into expert_question(id,asker_id,title,body,state_code) values(?,?,?,?,'OPEN')",
+        "insert into expert_question(id,asker_id,title,body,state_code,attachment_data,attachment_mime,observation_id)"
+            + " values(?,?,?,?,'OPEN',?,?,?)",
         id,
         actor.getId(),
         title,
-        body);
+        body,
+        attachment,
+        attachmentMime.isBlank() ? null : attachmentMime,
+        observationId.isBlank() ? null : observationId);
     return id;
   }
 
@@ -407,6 +427,7 @@ public class CommunityService {
     List<Map<String, Object>> rows =
         db.queryForList(
             "select q.id,q.title,q.body,q.state_code,q.public_flag,q.asker_id,q.expert_id,"
+                + " q.attachment_data is not null as has_attachment,q.observation_id,"
                 + " a.display_name as asker, ea.display_name as expert,"
                 + " date_format(q.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from expert_question q join account a on a.id=q.asker_id"
@@ -426,6 +447,16 @@ public class CommunityService {
       throw denied();
     }
     Map<String, Object> out = new LinkedHashMap<>(row);
+    out.put("has_attachment", Accounts.truthy(row.get("has_attachment")));
+    if (out.get("observation_id") != null) {
+      List<Map<String, Object>> linked =
+          db.queryForList(
+              "select id,note from observation where id=? and deleted=false",
+              out.get("observation_id"));
+      if (!linked.isEmpty()) {
+        out.put("linked_observation_note", linked.get(0).get("note"));
+      }
+    }
     out.put(
         "replies",
         db.queryForList(
@@ -584,6 +615,15 @@ public class CommunityService {
     if (n != 1) {
       throw Accounts.conflict("只能关闭自己提出的问题");
     }
+  }
+
+  /** 读取问题附件的图片字节（没有附件返回 null）。 */
+  public byte[] questionAttachment(Accounts.Actor actor, String id) {
+    questionDetail(actor, id); // 复用可见性校验
+    List<Map<String, Object>> rows =
+        db.queryForList(
+            "select attachment_data,attachment_mime from expert_question where id=?", id);
+    return rows.isEmpty() ? null : (byte[]) rows.get(0).get("attachment_data");
   }
 
   private String titleOfQuestion(String qid) {

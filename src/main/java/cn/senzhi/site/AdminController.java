@@ -32,15 +32,35 @@ public class AdminController {
     this.db = db;
   }
 
-  /** 概览：统计卡片 + 状态分布 + 近 7 天趋势 + 作业区地图（点击联动）+ 最近记录与操作日志。 */
+  /** 概览：统计卡片 + 状态分布 + 近 N 天趋势 + 作业区地图（点击联动）+ 筛选（类别/单位/作业区/日期）。 */
   @GetMapping("/admin")
   public String admin(HttpServletRequest request,
-      @RequestParam(defaultValue = "") String area, Model model) {
+      @RequestParam(defaultValue = "") String kind,
+      @RequestParam(defaultValue = "") String org,
+      @RequestParam(defaultValue = "") String area,
+      @RequestParam(defaultValue = "30") int days, Model model) {
     Accounts.require(request, "ADMIN");
     model.addAttribute("section", "admin");
-    Map<String, Object> data = nature.admin(request);
+    model.addAttribute("kind", kind);
+    model.addAttribute("org", org);
+    model.addAttribute("area", area);
+    model.addAttribute("days", days);
+    model.addAttribute("orgs", db.queryForList(
+        "select distinct org_code from account where deleted=false order by org_code"));
+    model.addAttribute("areaList", db.queryForList(
+        "select id,name from work_area where deleted=false order by name"));
+    Map<String, Object> data = nature.admin(request, kind, org, area, days);
     model.addAttribute("data", data);
     model.addAttribute("applies", nature.applies(request));
+    model.addAttribute(
+        "suggestions",
+        db.queryForList(
+            "select g.id,g.species_id,s.cn as species_cn,g.field_name,g.new_text,g.state_code,g.review_note,"
+                + " a.display_name as suggester,"
+                + " date_format(g.created_at,'%Y-%m-%d %H:%i') as created"
+                + " from species_suggestion g join species s on s.id=g.species_id"
+                + " join account a on a.id=g.suggester_id"
+                + " order by case when g.state_code='PENDING' then 0 else 1 end, g.id desc"));
     prepareCharts(data, model);
     // 点击地图中的作业区 → 联动展示该作业区的任务、点位与统计
     String areaId = Accounts.text(area, 50);
@@ -87,11 +107,15 @@ public class AdminController {
       model.addAttribute("trendPts", pts);
       model.addAttribute("trendMax", maxQty);
     }
-    // 地图：先把所有作业区边界解析成坐标点，和任务点位一起算投影范围
+    // 地图：先把所有作业区边界解析成坐标点，和任务点位、观察点位一起算投影范围
     List<Map<String, Object>> points = (List<Map<String, Object>>) data.get("points");
+    List<Map<String, Object>> obsPoints = (List<Map<String, Object>>) data.get("obsPoints");
     List<Map<String, Object>> areaShapes = (List<Map<String, Object>>) data.get("areaShapes");
     List<double[]> rawLatLng = new ArrayList<>();
     for (Map<String, Object> p : points) {
+      rawLatLng.add(new double[] {((Number) p.get("lat")).doubleValue(), ((Number) p.get("lng")).doubleValue()});
+    }
+    for (Map<String, Object> p : obsPoints) {
       rawLatLng.add(new double[] {((Number) p.get("lat")).doubleValue(), ((Number) p.get("lng")).doubleValue()});
     }
     List<Map<String, Object>> drawnAreas = new ArrayList<>();
@@ -154,9 +178,20 @@ public class AdminController {
                 : "APPROVED".equals(result) ? "#305847"
                 : "EXCEPTION".equals(result) ? "#a04a2f" : "#9aa8a0");
       }
+      // 观察记录点位（菱形，蓝色），点击进入观察详情
+      for (Map<String, Object> p : obsPoints) {
+        double[] xy =
+            project(
+                ((Number) p.get("lat")).doubleValue(),
+                ((Number) p.get("lng")).doubleValue(),
+                minLat, maxLat, minLng, maxLng, w, h, margin);
+        p.put("mx", Math.round(xy[0]));
+        p.put("my", Math.round(xy[1]));
+      }
     }
     model.addAttribute("mapAreas", drawnAreas);
     model.addAttribute("mapPoints", points);
+    model.addAttribute("mapObsPoints", obsPoints);
   }
 
   /** 经纬度投影到 SVG 画布坐标：先按整体范围归一化，再乘画布宽高。 */
@@ -252,15 +287,19 @@ public class AdminController {
     return "redirect:/admin/accounts";
   }
 
-  /** 样本管理：待鉴定样本 + 全量列表 + 批量删除。 */
+  /** 样本管理：待鉴定样本 + 全量列表 + 筛选（物种/介质）+ 批量删除。 */
   @GetMapping("/admin/samples")
   public String samples(HttpServletRequest request,
+      @RequestParam(defaultValue = "") String species,
+      @RequestParam(defaultValue = "") String media,
       @RequestParam(defaultValue = "0") int offset, Model model) {
     Accounts.require(request, "ADMIN");
     model.addAttribute("section", "admin");
+    model.addAttribute("species", species);
+    model.addAttribute("media", media);
     model.addAttribute("stats", knowledge.stats());
     List<Map<String, Object>> items =
-        (List<Map<String, Object>>) knowledge.samples("", "", offset).get("items");
+        (List<Map<String, Object>>) knowledge.samples(species, media, offset).get("items");
     for (Map<String, Object> item : items) {
       item.put("has_file", Accounts.truthy(item.get("has_file")));
     }
@@ -307,6 +346,41 @@ public class AdminController {
       RedirectAttributes redirect) {
     nature.reviewApply(request, id, Map.of("approve", approve, "note", note));
     redirect.addFlashAttribute("flash", approve ? "已授权为鉴定专家。" : "申请已退回。");
+    return "redirect:/admin";
+  }
+
+  /** 审核物种条目修改建议：通过则更新公开资料，退回则记录原因。 */
+  @PostMapping("/admin/suggestions/{id}/review")
+  public String reviewSuggestion(HttpServletRequest request, @PathVariable long id,
+      @RequestParam boolean approve, @RequestParam(defaultValue = "") String note,
+      RedirectAttributes redirect) {
+    Accounts.require(request, "ADMIN");
+    List<Map<String, Object>> rows =
+        db.queryForList("select * from species_suggestion where id=?", id);
+    if (rows.isEmpty()) {
+      throw Accounts.missing();
+    }
+    Map<String, Object> s = rows.get(0);
+    if (!"PENDING".equals(s.get("state_code"))) {
+      throw Accounts.conflict("该建议已处理");
+    }
+    if (approve) {
+      // 只允许更新三个白名单字段，避免任意 SQL 拼接
+      Map<String, String> columns = Map.of("clue", "clue", "habitat", "habitat", "source", "source");
+      String column = columns.get(String.valueOf(s.get("field_name")));
+      if (column != null) {
+        db.update(
+            "update species set " + column + "=? where id=?",
+            s.get("new_text"), s.get("species_id"));
+      }
+      db.update("update species_suggestion set state_code='APPROVED' where id=?", id);
+      redirect.addFlashAttribute("flash", "建议已采纳，物种资料已更新。");
+    } else {
+      db.update(
+          "update species_suggestion set state_code='REJECTED',review_note=? where id=?",
+          Accounts.text(note, 400), id);
+      redirect.addFlashAttribute("flash", "建议已退回。");
+    }
     return "redirect:/admin";
   }
 

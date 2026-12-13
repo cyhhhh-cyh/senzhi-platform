@@ -304,9 +304,12 @@ public class SeedData implements ApplicationRunner {
       String id = "seed-obs-" + (i++);
       boolean pending = "PENDING".equals(r[2]);
       boolean confirmed = !pending && !"SAVED".equals(r[2]);
+      // 教学构造坐标：在校园样地范围内分散排布，供“观察记录地理分布”地图使用
+      double lat = 40.0006 + (i % 9) * 0.00035;
+      double lng = 116.3378 + (i % 7) * 0.00055;
       db.update(
-          "insert into observation(id,owner_id,note,sample_id,image_data,state_code,model_name,uncertain,expert_id,conclusion_id,task_type)"
-              + " values(?,?,?,?,?,?,?,?,?,?,?)",
+          "insert into observation(id,owner_id,note,sample_id,image_data,state_code,model_name,uncertain,expert_id,conclusion_id,task_type,lat,lng)"
+              + " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
           id,
           r[1],
           r[3],
@@ -317,7 +320,9 @@ public class SeedData implements ApplicationRunner {
           false,
           pending ? "expert" : null,
           confirmed ? r[0] : null,
-          "GENERAL");
+          "GENERAL",
+          lat,
+          lng);
       db.update(
           "insert into candidate(observation_id,rank_no,species_id,similarity) values(?,?,?,?)",
           id, 1, r[0], 0.85 + (i % 10) * 0.01);

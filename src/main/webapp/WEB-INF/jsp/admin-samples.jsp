@@ -5,8 +5,25 @@
 <%@ include file="common/header.jspf" %>
   <h1>样本管理</h1>
   <p class="meta">样本总数 ${stats.total} 条，待鉴定 ${stats.pending} 条。</p>
-  <form method="post" action="${ctx}/admin/samples/batch-delete">
-    <p class="actions"><button class="danger" type="submit">批量删除</button></p>
+  <form class="form" method="get" action="${ctx}/admin/samples">
+    <p class="actions">
+      <label style="margin:0">物种编号<input name="species" value="${species}" placeholder="留空=全部" style="width:220px"></label>
+      <label style="margin:0">介质
+        <select name="media">
+          <option value="">全部</option>
+          <option value="IMAGE" ${media == 'IMAGE' ? 'selected' : ''}>图像</option>
+          <option value="AUDIO" ${media == 'AUDIO' ? 'selected' : ''}>音频</option>
+        </select>
+      </label>
+      <button type="submit">筛选</button>
+    </p>
+  </form>
+  <form method="post" action="${ctx}/admin/samples/batch-delete"
+        onsubmit="return confirm('确认删除已勾选的样本？删除后样本不再显示，历史引用保留。')">
+    <p class="actions">
+      <button class="danger" type="submit">批量删除</button>
+      <label style="margin:0"><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+    </p>
     <section class="card">
       <table class="list">
         <tr><th></th><th>物种</th><th>介质</th><th>来源</th><th>文件</th><th>上传时间</th><th></th></tr>

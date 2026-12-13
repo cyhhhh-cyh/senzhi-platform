@@ -21,7 +21,7 @@ public interface IdentifyTaskMapper {
 
   /** 按编号查任务详情，同时判断卡住的任务是否可以重试。 */
   @Select(TASK_FIELDS + """
-      ,t.mime,t.sample_id,t.note,t.error_message,t.result_json,t.sound_task_id,
+      ,t.mime,t.sample_id,t.note,t.error_message,t.result_json,t.sound_task_id,t.lat,t.lng,
        (t.status_code='RUNNING' and t.updated_at < date_sub(current_timestamp, interval 5 minute))
          as restartable
       """ + TASK_TABLE + " where t.id=#{id}")

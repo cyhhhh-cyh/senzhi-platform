@@ -84,9 +84,15 @@ public class IdentifyService {
 
   /** 根据任务类型读取并检查图片或录音，然后新建任务。 */
   public String upload(Accounts.Actor actor, String type, MultipartFile file, String sample, String note) {
+    return upload(actor, type, file, sample, note, null, null);
+  }
+
+  /** 上传（带可选经纬度）。 */
+  public String upload(Accounts.Actor actor, String type, MultipartFile file, String sample,
+      String note, Double lat, Double lng) {
     if ("SOUND".equals(type)) {
       SoundRecognitionService.Audio audio = sounds.read(file, sample);
-      return createTask(actor, type, audio.fileName(), audio.mime(), audio.data(), audio.sample(), note);
+      return createTask(actor, type, audio.fileName(), audio.mime(), audio.data(), audio.sample(), note, lat, lng);
     }
     if (!IMAGE_TYPES.contains(type)) {
       throw bad("请选择一个识别任务类型");
@@ -98,23 +104,29 @@ public class IdentifyService {
         description = "种子特写 · 摄影 Douglas Goldman，CC BY-SA，iNaturalist 照片 343545534。";
       }
       return createTask(actor, type, "种子特写.jpg", photo.getMime(), photo.getOriginal(), null,
-          description);
+          description, lat, lng);
     }
     PhotoService.Photo photo = photos.read(file, sample);
     String fileName = photo.getSample() == null
         ? text(file.getOriginalFilename(), 200) : photo.getSample() + ".jpg";
-    return createTask(actor, type, fileName, photo.getMime(), photo.getOriginal(), photo.getSample(), note);
+    return createTask(actor, type, fileName, photo.getMime(), photo.getOriginal(), photo.getSample(), note, lat, lng);
   }
 
   /** 生成任务编号，把文件和说明以“待处理”状态写入任务表。 */
   private String createTask(Accounts.Actor actor, String type, String fileName, String mime,
       byte[] data, String sample, String note) {
+    return createTask(actor, type, fileName, mime, data, sample, note, null, null);
+  }
+
+  /** 建任务（可带可选经纬度，保存观察时一起写入，供“观察记录地理分布”使用）。 */
+  private String createTask(Accounts.Actor actor, String type, String fileName, String mime,
+      byte[] data, String sample, String note, Double lat, Double lng) {
     String taskId = UUID.randomUUID().toString();
     db.update("""
-        insert into identify_task(id,owner_id,task_type,file_name,mime,media_data,sample_id,note,status_code)
-        values(?,?,?,?,?,?,?,?,'PENDING')
+        insert into identify_task(id,owner_id,task_type,file_name,mime,media_data,sample_id,note,status_code,lat,lng)
+        values(?,?,?,?,?,?,?,?,'PENDING',?,?)
         """, taskId, actor.getId(), type, fileName.isBlank() ? "上传的文件" : fileName, mime, data, sample,
-        text(note, 1200));
+        text(note, 1200), lat, lng);
     return taskId;
   }
 
@@ -356,9 +368,15 @@ public class IdentifyService {
     }
     ClipClassifier.Result candidates =
         new ClipClassifier.Result(matches, values.path("uncertain").asBoolean());
-    return observations.create(actor, photo, candidates, text(note, 1200),
-        task.getTaskType(), values.path("model").asText(),
-        "已保存识图结果，原辨识记录保留在识别历史中");
+    String observationId =
+        observations.create(actor, photo, candidates, text(note, 1200),
+            task.getTaskType(), values.path("model").asText(),
+            "已保存识图结果，原辨识记录保留在识别历史中");
+    // 上传时填了经纬度的话，一起写到观察记录（供地理分布统计）
+    if (task.getLat() != null && task.getLng() != null) {
+      db.update("update observation set lat=?,lng=? where id=?", task.getLat(), task.getLng(), observationId);
+    }
+    return observationId;
   }
 
   /** 将图片辨识结果转成 JSON 字符串，方便写进任务表。 */

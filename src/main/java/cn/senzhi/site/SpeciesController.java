@@ -7,6 +7,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,10 +23,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class SpeciesController {
   private final NatureApi nature;
   private final KnowledgeApi knowledge;
-  private final org.springframework.jdbc.core.JdbcTemplate db;
+  private final JdbcTemplate db;
 
-  public SpeciesController(NatureApi nature, KnowledgeApi knowledge,
-      org.springframework.jdbc.core.JdbcTemplate db) {
+  public SpeciesController(NatureApi nature, KnowledgeApi knowledge, JdbcTemplate db) {
     this.nature = nature;
     this.knowledge = knowledge;
     this.db = db;
@@ -97,6 +98,22 @@ public class SpeciesController {
       cur = (String) rows.get(0).get("parent_id");
     }
     return path;
+  }
+
+  /** 专家提交物种条目修改建议（任务书：经审核后更新公开资料）。 */
+  @PostMapping("/species/{id}/suggest")
+  public String suggest(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String fieldName, @RequestParam String newText, RedirectAttributes redirect) {
+    Accounts.Actor actor = Accounts.require(request, "EXPERT");
+    if (!Set.of("clue", "habitat", "source").contains(fieldName)) {
+      throw Accounts.bad("只能建议修改 识别要点 / 生境 / 资料来源");
+    }
+    db.update(
+        "insert into species_suggestion(species_id,suggester_id,field_name,new_text,state_code)"
+            + " values(?,?,?,?,?)",
+        id, actor.getId(), fieldName, Accounts.text(newText, 600), "PENDING");
+    redirect.addFlashAttribute("flash", "修改建议已提交，等待管理员审核。");
+    return "redirect:/species/" + id;
   }
 
   /** 收藏 / 取消收藏（表单 POST）。 */

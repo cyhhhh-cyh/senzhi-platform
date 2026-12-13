@@ -5,9 +5,24 @@
 <%@ include file="common/header.jspf" %>
   <h1>我的观察</h1>
   <p class="meta">共 ${total} 条 · <a href="${ctx}/favorites">我的收藏</a></p>
-  <form method="post" action="${ctx}/observations/batch-delete">
+  <p class="actions">
+    <form class="inline" method="get" action="${ctx}/observations">
+      <label style="margin:0">每页条数
+        <select name="limit" onchange="this.form.submit()">
+          <option value="10" ${limit == 10 ? 'selected' : ''}>10</option>
+          <option value="20" ${limit == 20 ? 'selected' : ''}>20</option>
+          <option value="50" ${limit == 50 ? 'selected' : ''}>50</option>
+        </select>
+      </label>
+    </form>
+  </p>
+  <form method="post" action="${ctx}/observations/batch-delete"
+        onsubmit="return confirm('确认删除已勾选的观察记录？删除后不再显示，历史复核事件与证据保留。')">
     <c:if test="${not empty items}">
-      <p class="actions"><button class="danger" type="submit">批量删除</button></p>
+      <p class="actions">
+        <button class="danger" type="submit">批量删除</button>
+        <label style="margin:0"><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+      </p>
     </c:if>
     <section class="card">
       <c:forEach var="o" items="${items}">
@@ -27,7 +42,7 @@
     </section>
   </form>
   <p class="pager">
-    <c:if test="${offset > 0}"><a href="${ctx}/observations?offset=${offset - 20}">上一页</a></c:if>
-    <c:if test="${hasNext}"><a href="${ctx}/observations?offset=${offset + 20}">下一页</a></c:if>
+    <c:if test="${offset > 0}"><a href="${ctx}/observations?offset=${offset - limit}&limit=${limit}">上一页</a></c:if>
+    <c:if test="${hasNext}"><a href="${ctx}/observations?offset=${offset + limit}&limit=${limit}">下一页</a></c:if>
   </p>
 <%@ include file="common/footer.jspf" %>

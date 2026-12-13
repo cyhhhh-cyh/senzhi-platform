@@ -10,8 +10,12 @@
       <button type="submit">搜索</button>
     </p>
   </form>
-  <form method="post" action="${ctx}/admin/accounts/batch-delete">
-    <p class="actions"><button class="danger" type="submit">批量删除</button></p>
+  <form method="post" action="${ctx}/admin/accounts/batch-delete"
+        onsubmit="return confirm('确认删除已勾选的账号？删除后账号无法登录，其历史记录保留。')">
+    <p class="actions">
+      <button class="danger" type="submit">批量删除</button>
+      <label style="margin:0"><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+    </p>
     <section class="card">
       <table class="list">
         <tr><th></th><th>账号</th><th>姓名</th><th>角色</th><th>单位</th><th>状态</th><th>操作</th></tr>

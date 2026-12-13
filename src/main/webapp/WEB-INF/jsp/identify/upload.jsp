@@ -70,6 +70,10 @@
           </label>
         <c:if test="${not visitor}">
           <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
+          <label>经纬度（选填，两个都要填，供地理分布统计）
+            <input name="lat" type="number" step="any" min="-90" max="90" placeholder="纬度，如 40.0014">
+            <input name="lng" type="number" step="any" min="-180" max="180" placeholder="经度，如 116.3384">
+          </label>
         </c:if>
         <button type="submit">${visitor ? '试用识别（不保存）' : '上传图片'}</button>
       </form>

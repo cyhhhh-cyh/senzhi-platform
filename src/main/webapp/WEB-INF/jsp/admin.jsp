@@ -12,6 +12,45 @@
     <a href="${ctx}/community/moderation">内容审核</a>
   </p>
 
+  <form class="form" method="get" action="${ctx}/admin">
+    <p class="actions">
+      <label style="margin:0">物种类别
+        <select name="kind">
+          <option value="">全部</option>
+          <option value="动物" ${kind == '动物' ? 'selected' : ''}>动物</option>
+          <option value="植物" ${kind == '植物' ? 'selected' : ''}>植物</option>
+        </select>
+      </label>
+      <label style="margin:0">单位
+        <select name="org">
+          <option value="">全部</option>
+          <c:forEach var="o" items="${orgs}">
+            <option value="${o.org_code}" ${org == o.org_code ? 'selected' : ''}>${o.org_code}</option>
+          </c:forEach>
+        </select>
+      </label>
+      <label style="margin:0">作业区
+        <select name="area">
+          <option value="">全部</option>
+          <c:forEach var="a" items="${areaList}">
+            <option value="${a.id}" ${area == a.id ? 'selected' : ''}>${a.name}</option>
+          </c:forEach>
+        </select>
+      </label>
+      <label style="margin:0">日期范围
+        <select name="days">
+          <option value="7" ${days == 7 ? 'selected' : ''}>近 7 天</option>
+          <option value="30" ${days == 30 ? 'selected' : ''}>近 30 天</option>
+          <option value="365" ${days == 365 ? 'selected' : ''}>近一年</option>
+        </select>
+      </label>
+      <button type="submit">筛选</button>
+      <c:if test="${not empty kind or not empty org or not empty area or days != 30}">
+        <a href="${ctx}/admin">清除筛选</a>
+      </c:if>
+    </p>
+  </form>
+
   <section class="card">
     <h2>平台数据</h2>
     <p>物种档案 ${data.species} 种（动物 ${data.animals} · 植物 ${data.plants}），
@@ -93,12 +132,18 @@
           <circle cx="${p.mx}" cy="${p.my}" r="6" fill="${p.color}" stroke="#fff" stroke-width="1.5"/>
         </a>
       </c:forEach>
+      <c:forEach var="p" items="${mapObsPoints}">
+        <a href="${ctx}/observations/${p.id}" title="${p.species_cn} · ${p.owner_name} 的观察">
+          <rect x="${p.mx - 4}" y="${p.my - 4}" width="8" height="8" fill="#3355a0" stroke="#fff" stroke-width="1"/>
+        </a>
+      </c:forEach>
     </svg>
     <p class="meta">
       <span class="status ok">定位通过</span>
       <span class="status">核验通过</span>
       <span class="status warn">定位例外</span>
       <span class="status" style="background:#e4e8e4">未采集</span>
+      <span style="display:inline-block;width:8px;height:8px;background:#3355a0;margin:0 4px 0 12px"></span>观察记录
     </p>
   </section>
 
@@ -124,6 +169,31 @@
       <p class="meta"><a href="${ctx}/admin">清除筛选，返回全局概览</a></p>
     </section>
   </c:if>
+
+  <section class="card">
+    <h2>各物种样本数（点击数字进入带筛选的样本明细）</h2>
+    <table class="list">
+      <tr><th>物种</th><th>类别</th><th>图像样本</th><th>音频样本</th></tr>
+      <c:forEach var="s" items="${data.speciesSamples}">
+        <tr>
+          <td><a href="${ctx}/species/${s.id}">${s.cn}</a></td>
+          <td>${s.kind}</td>
+          <td>
+            <c:choose>
+              <c:when test="${s.img == null or s.img == 0}">0</c:when>
+              <c:otherwise><a href="${ctx}/admin/samples?species=${s.id}&media=IMAGE">${s.img}</a></c:otherwise>
+            </c:choose>
+          </td>
+          <td>
+            <c:choose>
+              <c:when test="${s.aud == null or s.aud == 0}">0</c:when>
+              <c:otherwise><a href="${ctx}/admin/samples?species=${s.id}&media=AUDIO">${s.aud}</a></c:otherwise>
+            </c:choose>
+          </td>
+        </tr>
+      </c:forEach>
+    </table>
+  </section>
 
   <div class="two-cols">
     <section class="card">
@@ -175,6 +245,36 @@
       </div>
     </c:forEach>
     <c:if test="${empty applies}"><p class="meta">没有专家申请。</p></c:if>
+  </section>
+
+  <section class="card">
+    <h2>物种条目修改建议（专家提交，审核后更新公开资料）</h2>
+    <c:forEach var="g" items="${suggestions}">
+      <div class="row">
+        <span>
+          <strong>${g.species_cn}</strong>
+          <small class="meta">建议修改「${g.field_name == 'clue' ? '识别要点' : (g.field_name == 'habitat' ? '生境' : '资料来源')}」：
+            ${g.new_text}</small>
+          <small class="meta">${g.suggester} · ${g.created} ·
+            <span class="status">${g.state_code}</span>
+            <c:if test="${not empty g.review_note}"> · ${g.review_note}</c:if>
+          </small>
+        </span>
+        <c:if test="${g.state_code == 'PENDING'}">
+          <form class="inline" method="post" action="${ctx}/admin/suggestions/${g.id}/review">
+            <input type="hidden" name="approve" value="true">
+            <button type="submit">采纳</button>
+          </form>
+          <form class="inline" method="post" action="${ctx}/admin/suggestions/${g.id}/review"
+                onsubmit="var n=prompt('退回原因（可空）：');if(n===null)return false;this.querySelector('input[name=note]').value=n">
+            <input type="hidden" name="approve" value="false">
+            <input type="hidden" name="note" value="">
+            <button class="secondary" type="submit">退回</button>
+          </form>
+        </c:if>
+      </div>
+    </c:forEach>
+    <c:if test="${empty suggestions}"><p class="meta">暂无修改建议。</p></c:if>
   </section>
 
   <section class="card">

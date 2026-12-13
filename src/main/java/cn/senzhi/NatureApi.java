@@ -326,9 +326,11 @@ public class NatureApi {
   public Map<String, Object> list(
       HttpServletRequest r,
       @RequestParam(defaultValue = "false") boolean queue,
-      @RequestParam(defaultValue = "0") int offset) {
+      @RequestParam(defaultValue = "0") int offset,
+      @RequestParam(defaultValue = "20") int limit) {
     Accounts.Actor actor = queue ? require(r, "EXPERT") : require(r);
     int start = Math.max(offset, 0);
+    int page = Math.max(1, Math.min(100, limit));
     String column = queue ? "expert_id" : "owner_id";
     int total =
         db.queryForObject(
@@ -337,7 +339,7 @@ public class NatureApi {
             actor.getId());
     return Map.of(
         "items",
-        store.observations(actor.getId(), queue, 20, start),
+        store.observations(actor.getId(), queue, page, start),
         "total",
         total,
         "offset",
@@ -917,10 +919,36 @@ public class NatureApi {
   /**
    * 管理员概览：全部统计由后端 SQL 聚合产生（任务书要求），
    * 前端拿这些数据画统计卡片、环形图、柱状图、折线图和点位地图。
+   * 支持按物种类别 / 单位 / 作业区 / 最近 N 天筛选，图表与明细用同一套条件（任务书 3(3)）。
    */
   @GetMapping("/admin")
-  public Map<String, Object> admin(HttpServletRequest r) {
+  public Map<String, Object> admin(
+      HttpServletRequest r,
+      @RequestParam(defaultValue = "") String kind,
+      @RequestParam(defaultValue = "") String org,
+      @RequestParam(defaultValue = "") String area,
+      @RequestParam(defaultValue = "30") int days) {
     require(r, "ADMIN");
+    // 校验并拼出筛选条件（只接受白名单值，防 SQL 注入）
+    String kindFilter = Set.of("动物", "植物").contains(kind) ? kind : "";
+    String orgFilter = text(org, 50);
+    String areaFilter = text(area, 50);
+    int dayCount = Math.max(1, Math.min(365, days));
+
+    // 观察记录筛选条件（物种类别按 sample_id 关联的 species.kind 过滤）
+    StringBuilder obsWhere = new StringBuilder(" where o.deleted=false");
+    List<Object> obsArgs = new ArrayList<>();
+    if (!kindFilter.isBlank()) {
+      obsWhere.append(" and o.sample_id in (select id from species where kind=?)");
+      obsArgs.add(kindFilter);
+    }
+    if (!orgFilter.isBlank()) {
+      obsWhere.append(" and o.owner_id in (select id from account where org_code=?)");
+      obsArgs.add(orgFilter);
+    }
+    obsWhere.append(" and o.created_at >= date_sub(now(), interval ? day)");
+    obsArgs.add(dayCount);
+
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("species", db.queryForObject("select count(*) from species where deleted=false", Integer.class));
     out.put(
@@ -929,33 +957,38 @@ public class NatureApi {
     out.put(
         "plants",
         db.queryForObject("select count(*) from species where kind='植物' and deleted=false", Integer.class));
-    out.put("records", db.queryForObject("select count(*) from observation where deleted=false", Integer.class));
-    out.put(
-        "pending",
-        db.queryForObject(
-            "select count(*) from observation where state_code='PENDING' and deleted=false", Integer.class));
+    out.put("records", countObs(obsWhere, obsArgs));
+    out.put("pending", countObs(new StringBuilder(obsWhere).append(" and o.state_code='PENDING'"), obsArgs));
     out.put(
         "accounts",
         db.queryForObject("select count(*) from account where deleted=false", Integer.class));
-    out.put("tasks", db.queryForObject("select count(*) from field_task where deleted=false", Integer.class));
-    // 观察状态分布（柱状图）
+    // 任务数（受作业区/单位筛选）
+    out.put("tasks", countTasks(areaFilter, orgFilter));
+    // 观察状态分布（柱状图，同一套筛选）
     out.put(
         "statuses",
         db.queryForList(
-            "select state_code,count(*) as qty from observation where deleted=false"
-                + " group by state_code order by qty desc"));
+            "select o.state_code,count(*) as qty from observation o" + obsWhere
+                + " group by o.state_code order by qty desc",
+            obsArgs.toArray()));
     // 任务状态分布
-    out.put(
-        "taskStatuses",
-        db.queryForList(
-            "select state_code,count(*) as qty from field_task where deleted=false group by state_code"));
-    // 近 7 天新增观察（折线图）
+    out.put("taskStatuses", taskStatuses(areaFilter, orgFilter));
+    // 近 N 天新增观察（折线图，同一套筛选）
     out.put(
         "trend",
         db.queryForList(
-            "select date_format(created_at,'%Y-%m-%d') as ds,count(*) as qty from observation"
-                + " where created_at >= current_date - 6 and deleted=false"
-                + " group by date_format(created_at,'%Y-%m-%d') order by 1"));
+            "select date_format(o.created_at,'%Y-%m-%d') as ds,count(*) as qty from observation o" + obsWhere
+                + " group by date_format(o.created_at,'%Y-%m-%d') order by 1",
+            obsArgs.toArray()));
+    // 各物种样本数（图像 / 音频，没有样本的物种显示 0——任务书要求）
+    out.put(
+        "speciesSamples",
+        db.queryForList(
+            "select s.id,s.cn,s.kind,"
+                + " sum(case when sp.media_type='IMAGE' then 1 else 0 end) as img,"
+                + " sum(case when sp.media_type='AUDIO' then 1 else 0 end) as aud"
+                + " from species s left join species_sample sp on sp.species_id=s.id and sp.deleted=false"
+                + " where s.deleted=false group by s.id,s.cn,s.kind order by s.kind,s.cn"));
     // 作业区（任务）列表（地图联动用）
     out.put(
         "areas",
@@ -964,7 +997,9 @@ public class NatureApi {
                 + " (select count(*) from field_point p where p.task_id=t.id) as point_count,"
                 + " (select count(*) from field_visit v join field_point p2 on p2.id=v.point_id"
                 + "  where p2.task_id=t.id) as visit_count"
-                + " from field_task t where t.deleted=false order by t.created_at desc"));
+                + " from field_task t where t.deleted=false"
+                + (areaFilter.isBlank() ? "" : " and t.area_id='" + areaFilter.replace("'", "") + "'")
+                + " order by t.created_at desc"));
     // 作业区边界（概览地图上画多边形，点击进入该作业区的筛选视图）
     out.put(
         "areaShapes",
@@ -977,8 +1012,19 @@ public class NatureApi {
             "select p.id,p.label,p.lat,p.lng,p.task_id,v.source_type,v.result_code"
                 + " from field_point p join field_task t on t.id=p.task_id"
                 + " left join field_visit v on v.point_id=p.id"
-                + " where t.deleted=false order by p.task_id,p.ord"));
-    // 最近 10 条观察（明细表）
+                + " where t.deleted=false"
+                + (areaFilter.isBlank() ? "" : " and t.area_id='" + areaFilter.replace("'", "") + "'")
+                + (orgFilter.isBlank() ? "" : " and t.org_code='" + orgFilter.replace("'", "") + "'")
+                + " order by p.task_id,p.ord"));
+    // 观察记录地理分布（有坐标的观察画在地图上）
+    out.put(
+        "obsPoints",
+        db.queryForList(
+            "select o.id,o.lat,o.lng,o.note,a.display_name as owner_name,s.cn as species_cn"
+                + " from observation o join account a on a.id=o.owner_id"
+                + " left join species s on s.id=o.sample_id"
+                + " where o.deleted=false and o.lat is not null and o.lng is not null"));
+    // 最近 10 条观察（明细表，同一套筛选）
     out.put(
         "recent",
         db.queryForList(
@@ -986,8 +1032,9 @@ public class NatureApi {
                 + " (select s.cn from candidate c join species s on s.id=c.species_id"
                 + "  where c.observation_id=o.id and c.rank_no=1) as first_name,"
                 + " date_format(o.created_at,'%Y-%m-%d %H:%i') as created"
-                + " from observation o join account a on a.id=o.owner_id"
-                + " where o.deleted=false order by o.created_at desc limit 10"));
+                + " from observation o join account a on a.id=o.owner_id" + obsWhere
+                + " order by o.created_at desc limit 10",
+            obsArgs.toArray()));
     // 统计时间（任务书要求显示）
     out.put(
         "statTime",
@@ -999,5 +1046,51 @@ public class NatureApi {
             "select who,action_name,date_format(created_at,'%m-%d %H:%i') as created from"
                 + " operation_log order by id desc limit 30"));
     return out;
+  }
+
+  /** 观察计数（复用筛选条件）。 */
+  private int countObs(StringBuilder where, List<Object> args) {
+    return db.queryForObject(
+        "select count(*) from observation o" + where, Integer.class, args.toArray());
+  }
+
+  /** 任务计数（作业区/单位筛选）。 */
+  private int countTasks(String area, String org) {
+    StringBuilder sql = new StringBuilder("select count(*) from field_task where deleted=false");
+    if (!area.isBlank()) {
+      sql.append(" and area_id=?");
+    }
+    if (!org.isBlank()) {
+      sql.append(" and org_code=?");
+    }
+    List<Object> args = new ArrayList<>();
+    if (!area.isBlank()) {
+      args.add(area);
+    }
+    if (!org.isBlank()) {
+      args.add(org);
+    }
+    return db.queryForObject(sql.toString(), Integer.class, args.toArray());
+  }
+
+  /** 任务状态分布（作业区/单位筛选）。 */
+  private List<Map<String, Object>> taskStatuses(String area, String org) {
+    StringBuilder sql =
+        new StringBuilder("select state_code,count(*) as qty from field_task where deleted=false");
+    if (!area.isBlank()) {
+      sql.append(" and area_id=?");
+    }
+    if (!org.isBlank()) {
+      sql.append(" and org_code=?");
+    }
+    sql.append(" group by state_code");
+    List<Object> args = new ArrayList<>();
+    if (!area.isBlank()) {
+      args.add(area);
+    }
+    if (!org.isBlank()) {
+      args.add(org);
+    }
+    return db.queryForList(sql.toString(), args.toArray());
   }
 }

@@ -19,6 +19,9 @@
       <p>草稿仅自己可见。</p>
       <a href="<c:url value='/community/posts/new'><c:param name="id" value="${post.id}"/></c:url>">继续编辑</a>
     </c:if>
+    <c:if test="${actor.id == post.author_id and (post.state_code == 'PUBLISHED' or post.state_code == 'REJECTED')}">
+      <p><a href="<c:url value='/community/posts/new'><c:param name="id" value="${post.id}"/></c:url>">修改内容（保存后重新进入审核）</a></p>
+    </c:if>
     <c:if test="${post.state_code == 'PUBLISHED'}">
       <c:choose>
         <c:when test="${not empty actor}">

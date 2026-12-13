@@ -30,17 +30,19 @@ public class ObservationController {
     this.photos = photos;
   }
 
-  /** 我的观察列表（分页 + 批量删除勾选框）。 */
+  /** 我的观察列表（分页 + 每页条数 + 批量删除勾选框）。 */
   @GetMapping("/observations")
   public String records(HttpServletRequest request,
-      @RequestParam(defaultValue = "0") int offset, Model model) {
+      @RequestParam(defaultValue = "0") int offset,
+      @RequestParam(defaultValue = "20") int limit, Model model) {
     Accounts.require(request);
     model.addAttribute("section", "records");
-    Map<String, Object> data = nature.list(request, false, offset);
+    Map<String, Object> data = nature.list(request, false, offset, limit);
     model.addAttribute("items", data.get("items"));
     model.addAttribute("total", data.get("total"));
     model.addAttribute("offset", offset);
-    model.addAttribute("hasNext", (Integer) data.get("total") > offset + 20);
+    model.addAttribute("limit", limit);
+    model.addAttribute("hasNext", (Integer) data.get("total") > offset + limit);
     return "records";
   }
 
@@ -117,7 +119,7 @@ public class ObservationController {
       @RequestParam(defaultValue = "0") int offset, Model model) {
     Accounts.require(request, "EXPERT");
     model.addAttribute("section", "records");
-    Map<String, Object> data = nature.list(request, true, offset);
+    Map<String, Object> data = nature.list(request, true, offset, 20);
     model.addAttribute("items", data.get("items"));
     model.addAttribute("total", data.get("total"));
     model.addAttribute("offset", offset);

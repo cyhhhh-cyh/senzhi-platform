@@ -12,3 +12,4 @@ var-qa/
 __pycache__/
 *.pyc
 var-qa3/
+*.zip

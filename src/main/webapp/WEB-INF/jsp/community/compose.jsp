@@ -18,10 +18,16 @@
     <label>配图（选填，最大 10 MB）<input type="file" name="file" accept="image/jpeg,image/png"></label>
     <c:if test="${draft.has_image}"><p>已保存配图。选择新图片可替换。</p></c:if>
     <div class="actions">
-      <button type="submit">提交审核</button>
-      <button type="submit" name="draft" value="true" formnovalidate>存为草稿</button>
+      <button type="submit">${empty draft ? '提交审核' : (draft.state_code == 'DRAFT' ? '提交审核' : '保存并重新提交审核')}</button>
+      <c:if test="${empty draft or draft.state_code == 'DRAFT'}">
+        <button type="submit" name="draft" value="true" formnovalidate>存为草稿</button>
+      </c:if>
       <a href="<c:url value='/community'/>">取消</a>
     </div>
+    <c:if test="${not empty draft and draft.state_code != 'DRAFT'}">
+      <p class="meta">修改已发布或被退回的内容后需要重新审核，审核通过前不会公开显示。</p>
+    </c:if>
+    <c:if test="${not empty draft.review_note}"><p class="meta">上次审核意见：<c:out value="${draft.review_note}"/></p></c:if>
   </form>
 </main>
 </body>

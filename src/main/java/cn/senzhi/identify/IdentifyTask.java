@@ -21,6 +21,25 @@ public class IdentifyTask {
   private String created;
   private boolean restartable;
   private boolean legacySound;
+  // 可选经纬度：上传时填写，保存观察时写入 observation 表。
+  private Double lat;
+  private Double lng;
+
+  public Double getLat() {
+    return lat;
+  }
+
+  public void setLat(Double lat) {
+    this.lat = lat;
+  }
+
+  public Double getLng() {
+    return lng;
+  }
+
+  public void setLng(Double lng) {
+    this.lng = lng;
+  }
 
   public String getId() {
     return id;

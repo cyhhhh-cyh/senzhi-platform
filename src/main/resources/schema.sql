@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS observation (
   deleted BOOLEAN NOT NULL DEFAULT FALSE,
   task_type VARCHAR(20) NOT NULL DEFAULT 'GENERAL',
   sound_task_id VARCHAR(50),
+  lat DOUBLE, lng DOUBLE,
   INDEX idx_obs_owner (owner_id, created_at), INDEX idx_obs_expert (expert_id, state_code)
 );
 
@@ -161,18 +162,30 @@ CREATE TABLE IF NOT EXISTS identify_task (
   status_code VARCHAR(20) NOT NULL, error_message VARCHAR(250), attempt_id VARCHAR(50),
   result_json TEXT, sound_task_id VARCHAR(50),
   observation_id VARCHAR(50),
+  lat DOUBLE, lng DOUBLE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   history_hidden BOOLEAN NOT NULL DEFAULT FALSE,
   INDEX idx_identify_owner (owner_id, created_at), INDEX idx_identify_observation (observation_id)
 );
 
--- 专家问答（毛熙正）：OPEN 待分配 → ASSIGNED 已分派 → REPLIED 已答复 → CLOSED 已关闭
+-- 专家问答（毛熙正）：OPEN 待分配 → ASSIGNED 待接收 → ACCEPTED 处理中 → WAIT_SUPP 待补充 → REPLIED 已答复 → CLOSED 已关闭
 CREATE TABLE IF NOT EXISTS expert_question (
   id VARCHAR(50) PRIMARY KEY, asker_id VARCHAR(50) NOT NULL,
   expert_id VARCHAR(50), title VARCHAR(200) NOT NULL, body VARCHAR(2000) NOT NULL,
   state_code VARCHAR(20) NOT NULL, public_flag BOOLEAN NOT NULL DEFAULT FALSE,
+  attachment_data LONGBLOB, attachment_mime VARCHAR(30),
+  observation_id VARCHAR(50),
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+-- 物种条目修改建议（专家提交，管理员审核后更新公开资料）
+CREATE TABLE IF NOT EXISTS species_suggestion (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  species_id VARCHAR(40) NOT NULL, suggester_id VARCHAR(50) NOT NULL,
+  field_name VARCHAR(20) NOT NULL, new_text VARCHAR(600) NOT NULL,
+  state_code VARCHAR(20) NOT NULL, review_note VARCHAR(400),
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS expert_reply (

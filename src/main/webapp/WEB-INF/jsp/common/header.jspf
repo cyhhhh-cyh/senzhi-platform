@@ -9,6 +9,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><c:out value="${pageTitle}"/> · 森知</title>
   <link rel="stylesheet" href="${ctx}/main.css">
+  <script>
+    // 统一列表规范：表头“全选本页”勾选/取消当前表单里所有复选框
+    function toggleAll(cb) {
+      var form = cb.closest("form");
+      var boxes = form.querySelectorAll('input[name="ids"]');
+      for (var i = 0; i < boxes.length; i++) { boxes[i].checked = cb.checked; }
+    }
+  </script>
 </head>
 <body>
 <header class="site-nav">
