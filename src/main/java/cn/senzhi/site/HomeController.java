@@ -62,7 +62,15 @@ public class HomeController {
 
   /** 登录页。 */
   @GetMapping("/login")
-  public String loginPage(HttpServletRequest request) {
+  public String loginPage(HttpServletRequest request, Model model) {
+    model.addAttribute(
+        "demoAccounts",
+        List.of(
+            Map.of("username", "observer", "label", "观察者 observer"),
+            Map.of("username", "expert", "label", "专家 expert"),
+            Map.of("username", "ranger", "label", "队员 ranger"),
+            Map.of("username", "manager", "label", "带队人 manager"),
+            Map.of("username", "admin", "label", "管理员 admin")));
     return "login";
   }
 

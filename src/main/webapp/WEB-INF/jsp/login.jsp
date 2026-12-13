@@ -11,7 +11,17 @@
         <label>密码<input name="password" type="password" required placeholder="SenZhi2026!"></label>
         <button type="submit">登录</button>
       </form>
-      <p class="meta">演示账号与密码见课设报告；各角色权限不同，可切换体验。</p>
+      <h3>演示账号（点一下直接登录）</h3>
+      <p class="actions">
+        <c:forEach var="demo" items="${demoAccounts}">
+          <form class="inline" method="post" action="${ctx}/login">
+            <input type="hidden" name="username" value="${demo.username}">
+            <input type="hidden" name="password" value="SenZhi2026!">
+            <button class="secondary" type="submit">${demo.label}</button>
+          </form>
+        </c:forEach>
+      </p>
+      <p class="meta">演示账号密码统一为 SenZhi2026!，各角色权限不同，可切换体验。</p>
     </section>
     <section class="card">
       <h2>注册新账号</h2>

@@ -22,6 +22,7 @@
     <a href="${ctx}/community" class="${section == 'community' ? 'current' : ''}">社区问答</a>
     <a href="${ctx}/qa" class="${section == 'qa' ? 'current' : ''}">知道</a>
     <c:if test="${actor.role == 'ADMIN'}"><a href="${ctx}/admin" class="${section == 'admin' ? 'current' : ''}">系统概览</a></c:if>
+    <c:if test="${not empty actor}"><a href="${ctx}/community/notices" class="${section == 'notices' ? 'current' : ''}">通知</a></c:if>
   </nav>
   <span class="account">
     <c:choose>

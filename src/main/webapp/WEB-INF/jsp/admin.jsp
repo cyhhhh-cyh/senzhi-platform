@@ -17,31 +17,82 @@
     <p>物种档案 ${data.species} 种（动物 ${data.animals} · 植物 ${data.plants}），
       观察记录 ${data.records} 条（待复核 ${data.pending}），
       注册账号 ${data.accounts} 个，调查任务 ${data.tasks} 个。</p>
-    <h3>观察状态分布</h3>
-    <c:forEach var="s" items="${data.statuses}">
-      <div class="cand">
-        <span><strong>${s.state_code}</strong></span>
-        <span style="flex:1"><div style="background:#8fb3a2;height:10px;border-radius:3px;width:${s.qty * 8}px"></div></span>
-        <span class="status">${s.qty}</span>
+    <div class="two-cols">
+      <div>
+        <h3>物种类别占比（环形图）</h3>
+        <svg viewBox="0 0 160 160" style="width:150px;display:block;margin:6px 0">
+          <c:set var="animalPct" value="${data.species == 0 ? 0 : data.animals * 100 / data.species}"/>
+          <circle cx="80" cy="80" r="58" fill="none" stroke="#e6ede8" stroke-width="26"/>
+          <circle cx="80" cy="80" r="58" fill="none" stroke="#305847" stroke-width="26"
+                  stroke-dasharray="${animalPct * 3.645} 364.5" transform="rotate(-90 80 80)"/>
+          <text x="80" y="75" text-anchor="middle" font-size="15" font-weight="bold">${data.species}</text>
+          <text x="80" y="93" text-anchor="middle" font-size="11" fill="#505e54">物种总数</text>
+        </svg>
+        <p class="meta">动物 ${data.animals} 种 · 植物 ${data.plants} 种</p>
       </div>
-    </c:forEach>
-    <h3>任务状态分布</h3>
-    <c:forEach var="s" items="${data.taskStatuses}">
-      <span class="status">${s.state_code}：${s.qty}</span>
-    </c:forEach>
+      <div>
+        <h3>观察状态分布（柱状图）</h3>
+        <c:forEach var="s" items="${data.statuses}">
+          <div class="cand">
+            <span style="width:120px"><strong>${s.state_code}</strong></span>
+            <span style="flex:1"><div style="background:#8fb3a2;height:10px;border-radius:3px;width:${s.qty * 8}px"></div></span>
+            <span class="status">${s.qty}</span>
+          </div>
+        </c:forEach>
+        <h3>任务状态分布</h3>
+        <c:forEach var="s" items="${data.taskStatuses}">
+          <span class="status">${s.state_code}：${s.qty}</span>
+        </c:forEach>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>近 7 天新增观察（折线图）</h2>
+    <c:choose>
+      <c:when test="${not empty trendPts}">
+        <svg viewBox="0 0 700 210" style="width:100%;max-width:700px">
+          <c:forEach var="y" begin="1" end="4">
+            <line x1="46" y1="${26 + y * 40}" x2="688" y2="${26 + y * 40}" stroke="#e3e8e3" stroke-width="1"/>
+          </c:forEach>
+          <c:forEach var="pt" items="${trendPts}" varStatus="st">
+            <c:if test="${st.index > 0}">
+              <line x1="${trendPts[st.index - 1][0]}" y1="${trendPts[st.index - 1][1]}"
+                    x2="${pt[0]}" y2="${pt[1]}" stroke="#305847" stroke-width="2"/>
+            </c:if>
+          </c:forEach>
+          <c:forEach var="pt" items="${trendPts}" varStatus="st">
+            <circle cx="${pt[0]}" cy="${pt[1]}" r="4" fill="#305847">
+              <title>${data.trend[st.index].ds}：${data.trend[st.index].qty} 条</title>
+            </circle>
+            <text x="${pt[0]}" y="202" text-anchor="middle" font-size="10" fill="#505e54">${data.trend[st.index].ds}</text>
+          </c:forEach>
+        </svg>
+      </c:when>
+      <c:otherwise><p class="meta">近 7 天暂无新增。</p></c:otherwise>
+    </c:choose>
+  </section>
+
+  <section class="card">
+    <h2>走查点位地图（按任务点位着色，点击进入任务）</h2>
+    <svg viewBox="0 0 700 340" style="width:100%;max-width:700px;background:#fbfdfb;border:1px solid #d7ded7;border-radius:4px">
+      <rect x="0" y="0" width="700" height="340" fill="#fbfdfb"/>
+      <c:forEach var="p" items="${mapPoints}">
+        <a href="${ctx}/field/tasks/${p.task_id}" title="${p.label}（${p.result_code}）">
+          <circle cx="${p.mx}" cy="${p.my}" r="7" fill="${p.color}" stroke="#fff" stroke-width="1.5"/>
+          <text x="${p.mx}" y="${p.my - 10}" text-anchor="middle" font-size="10" fill="#505e54">${p.label}</text>
+        </a>
+      </c:forEach>
+    </svg>
+    <p class="meta">
+      <span class="status ok">定位通过</span>
+      <span class="status">核验通过</span>
+      <span class="status warn">定位例外</span>
+      <span class="status" style="background:#e4e8e4">未采集</span>
+    </p>
   </section>
 
   <div class="two-cols">
-    <section class="card">
-      <h2>近 7 天新增观察</h2>
-      <table class="list">
-        <tr><th>日期</th><th>数量</th></tr>
-        <c:forEach var="t" items="${data.trend}">
-          <tr><td>${t.ds}</td><td>${t.qty}</td></tr>
-        </c:forEach>
-        <c:if test="${empty data.trend}"><tr><td colspan="2">近 7 天暂无新增。</td></tr></c:if>
-      </table>
-    </section>
     <section class="card">
       <h2>作业区与任务</h2>
       <c:forEach var="a" items="${data.areas}">
@@ -50,6 +101,10 @@
           <span class="status">${a.state_code}</span>
         </div>
       </c:forEach>
+    </section>
+    <section class="card">
+      <h2>数据库浏览</h2>
+      <p class="meta"><a href="${ctx}/admin/db">实时查看各表前 100 行</a></p>
     </section>
   </div>
 

@@ -4,6 +4,7 @@ import cn.senzhi.Accounts;
 import cn.senzhi.KnowledgeApi;
 import cn.senzhi.NatureApi;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
@@ -25,14 +26,69 @@ public class AdminController {
     this.knowledge = knowledge;
   }
 
-  /** 概览：统计卡片 + 状态分布 + 近 7 天趋势 + 最近记录与操作日志。 */
+  /** 概览：统计卡片 + 状态分布 + 近 7 天趋势 + 点位地图 + 最近记录与操作日志。 */
   @GetMapping("/admin")
   public String admin(HttpServletRequest request, Model model) {
     Accounts.require(request, "ADMIN");
     model.addAttribute("section", "admin");
-    model.addAttribute("data", nature.admin(request));
+    Map<String, Object> data = nature.admin(request);
+    model.addAttribute("data", data);
     model.addAttribute("applies", nature.applies(request));
+    prepareCharts(data, model);
     return "admin";
+  }
+
+  /** 服务端算好 SVG 图表的坐标：近 7 天折线图 + 点位地图（课程风格，不引图表库）。 */
+  @SuppressWarnings("unchecked")
+  private void prepareCharts(Map<String, Object> data, Model model) {
+    List<Map<String, Object>> trend = (List<Map<String, Object>>) data.get("trend");
+    if (trend != null && !trend.isEmpty()) {
+      int maxQty = 0;
+      for (Map<String, Object> t : trend) {
+        maxQty = Math.max(maxQty, ((Number) t.get("qty")).intValue());
+      }
+      maxQty = Math.max(1, maxQty);
+      double w = 640, h = 200;
+      double x0 = 46, y0 = 24;
+      List<double[]> pts = new ArrayList<>();
+      for (int i = 0; i < trend.size(); i++) {
+        double x = trend.size() == 1 ? w / 2 : x0 + (w - x0 - 12) * i / (trend.size() - 1);
+        double y = h - y0 - (h - y0 * 2) * ((Number) trend.get(i).get("qty")).intValue() / maxQty;
+        pts.add(new double[] {x, y});
+      }
+      model.addAttribute("trendPts", pts);
+      model.addAttribute("trendMax", maxQty);
+    }
+    List<Map<String, Object>> points = (List<Map<String, Object>>) data.get("points");
+    if (points != null && !points.isEmpty()) {
+      double minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      for (Map<String, Object> p : points) {
+        double lat = ((Number) p.get("lat")).doubleValue();
+        double lng = ((Number) p.get("lng")).doubleValue();
+        minLat = Math.min(minLat, lat);
+        maxLat = Math.max(maxLat, lat);
+        minLng = Math.min(minLng, lng);
+        maxLng = Math.max(maxLng, lng);
+      }
+      // 教学坐标很密集，给地图加一点缓冲，避免全部重叠在一点
+      double pad = 0.0008;
+      minLat -= pad; maxLat += pad; minLng -= pad; maxLng += pad;
+      double rangeLat = Math.max(maxLat - minLat, 0.0001);
+      double rangeLng = Math.max(maxLng - minLng, 0.0001);
+      double w = 700, h = 340, margin = 46;
+      for (Map<String, Object> p : points) {
+        double lat = ((Number) p.get("lat")).doubleValue();
+        double lng = ((Number) p.get("lng")).doubleValue();
+        p.put("mx", Math.round(margin + (lng - minLng) / rangeLng * (w - margin * 2)));
+        p.put("my", Math.round(margin + (maxLat - lat) / rangeLat * (h - margin * 2)));
+        String result = p.get("result_code") == null ? "NONE" : String.valueOf(p.get("result_code"));
+        p.put("color",
+            "VERIFIED".equals(result) ? "#2a5c3d"
+                : "APPROVED".equals(result) ? "#305847"
+                : "EXCEPTION".equals(result) ? "#a04a2f" : "#9aa8a0");
+      }
+      model.addAttribute("mapPoints", points);
+    }
   }
 
   /** 账号管理：搜索 + 分页 + 停用恢复 + 重置密码 + 批量删除。 */
