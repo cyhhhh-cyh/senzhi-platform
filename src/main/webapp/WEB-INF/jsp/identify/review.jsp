@@ -20,7 +20,7 @@
       <p><c:out value="${observation.note}"/></p>
       <div class="actions">
         <a href="<c:url value='/identify/tasks/${task.id}'/>">查看原辨识结果</a>
-        <a href="<c:url value='/'/>#obs/${task.observationId}">打开观察详情</a>
+        <a href="<c:url value='/observations/${task.observationId}'/>">打开观察详情</a>
       </div>
     </section>
     <section>

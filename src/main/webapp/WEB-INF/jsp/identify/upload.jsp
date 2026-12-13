@@ -27,7 +27,7 @@
       <ol class="trial-candidates">
         <c:forEach var="candidate" items="${trial.candidates}">
           <li>
-            <a href="<c:url value='/'/>#species/<c:out value='${candidate.id}'/>">
+            <a href="<c:url value='/species/${candidate.id}'/>">
               <img src="<c:out value='${candidate.photo}'/>" alt="">
               <c:out value="${candidate.cn}"/>
             </a>
@@ -42,7 +42,7 @@
       <h2>${visitor ? '游客试用' : '识图'}</h2>
       <c:if test="${visitor}">
         <p>游客可以试用图片识别。登录后可使用全部任务类型并保存观察。</p>
-        <div class="actions"><a href="<c:url value='/'/>#home">返回观察台登录</a></div>
+        <div class="actions"><a href="<c:url value='/'/>">返回观察台登录</a></div>
       </c:if>
       <form method="post" enctype="multipart/form-data" action="<c:url value='${imageAction}'/>">
           <c:if test="${not visitor}">

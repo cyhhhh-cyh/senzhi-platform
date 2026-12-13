@@ -39,7 +39,7 @@
             <c:when test="${task.taskType == 'INDIVIDUAL'}">
               <p>模拟个体编号 <strong><c:out value="${result.individualId}"/></strong></p>
               <p>参考档案
-                <a href="<c:url value='/'/>#species/${result.referenceId}"><c:out value="${result.referenceName}"/></a>
+                <a href="<c:url value='/species/${result.referenceId}'/>"><c:out value="${result.referenceName}"/></a>
               </p>
             </c:when>
             <c:when test="${task.taskType == 'COUNT'}">
@@ -60,7 +60,7 @@
                   <li>
                     <c:choose>
                       <c:when test="${not empty candidate.id}">
-                        <a href="<c:url value='/'/>#species/${candidate.id}"><c:out value="${candidate.name}"/></a>
+                        <a href="<c:url value='/species/${candidate.id}'/>"><c:out value="${candidate.name}"/></a>
                       </c:when>
                       <c:otherwise><strong><c:out value="${candidate.name}"/></strong></c:otherwise>
                     </c:choose>

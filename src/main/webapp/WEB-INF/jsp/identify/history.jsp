@@ -19,7 +19,7 @@
   <section>
     <c:url var="mainPath" value="/"/>
     <c:if test="${expertQueue}">
-      <p><a href="${mainPath}#expert">查看全部待复核观察</a></p>
+      <p><a href="<c:url value='/expert'/>">查看全部待复核观察</a></p>
     </c:if>
     <c:if test="${not empty historyMessage}">
       <p class="history-message" role="status"><c:out value="${historyMessage}"/></p>
@@ -56,7 +56,7 @@
                       <c:url var="detail" value="/identify/tasks/${task.id}/review"/>
                     </c:when>
                     <c:when test="${task.legacySound}">
-                      <c:set var="detail" value="${mainPath}#sound/${task.id}"/>
+                      <c:set var="detail" value="<c:url value='/observations'/>"/>
                     </c:when>
                   </c:choose>
                   <tr>

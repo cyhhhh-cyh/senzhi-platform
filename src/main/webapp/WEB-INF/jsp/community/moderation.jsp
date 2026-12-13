@@ -5,7 +5,7 @@
 <%@ include file="header.jspf" %>
   <div class="actions">
     <h1>社区审核</h1>
-    <a href="<c:url value='/'/>#admin">返回系统概览</a>
+    <a href="<c:url value='/admin'/>">返回系统概览</a>
   </div>
   <nav aria-label="审核栏目">
     <a href="#posts">待审帖子</a><a href="#comments">评论管理</a>
