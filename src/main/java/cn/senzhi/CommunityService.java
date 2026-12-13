@@ -315,7 +315,7 @@ public class CommunityService {
   @Transactional
   @Audited("处理举报")
   public void handleReport(long id, Map<String, Object> b) {
-    String note = required(b.get("note"), 400, "请填写处理意见");
+    String note = text(b.get("note"), 400);
     String action = text(b.get("action"), 20);
     int n =
         db.update(

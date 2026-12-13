@@ -43,14 +43,14 @@
           <c:choose>
             <c:when test="${report.state_code == 'PENDING'}">
               <form class="editor" method="post" action="<c:url value='/community/moderation/reports/${report.id}'/>">
-                <label>处理意见<input name="note" maxlength="400" required></label>
+                <label>处理意见（选填）<input name="note" maxlength="400"></label>
                 <div class="actions">
                   <button name="action" value="KEEP" type="submit" class="secondary">保留帖子</button>
                   <button name="action" value="REMOVE" type="submit" class="danger">下架帖子</button>
                 </div>
               </form>
             </c:when>
-            <c:otherwise><p class="meta">处理意见　<c:out value="${report.handle_note}"/></p></c:otherwise>
+            <c:otherwise><p class="meta">处理意见　<c:out value="${empty report.handle_note ? '未填写' : report.handle_note}"/></p></c:otherwise>
           </c:choose>
         </article>
       </c:forEach>
