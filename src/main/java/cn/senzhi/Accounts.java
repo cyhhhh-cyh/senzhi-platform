@@ -177,22 +177,34 @@ public class Accounts {
 
   /** 注册：只允许创建观察者（OBSERVER）账号，注册成功由 Controller 再调 login 自动登录。 */
   public void register(String username, String name, String pass) {
+    register(username, name, pass, "", "");
+  }
+
+  /** 注册（带密保问题）：任务书要求支持“回答问题”形式找回密码，注册时先设好。 */
+  public void register(String username, String name, String pass, String question, String answer) {
     if (!username.matches("[A-Za-z0-9_]{3,32}")) {
       throw bad("账号可用 3–32 位字母、数字或下划线");
     }
     if (pass.length() < 8 || pass.length() > 100) {
       throw bad("密码长度为 8–100 位");
     }
+    String q = text(question, 100);
+    String a = text(answer, 100);
+    if (!q.isBlank() && a.isBlank() || q.isBlank() && !a.isBlank()) {
+      throw bad("密保问题与答案要一起填写");
+    }
     try {
       db.update(
-          "insert into account(id,username,display_name,password_hash,role_code,org_code)"
-              + " values(?,?,?,?,?,?)",
+          "insert into account(id,username,display_name,password_hash,role_code,org_code,security_question,security_answer)"
+              + " values(?,?,?,?,?,?,?,?)",
           UUID.randomUUID().toString(),
           username,
           name,
           hash(pass),
           "OBSERVER",
-          "public");
+          "public",
+          q.isBlank() ? null : q,
+          a.isBlank() ? null : a);
     } catch (DuplicateKeyException e) {
       throw conflict("这个账号已被使用");
     }
@@ -222,6 +234,28 @@ public class Accounts {
       throw bad("密码长度为 8–100 位");
     }
     db.update("update account set password_hash=? where id=?", hash(newPass), userId);
+  }
+
+  /** 自助找回密码：回答问题形式（任务书要求）。答对密保问题后设置新密码。 */
+  public void resetByAnswer(String username, String answer, String newPass) {
+    List<Map<String, Object>> rows =
+        db.queryForList(
+            "select * from account where username=? and deleted=false", text(username, 50));
+    if (rows.isEmpty()) {
+      throw bad("账号不存在");
+    }
+    Map<String, Object> row = rows.get(0);
+    String saved = (String) row.get("security_answer");
+    if (saved == null || saved.isBlank()) {
+      throw bad("这个账号没有设置密保问题，请联系管理员重置");
+    }
+    if (!saved.equals(text(answer, 100))) {
+      throw bad("密保答案不正确");
+    }
+    if (newPass.length() < 8 || newPass.length() > 100) {
+      throw bad("密码长度为 8–100 位");
+    }
+    db.update("update account set password_hash=? where id=?", hash(newPass), row.get("id"));
   }
 
   // ==================== 密码哈希 ====================

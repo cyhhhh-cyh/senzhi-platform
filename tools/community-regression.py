@@ -90,9 +90,12 @@ opts = re.findall(r'<option value="([^"]+)"', r.text)
 expert_id = next((v for v in opts if v), None)
 assert expert_id, "expert options not found"
 admin.post(base + f"/community/questions/{qid}/assign", data={"expertId": expert_id}, allow_redirects=True)
+r = expert.post(base + f"/community/questions/{qid}/accept", allow_redirects=True)
+assert r.status_code == 200 and "处理中" in r.text, "accept step"
 r = expert.post(base + f"/community/questions/{qid}/reply",
     data={"body": "喜鹊尾长体大黑白分明，灰喜鹊整体灰蓝。"}, allow_redirects=True)
 assert r.status_code == 200 and "喜鹊尾长" in r.text
+print("question assign/accept/reply: OK")
 r = observer.post(base + f"/community/questions/{qid}/close", data={"publicFlag": "true"}, allow_redirects=True)
 assert r.status_code == 200 and "已关闭" in r.text
 print("question assign/reply/close: OK")
@@ -103,7 +106,7 @@ r = observer.post(base + "/community/notices/read-all", allow_redirects=True)
 assert r.status_code == 200
 print("notices + read-all: OK")
 
-# 7. 智能问答转专家 API + 提问者查看自己问题（403 修复）
+# 7. 智能问答转专家 API + 新状态机（待分配→分派→待接收→接受→答复→关闭）
 r = observer.post(base + "/api/chat", json={"question": "如何提交有效的野外观察记录？"})
 assert r.status_code == 200
 qa = r.json()
@@ -112,10 +115,16 @@ assert r.status_code == 200, r.text[:200]
 te = r.json()["id"]
 r = observer.get(base + "/api/questions/" + te)
 assert r.status_code == 200 and r.json()["state_code"] == "OPEN"
-print("qa-to-expert + asker view: OK")
+a = login("admin")
+a.post(base + "/api/questions/" + te + "/assign", json={"expertId": "expert"})
+r = expert.post(base + "/api/questions/" + te + "/accept")
+assert r.status_code == 200
+r = expert.post(base + "/api/questions/" + te + "/reply", json={"body": "先上传照片再填写说明即可。"})
+assert r.status_code == 200
+print("qa-to-expert + new state machine: OK")
 
 # 8. 管理员概览（含新地图/图表）
-r = get(admin, "/admin", "走查点位地图")
+r = get(admin, "/admin", "走查地图")
 print("admin dashboard with map/charts: OK")
 
 print("ALL COMMUNITY REGRESSION TESTS PASSED")

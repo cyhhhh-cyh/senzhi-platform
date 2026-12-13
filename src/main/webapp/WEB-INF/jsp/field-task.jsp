@@ -133,6 +133,42 @@
           </form>
         </section>
       </c:if>
+      <c:if test="${mgr and (task.state_code == 'ASSIGNED' or task.state_code == 'REJECTED')}">
+        <section class="card">
+          <h3>取消任务</h3>
+          <p class="meta">任务还没开始执行时，带队人可以取消并记录原因。</p>
+          <form class="form" method="post" action="${ctx}/field/tasks/${task.id}/cancel">
+            <label>取消原因<textarea name="note" required maxlength="400"></textarea></label>
+            <button class="danger" type="submit">取消任务</button>
+          </form>
+        </section>
+      </c:if>
+      <c:if test="${ranger and task.state_code == 'ASSIGNED'}">
+        <section class="card">
+          <h3>拒收任务</h3>
+          <p class="meta">接单前如果无法执行，可以拒收并说明原因，由带队人重新分派。</p>
+          <form class="form" method="post" action="${ctx}/field/tasks/${task.id}/reject">
+            <label>拒收原因<textarea name="note" required maxlength="400"></textarea></label>
+            <button class="danger" type="submit">拒收任务</button>
+          </form>
+        </section>
+      </c:if>
+      <c:if test="${mgr and task.state_code == 'REJECTED'}">
+        <section class="card">
+          <h3>重新分派</h3>
+          <form class="form" method="post" action="${ctx}/field/tasks/${task.id}/reassign">
+            <label>执行队员
+              <select name="workerId" required>
+                <option value="">选择队员</option>
+                <c:forEach var="w" items="${rangers}">
+                  <option value="${w.id}">${w.display_name}</option>
+                </c:forEach>
+              </select>
+            </label>
+            <button type="submit">重新分派</button>
+          </form>
+        </section>
+      </c:if>
       <c:if test="${task.task_mode == 'DRONE' and ranger and (task.state_code == 'ACTIVE' or task.state_code == 'RETURNED')}">
         <section class="card">
           <h3>记录无人机架次</h3>

@@ -19,7 +19,7 @@
             <strong><a href="${ctx}/field/tasks/${t.id}">${t.title}</a></strong>
             <small class="meta">${t.area_name} · ${t.points} 个计划点</small>
           </span>
-          <span class="status ${t.state_code == 'RETURNED' ? 'warn' : ''}">${t.state_code}</span>
+          <span class="status ${t.state_code == 'RETURNED' || t.state_code == 'REJECTED' || t.state_code == 'CANCELLED' ? 'warn' : ''}">${t.state_code}</span>
         </div>
       </c:forEach>
       <c:if test="${empty tasks}"><p class="empty">本单位还没有任务。</p></c:if>
@@ -40,7 +40,7 @@
           <c:if test="${mgr}"><label><input type="checkbox" name="ids" value="${a.id}"></label></c:if>
           <span>
             <strong>${a.name}</strong>
-            <small class="meta">${a.habitat} · 建档人 ${a.manager_name} · ${a.created}</small>
+            <small class="meta">${a.habitat} · 分区 ${a.sub_count} 个 · 建档人 ${a.manager_name} · ${a.created}</small>
           </span>
           <span class="status">${a.state_code == 'ACTIVE' ? '已建档' : '已归档'}</span>
         </div>

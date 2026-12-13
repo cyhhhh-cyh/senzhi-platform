@@ -27,4 +27,32 @@
       <button type="submit">建档</button>
     </form>
   </section>
+
+  <h2>新建作业区分区</h2>
+  <section class="card">
+    <p class="meta">分区用于把作业区再划分（例如西区/东区），分区顶点必须全部落在父作业区边界内。</p>
+    <form class="form" method="post" action="${ctx}/field/subareas">
+      <label>父作业区
+        <select name="areaId" required>
+          <option value="">选择作业区</option>
+          <c:forEach var="a" items="${areas}">
+            <option value="${a.id}">${a.name}</option>
+          </c:forEach>
+        </select>
+      </label>
+      <label>分区名称<input name="name" required maxlength="100" placeholder="西区林缘"></label>
+      <label>边界类型
+        <select name="type">
+          <option value="rect">矩形（两个对角点）</option>
+          <option value="polygon">多边形（顶点列表）</option>
+        </select>
+      </label>
+      <label>对角点1 纬度<input name="lat1" type="number" step="any"></label>
+      <label>对角点1 经度<input name="lng1" type="number" step="any"></label>
+      <label>对角点2 纬度<input name="lat2" type="number" step="any"></label>
+      <label>对角点2 经度<input name="lng2" type="number" step="any"></label>
+      <label>多边形顶点（每行一个：纬度,经度，首尾须闭合）<textarea name="vertices" rows="4"></textarea></label>
+      <button type="submit">建档分区</button>
+    </form>
+  </section>
 <%@ include file="common/footer.jspf" %>

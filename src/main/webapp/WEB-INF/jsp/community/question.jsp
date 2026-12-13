@@ -47,10 +47,31 @@
         </c:otherwise>
       </c:choose>
     </c:if>
-    <c:if test="${actor.role == 'EXPERT' and actor.id == question.expert_id and (question.state_code == 'ASSIGNED' or question.state_code == 'REPLIED')}">
+    <c:if test="${actor.role == 'EXPERT' and actor.id == question.expert_id and question.state_code == 'ASSIGNED'}">
+      <div class="actions">
+        <form method="post" action="<c:url value='/community/questions/${question.id}/accept'/>">
+          <button type="submit">接受分派</button>
+        </form>
+        <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/reject'/>" style="flex:1">
+          <label>拒收原因（拒收后回到待分配）<input name="note" maxlength="400" required></label>
+          <button type="submit" class="secondary">拒绝分派</button>
+        </form>
+      </div>
+    </c:if>
+    <c:if test="${actor.role == 'EXPERT' and actor.id == question.expert_id and question.state_code == 'ACCEPTED'}">
       <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/reply'/>">
         <label>答复内容<textarea name="body" rows="4" maxlength="2000" required></textarea></label>
         <button type="submit">提交答复</button>
+      </form>
+      <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/more'/>">
+        <label>需要补充什么材料<textarea name="body" rows="2" maxlength="2000" required></textarea></label>
+        <button type="submit" class="secondary">要求补充材料</button>
+      </form>
+    </c:if>
+    <c:if test="${not empty actor and actor.id == question.asker_id and question.state_code == 'WAIT_SUPP'}">
+      <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/supplement'/>">
+        <label>补充内容（照片可先以文字描述，附件由扩展功能支持）<textarea name="body" rows="3" maxlength="2000" required></textarea></label>
+        <button type="submit">提交补充</button>
       </form>
     </c:if>
     <c:if test="${not empty actor and actor.id == question.asker_id and question.state_code == 'REPLIED'}">

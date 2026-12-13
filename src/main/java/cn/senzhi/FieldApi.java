@@ -128,6 +128,90 @@ public class FieldApi {
     throw bad("请填写有效坐标或定位精度");
   }
 
+  // ==================== 边界几何工具（课程内手写，不引第三方库） ====================
+
+  /** 多边形面积：鞋带公式。经纬度乘积的单位没有物理意义，只用来判断边界是否过小。 */
+  private static double polygonArea(double[] lats, double[] lngs) {
+    double sum = 0;
+    for (int i = 0; i < lats.length - 1; i++) {
+      sum += lngs[i] * lats[i + 1] - lngs[i + 1] * lats[i];
+    }
+    return Math.abs(sum) / 2;
+  }
+
+  /** 多边形自交检测：任意两条不相邻的边相交，说明边界画成了交叉形状。 */
+  private static boolean polygonSelfIntersect(double[] lats, double[] lngs) {
+    int n = lats.length - 1; // 首尾是同一点，边数 = 顶点数 - 1
+    for (int i = 0; i < n; i++) {
+      for (int j = i + 1; j < n; j++) {
+        if (j == i + 1 || (i == 0 && j == n - 1)) {
+          continue; // 相邻的两条边不算自交
+        }
+        if (segmentsCross(lats[i], lngs[i], lats[i + 1], lngs[i + 1],
+            lats[j], lngs[j], lats[j + 1], lngs[j + 1])) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** 判断两条线段是否相交（叉积符号法）。 */
+  private static boolean segmentsCross(double aLat, double aLng, double bLat, double bLng,
+      double cLat, double cLng, double dLat, double dLng) {
+    double d1 = cross(aLat, aLng, bLat, bLng, cLat, cLng);
+    double d2 = cross(aLat, aLng, bLat, bLng, dLat, dLng);
+    double d3 = cross(cLat, cLng, dLat, dLng, aLat, aLng);
+    double d4 = cross(cLat, cLng, dLat, dLng, bLat, bLng);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0))
+        && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  }
+
+  private static double cross(double x1, double y1, double x2, double y2, double x, double y) {
+    return (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
+  }
+
+  /**
+   * 判断一个点是否在边界内（矩形 / 圆形 / 多边形三种边界）。
+   * 圆形需要圆心坐标（存 work_area 的 center_lat/center_lng 列）。
+   */
+  static boolean insideBoundary(ObjectMapper json, String boundaryJson,
+      double centerLat, double centerLng, double lat, double lng) {
+    try {
+      JsonNode b = json.readTree(boundaryJson);
+      String type = b.path("type").asText("");
+      if ("rect".equals(type)) {
+        double minLat = Math.min(b.path("lat1").asDouble(), b.path("lat2").asDouble());
+        double maxLat = Math.max(b.path("lat1").asDouble(), b.path("lat2").asDouble());
+        double minLng = Math.min(b.path("lng1").asDouble(), b.path("lng2").asDouble());
+        double maxLng = Math.max(b.path("lng1").asDouble(), b.path("lng2").asDouble());
+        return lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
+      }
+      if ("circle".equals(type)) {
+        return meters(centerLat, centerLng, lat, lng) <= b.path("radius").asDouble();
+      }
+      if ("polygon".equals(type)) {
+        // 射线法：从点向右发一条射线，数它穿过几条边，奇数在内、偶数在外
+        JsonNode vs = b.path("vertices");
+        boolean inside = false;
+        for (int i = 0, j = vs.size() - 1; i < vs.size(); j = i++) {
+          double yi = vs.get(i).path("lat").asDouble();
+          double xi = vs.get(i).path("lng").asDouble();
+          double yj = vs.get(j).path("lat").asDouble();
+          double xj = vs.get(j).path("lng").asDouble();
+          if (((yi > lat) != (yj > lat))
+              && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi)) {
+            inside = !inside;
+          }
+        }
+        return inside;
+      }
+      return false;
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
   // ==================== 作业区（马越乐） ====================
   // 作业区是长期维护的空间管理单元：名称、所属单位、负责人、生境、中心点与边界。
   // 边界三种：rect（两个对角点）/ circle（圆心半径）/ polygon（顶点，首尾闭合）。
@@ -140,6 +224,7 @@ public class FieldApi {
     String base =
         "select w.id,w.name,w.org_code,w.habitat,w.center_lat,w.center_lng,w.boundary_json,"
             + " w.state_code,w.manager_id,coalesce(m.display_name,m.username) as manager_name,"
+            + " (select count(*) from work_sub_area s where s.area_id=w.id and s.deleted=false) as sub_count,"
             + " date_format(w.created_at,'%Y-%m-%d %H:%i') as created"
             + " from work_area w left join account m on m.id=w.manager_id"
             + " where w.deleted=false";
@@ -227,16 +312,23 @@ public class FieldApi {
       if (!vs.isArray() || vs.size() < 3) {
         throw bad("多边形至少需要 3 个顶点");
       }
-      for (JsonNode v : vs) {
-        coord(v.path("lat").asText(null), -90, 90);
-        coord(v.path("lng").asText(null), -180, 180);
+      double[] lats = new double[vs.size()];
+      double[] lngs = new double[vs.size()];
+      for (int i = 0; i < vs.size(); i++) {
+        lats[i] = coord(vs.get(i).path("lat").asText(null), -90, 90);
+        lngs[i] = coord(vs.get(i).path("lng").asText(null), -180, 180);
       }
-      // 首尾必须闭合（自交检测后续完善）
-      JsonNode first = vs.get(0);
-      JsonNode last = vs.get(vs.size() - 1);
-      if (Math.abs(first.path("lat").asDouble() - last.path("lat").asDouble()) > 1e-9
-          || Math.abs(first.path("lng").asDouble() - last.path("lng").asDouble()) > 1e-9) {
+      // 首尾必须闭合
+      if (Math.abs(lats[0] - lats[vs.size() - 1]) > 1e-9
+          || Math.abs(lngs[0] - lngs[vs.size() - 1]) > 1e-9) {
         throw bad("多边形首尾点必须闭合");
+      }
+      // 任务书要求：校验有效面积与无自交（不能画一个交叉的“蝴蝶结”）
+      if (polygonArea(lats, lngs) < 50) {
+        throw bad("多边形面积太小，请扩大边界");
+      }
+      if (polygonSelfIntersect(lats, lngs)) {
+        throw bad("多边形边界存在自交，请调整顶点");
       }
     }
 
@@ -253,6 +345,106 @@ public class FieldApi {
         lng,
         raw);
     return Map.of("id", id);
+  }
+
+  /** 作业区分区列表：按作业区筛选（任务书 7(4) 区域划分）。 */
+  @GetMapping("/subareas")
+  public List<Map<String, Object>> subAreas(
+      HttpServletRequest r, @RequestParam(defaultValue = "") String areaId) {
+    require(r, "MANAGER", "RANGER", "ADMIN");
+    String aid = text(areaId, 50);
+    String sql =
+        "select s.id,s.name,s.habitat,s.state_code,a.name as area_name"
+            + " from work_sub_area s join work_area a on a.id=s.area_id"
+            + " where s.deleted=false";
+    List<Object> args = new ArrayList<>();
+    if (!aid.isBlank()) {
+      sql += " and s.area_id=?";
+      args.add(aid);
+    }
+    sql += " order by a.name,s.name";
+    return db.queryForList(sql, args.toArray());
+  }
+
+  /** 新建分区：分区边界必须完全在父作业区内（矩形 / 多边形，课程内不支持圆形分区）。 */
+  @PostMapping("/subareas")
+  @Transactional
+  @Audited("新建作业区分区")
+  public Map<String, String> createSubArea(HttpServletRequest r, @RequestBody AreaSubForm f) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    String name = required(f.getName(), 100, "请填写分区名称");
+    String areaId = required(f.getAreaId(), 50, "请选择父作业区");
+    List<Map<String, Object>> areaRows =
+        db.queryForList("select * from work_area where id=? and deleted=false", areaId);
+    if (areaRows.isEmpty()) {
+      throw bad("父作业区不存在或已归档");
+    }
+    Map<String, Object> wa = areaRows.get(0);
+    if (!"ADMIN".equals(a.getRole()) && !a.getOrg().equals(wa.get("org_code"))) {
+      throw denied();
+    }
+    // 解析并校验边界，且每个顶点都要落在父作业区内
+    String raw = required(f.getBoundary(), 1000, "请填写分区边界");
+    JsonNode b;
+    try {
+      b = json.readTree(raw);
+    } catch (Exception e) {
+      throw bad("边界不是有效的 JSON");
+    }
+    String type = text(b.path("type").asText(""), 20);
+    if (!Set.of("rect", "polygon").contains(type)) {
+      throw bad("分区边界支持矩形或多边形");
+    }
+    double centerLat = ((Number) wa.get("center_lat")).doubleValue();
+    double centerLng = ((Number) wa.get("center_lng")).doubleValue();
+    if ("rect".equals(type)) {
+      double[][] corners = {
+        {b.path("lat1").asDouble(), b.path("lng1").asDouble()},
+        {b.path("lat2").asDouble(), b.path("lng2").asDouble()}
+      };
+      for (double[] c : corners) {
+        if (!insideBoundary(json, (String) wa.get("boundary_json"), centerLat, centerLng, c[0], c[1])) {
+          throw bad("分区顶点超出父作业区边界");
+        }
+      }
+    } else {
+      JsonNode vs = b.path("vertices");
+      if (!vs.isArray() || vs.size() < 3) {
+        throw bad("多边形至少需要 3 个顶点");
+      }
+      for (JsonNode v : vs) {
+        double lat = v.path("lat").asDouble();
+        double lng = v.path("lng").asDouble();
+        if (!insideBoundary(json, (String) wa.get("boundary_json"), centerLat, centerLng, lat, lng)) {
+          throw bad("分区顶点超出父作业区边界");
+        }
+      }
+    }
+    String id = UUID.randomUUID().toString();
+    db.update(
+        "insert into work_sub_area(id,area_id,name,boundary_json,state_code)"
+            + " values(?,?,?,?,'ACTIVE')",
+        id, areaId, name, raw);
+    return Map.of("id", id);
+  }
+
+  /** 新建分区请求体。 */
+  public static class AreaSubForm {
+    private String name;
+    private String areaId;
+    private String boundary;
+
+    public String getName() {
+      return name;
+    }
+
+    public String getAreaId() {
+      return areaId;
+    }
+
+    public String getBoundary() {
+      return boundary;
+    }
   }
 
   /** 批量归档作业区：逻辑删除，边界与历史记录保留（任务书：有执行记录的作业区仅归档）。 */
@@ -303,6 +495,17 @@ public class FieldApi {
     out.put("okCount", ok);
     out.put("failCount", results.size() - ok);
     return out;
+  }
+
+  /** 任务所属单位的队员名单（重新分派下拉框用）。 */
+  @GetMapping("/tasks/{id}/rangers")
+  public List<Map<String, Object>> taskRangers(HttpServletRequest r, @PathVariable String id) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> t = task(id, a, false);
+    return db.queryForList(
+        "select id,display_name from account where role_code='RANGER' and org_code=?"
+            + " and disabled=false and deleted=false",
+        t.get("org_code"));
   }
 
   // ==================== 任务列表与发布 ====================
@@ -431,6 +634,8 @@ public class FieldApi {
     private String note;
     private String taskMode;
     private List<PlanPoint> points;
+    private String areaId;
+    private String subAreaId;
 
     public String getTitle() {
       return title;
@@ -451,12 +656,19 @@ public class FieldApi {
     public List<PlanPoint> getPoints() {
       return points;
     }
+
+    public String getAreaId() {
+      return areaId;
+    }
+
+    public String getSubAreaId() {
+      return subAreaId;
+    }
   }
 
   /**
-   * 发布任务：校验 1~12 个计划点、半径 30~300 米、坐标范围，
-   * 自动分派给本单位第一个队员，初始状态 ASSIGNED。
-   * 任务书要求：发布任务前必须先有作业地点，点位与半径发布后锁定。
+   * 发布任务：校验 1~12 个计划点、半径 30~300 米、坐标范围。
+   * 任务书 7(4)(5)：任务必须关联作业区（可再指定分区），计划点必须在所选边界内，发布后锁定。
    */
   @PostMapping("/tasks")
   @Transactional
@@ -464,7 +676,6 @@ public class FieldApi {
   public Map<String, String> create(HttpServletRequest r, @RequestBody Plan plan) {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
     String title = required(plan.getTitle(), 120, "请填写任务名");
-    String area = required(plan.getArea(), 100, "请填写作业地点");
     String taskMode = text(plan.getTaskMode(), 10);
     if (!Set.of("GROUND", "DRONE").contains(taskMode)) {
       taskMode = "GROUND";
@@ -472,6 +683,34 @@ public class FieldApi {
     if (plan.getPoints() == null || plan.getPoints().isEmpty() || plan.getPoints().size() > 12) {
       throw bad("请设置 1–12 个计划点");
     }
+    // 1. 任务必须挂在一个有效作业区上
+    String areaId = text(plan.getAreaId(), 50);
+    List<Map<String, Object>> areaRows =
+        areaId.isBlank()
+            ? List.of()
+            : db.queryForList("select * from work_area where id=? and deleted=false", areaId);
+    if (areaRows.isEmpty()) {
+      throw bad("请先选择作业区（发布任务前必须存在有效边界）");
+    }
+    Map<String, Object> wa = areaRows.get(0);
+    if (!"ADMIN".equals(a.getRole()) && !a.getOrg().equals(wa.get("org_code"))) {
+      throw denied();
+    }
+    // 2. 分区可选：选了就必须属于该作业区
+    Map<String, Object> sub = null;
+    String subAreaId = text(plan.getSubAreaId(), 50);
+    if (!subAreaId.isBlank()) {
+      List<Map<String, Object>> subRows =
+          db.queryForList(
+              "select * from work_sub_area where id=? and area_id=? and deleted=false",
+              subAreaId, areaId);
+      if (subRows.isEmpty()) {
+        throw bad("分区不存在或不属于所选作业区");
+      }
+      sub = subRows.get(0);
+    }
+    double areaCenterLat = ((Number) wa.get("center_lat")).doubleValue();
+    double areaCenterLng = ((Number) wa.get("center_lng")).doubleValue();
     String id = UUID.randomUUID().toString();
     String worker =
         db.queryForObject(
@@ -482,16 +721,18 @@ public class FieldApi {
       throw bad("本单位没有可分配的队员");
     }
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode)"
-            + " values(?,?,?,?,?,?,?,'ASSIGNED',?)",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,sub_area_id)"
+            + " values(?,?,?,?,?,?,?,'ASSIGNED',?,?,?)",
         id,
         title,
-        area,
+        wa.get("name"),
         a.getOrg(),
         a.getId(),
         worker,
         text(plan.getNote(), 400),
-        taskMode);
+        taskMode,
+        areaId,
+        subAreaId.isBlank() ? null : subAreaId);
     int ord = 0;
     for (PlanPoint p : plan.getPoints()) {
       if (p == null) {
@@ -501,17 +742,27 @@ public class FieldApi {
       if (radius < 30 || radius > 300) {
         throw bad("到达半径为 30–300 米");
       }
+      double lat = coord(p.getLat(), -90, 90);
+      double lng = coord(p.getLng(), -180, 180);
+      // 3. 计划点必须在作业区（或分区）边界内
+      if (!insideBoundary(json, (String) wa.get("boundary_json"), areaCenterLat, areaCenterLng, lat, lng)) {
+        throw bad("计划点「" + p.getName() + "」超出作业区边界");
+      }
+      if (sub != null
+          && !insideBoundary(json, (String) sub.get("boundary_json"), areaCenterLat, areaCenterLng, lat, lng)) {
+        throw bad("计划点「" + p.getName() + "」超出分区边界");
+      }
       db.update(
           "insert into field_point values(?,?,?,?,?,?,?)",
           UUID.randomUUID().toString(),
           id,
           ++ord,
           required(p.getName(), 100, "请填写点位名称"),
-          coord(p.getLat(), -90, 90),
-          coord(p.getLng(), -180, 180),
+          lat,
+          lng,
           radius);
     }
-    event(id, a, "发布任务", "已锁定本次走查的点位与到达半径");
+    event(id, a, "发布任务", "已锁定作业区边界、点位与到达半径");
     return Map.of("id", id);
   }
 
@@ -747,6 +998,65 @@ public class FieldApi {
     String note = required(b.get("note"), 400, "请填写验收意见");
     db.update("update field_task set state_code=? where id=?", result, id);
     event(id, a, result.equals("DONE") ? "验收通过" : "退回补正", note);
+    return Map.of("ok", true);
+  }
+
+  /** 带队人取消任务：只允许取消还未开始执行的任务，记录原因（任务书 7(5)）。 */
+  @PostMapping("/tasks/{id}/cancel")
+  @Transactional
+  @Audited("取消任务")
+  public Map<String, Boolean> cancel(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> t = task(id, a, true);
+    if (!Set.of("ASSIGNED", "REJECTED").contains(t.get("state_code"))) {
+      throw conflict("任务已开始执行，只能归档不能取消");
+    }
+    db.update("update field_task set state_code='CANCELLED' where id=?", id);
+    event(id, a, "取消任务", required(b.get("note"), 400, "请填写取消原因"));
+    return Map.of("ok", true);
+  }
+
+  /** 队员拒收任务：接单前可以拒绝，记录原因，由带队人重新分派（任务书 7(5)）。 */
+  @PostMapping("/tasks/{id}/reject")
+  @Transactional
+  @Audited("拒收任务")
+  public Map<String, Boolean> reject(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "RANGER");
+    Map<String, Object> t = task(id, a, true);
+    if (!"ASSIGNED".equals(t.get("state_code"))) {
+      throw conflict("当前状态不能拒收");
+    }
+    db.update("update field_task set state_code='REJECTED' where id=?", id);
+    event(id, a, "拒收任务", required(b.get("note"), 400, "请填写拒收原因"));
+    return Map.of("ok", true);
+  }
+
+  /** 带队人重新分派：拒收的任务可以换一名队员再分派。 */
+  @PostMapping("/tasks/{id}/reassign")
+  @Transactional
+  @Audited("重新分派任务")
+  public Map<String, Boolean> reassign(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> t = task(id, a, true);
+    if (!"REJECTED".equals(t.get("state_code"))) {
+      throw conflict("只有被拒收的任务需要重新分派");
+    }
+    String worker = required(b.get("workerId"), 50, "请选择执行队员");
+    int n =
+        db.queryForObject(
+            "select count(*) from account where id=? and role_code='RANGER' and org_code=?",
+            Integer.class,
+            worker,
+            t.get("org_code"));
+    if (n != 1) {
+      throw bad("队员不属于本单位");
+    }
+    db.update(
+        "update field_task set state_code='ASSIGNED',worker_id=? where id=?", worker, id);
+    event(id, a, "重新分派", "任务重新分派给队员");
     return Map.of("ok", true);
   }
 

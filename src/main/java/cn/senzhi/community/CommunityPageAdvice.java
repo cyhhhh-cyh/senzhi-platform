@@ -22,8 +22,8 @@ public class CommunityPageAdvice {
     model.addAttribute("categories", Map.of("NOTE", "观察笔记", "SCIENCE", "科普分享", "IDENTIFY", "求鉴定"));
     model.addAttribute("postStates", Map.of("DRAFT", "草稿", "PENDING", "待审核", "PUBLISHED", "已发布",
         "REJECTED", "已退回", "REMOVED", "已下架"));
-    model.addAttribute("questionStates", Map.of("OPEN", "待分派", "ASSIGNED", "已分派",
-        "REPLIED", "已答复", "CLOSED", "已关闭"));
+    model.addAttribute("questionStates", Map.of("OPEN", "待分配", "ASSIGNED", "待接收",
+        "ACCEPTED", "处理中", "WAIT_SUPP", "待补充", "REPLIED", "已答复", "CLOSED", "已关闭"));
   }
 
   @ExceptionHandler(ResponseStatusException.class)

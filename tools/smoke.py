@@ -45,7 +45,7 @@ call(expert,'POST',p+'/reply',status=409,json={'action':'MORE','note':'已完成
 ns=call(observer,'GET','/api/notices').json();assert ns
 call(observer,'POST',f"/api/notices/{ns[0]['id']}/read",json={})
 # The offline classroom coordinate is stored as a declared exception; a manager must review it.
-task=call(manager,'POST','/api/field/tasks',json={'title':'点位验收测试','area':'教学区','note':'一处样点','points':[{'name':'林缘入口','lat':40.0014,'lng':116.3384,'radius':80}]}).json()['id']
+task=call(manager,'POST','/api/field/tasks',json={'title':'点位验收测试','areaId':'area-forest','note':'一处样点','points':[{'name':'林缘入口','lat':40.0014,'lng':116.3384,'radius':80}]}).json()['id']
 tp='/api/field/tasks/'+task; t=call(ranger,'GET',tp).json(); point=t['points'][0]['id']; pp=tp+'/points/'+point
 call(other,'GET',tp,status=403);call(ranger,'POST',tp+'/start',json={})
 call(ranger,'POST',tp+'/submit',status=409,json={})

@@ -70,7 +70,8 @@ public class HomeController {
             Map.of("username", "expert", "label", "专家 expert"),
             Map.of("username", "ranger", "label", "队员 ranger"),
             Map.of("username", "manager", "label", "带队人 manager"),
-            Map.of("username", "admin", "label", "管理员 admin")));
+            Map.of("username", "sysadmin", "label", "系统管理员 sysadmin"),
+            Map.of("username", "admin", "label", "超级管理员 admin")));
     return "login";
   }
 
@@ -120,15 +121,38 @@ public class HomeController {
     return "redirect:/";
   }
 
-  /** 注册（仅观察者身份）。 */
+  /** 注册（仅观察者身份，带密保问题）。 */
   @PostMapping("/register")
   public String register(HttpServletRequest request, @RequestParam String username,
-      @RequestParam String displayName, @RequestParam String password, RedirectAttributes redirect) {
+      @RequestParam String displayName, @RequestParam String password,
+      @RequestParam(defaultValue = "") String question,
+      @RequestParam(defaultValue = "") String answer, RedirectAttributes redirect) {
     api.register(
         request,
-        Map.of("username", username, "displayName", displayName, "password", password));
+        Map.of(
+            "username", username,
+            "name", displayName,
+            "password", password,
+            "question", question,
+            "answer", answer));
     redirect.addFlashAttribute("flash", "注册成功，已自动登录。");
     return "redirect:/";
+  }
+
+  /** 忘记密码页。 */
+  @GetMapping("/forgot-password")
+  public String forgotPage(HttpServletRequest request, Model model) {
+    model.addAttribute("section", "");
+    return "forgot-password";
+  }
+
+  /** 自助重置：答对密保问题后设置新密码（任务书：重置密码功能，回答问题形式）。 */
+  @PostMapping("/forgot-password")
+  public String forgot(HttpServletRequest request, @RequestParam String username,
+      @RequestParam String answer, @RequestParam String password, RedirectAttributes redirect) {
+    api.resetByAnswer(Map.of("username", username, "answer", answer, "password", password));
+    redirect.addFlashAttribute("flash", "密码已重置，请用新密码登录。");
+    return "redirect:/login";
   }
 
   /** 游客试用识别：只计算候选，不写库。 */

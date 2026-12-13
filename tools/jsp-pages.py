@@ -82,7 +82,7 @@ print("expert queue page: OK")
 # ============ 调查任务全流程 ============
 manager = login("manager")
 r = manager.post(base + "/field/tasks",
-    data={"title": "JSP 走查任务", "area": "教学区", "taskMode": "GROUND", "note": "JSP 流程验证",
+    data={"title": "JSP 走查任务", "areaId": "area-forest", "subAreaId": "", "taskMode": "GROUND", "note": "JSP 流程验证",
           "points": "林缘入口,40.0014,116.3384,80\n水岸步道,40.0021,116.3393,80"},
     allow_redirects=True)
 assert r.status_code == 200, (r.status_code, r.text[:300])

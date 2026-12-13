@@ -8,7 +8,15 @@
     <div>
       <h1>${sp.cn}</h1>
       <p class="meta">${sp.latin} · ${sp.en}</p>
-      <p><span class="status">${sp.kind}</span> <span class="status">${sp.family}</span></p>
+      <p>
+        <span class="status">${sp.kind}</span> <span class="status">${sp.family}</span>
+      </p>
+      <p class="meta">分类路径：
+        <c:forEach var="node" items="${taxonPath}" varStatus="st">
+          <a href="${ctx}/species?taxon=${node.id}">${node.name}</a>
+          <c:if test="${not st.last}"> &gt; </c:if>
+        </c:forEach>
+      </p>
       <h3>识别要点</h3>
       <p>${sp.clue}</p>
       <h3>生境</h3>
@@ -17,6 +25,8 @@
       <p class="meta">照片：${sp.credit}（${sp.license}）</p>
       <p class="actions">
         <a class="button" href="${ctx}/identify/upload?sample=${sp.id}">用这张样片识图</a>
+        <a class="button secondary" href="${ctx}/knowledge?speciesId=${sp.id}">知识关系</a>
+        <a class="button secondary" href="${ctx}/qa">向智能问答提问</a>
         <c:choose>
           <c:when test="${empty actor}">
             <a class="button secondary" href="${ctx}/login">登录后收藏</a>
@@ -30,6 +40,21 @@
       </p>
     </div>
   </div>
+
+  <c:if test="${not empty reviewedObservations}">
+    <section class="card">
+      <h2>经审核的观察记录</h2>
+      <c:forEach var="o" items="${reviewedObservations}">
+        <div class="cand">
+          <span>
+            <strong><a href="${ctx}/observations/${o.id}">${o.owner_name} 的观察</a></strong>
+            <small class="meta">${o.done_date} · ${o.note}</small>
+          </span>
+          <span class="status ok">专家已确认</span>
+        </div>
+      </c:forEach>
+    </section>
+  </c:if>
 
   <div class="two-cols">
     <section class="card">

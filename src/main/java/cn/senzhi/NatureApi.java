@@ -121,14 +121,25 @@ public class NatureApi {
     return accounts.login(r, text(body.get("username"), 50), text(body.get("password"), 100));
   }
 
-  /** 注册：只创建观察者账号，注册成功自动登录。 */
+  /** 注册：只创建观察者账号，注册成功自动登录（可带密保问题）。 */
   @PostMapping("/session/register")
   public Accounts.Actor register(HttpServletRequest r, @RequestBody Map<String, Object> body) {
     String username = text(body.get("username"), 32);
     String name = required(body.get("name"), 64, "请填写显示姓名");
     String pass = text(body.get("password"), 100);
-    accounts.register(username, name, pass);
+    accounts.register(
+        username, name, pass, text(body.get("question"), 100), text(body.get("answer"), 100));
     return accounts.login(r, username, pass);
+  }
+
+  /** 自助找回密码：答对密保问题后设置新密码。 */
+  @PostMapping("/session/reset-by-answer")
+  public Map<String, Boolean> resetByAnswer(@RequestBody Map<String, Object> body) {
+    accounts.resetByAnswer(
+        text(body.get("username"), 50),
+        text(body.get("answer"), 100),
+        text(body.get("password"), 100));
+    return Map.of("ok", true);
   }
 
   /** 退出：销毁会话。 */
@@ -954,6 +965,11 @@ public class NatureApi {
                 + " (select count(*) from field_visit v join field_point p2 on p2.id=v.point_id"
                 + "  where p2.task_id=t.id) as visit_count"
                 + " from field_task t where t.deleted=false order by t.created_at desc"));
+    // 作业区边界（概览地图上画多边形，点击进入该作业区的筛选视图）
+    out.put(
+        "areaShapes",
+        db.queryForList(
+            "select id,name,center_lat,center_lng,boundary_json from work_area where deleted=false"));
     // 所有计划点坐标（画地图用）
     out.put(
         "points",

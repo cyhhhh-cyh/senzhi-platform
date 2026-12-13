@@ -3,8 +3,11 @@ package cn.senzhi.site;
 import cn.senzhi.Accounts;
 import cn.senzhi.KnowledgeApi;
 import cn.senzhi.NatureApi;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
@@ -20,25 +23,50 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class AdminController {
   private final NatureApi nature;
   private final KnowledgeApi knowledge;
+  private final org.springframework.jdbc.core.JdbcTemplate db;
 
-  public AdminController(NatureApi nature, KnowledgeApi knowledge) {
+  public AdminController(NatureApi nature, KnowledgeApi knowledge,
+      org.springframework.jdbc.core.JdbcTemplate db) {
     this.nature = nature;
     this.knowledge = knowledge;
+    this.db = db;
   }
 
-  /** 概览：统计卡片 + 状态分布 + 近 7 天趋势 + 点位地图 + 最近记录与操作日志。 */
+  /** 概览：统计卡片 + 状态分布 + 近 7 天趋势 + 作业区地图（点击联动）+ 最近记录与操作日志。 */
   @GetMapping("/admin")
-  public String admin(HttpServletRequest request, Model model) {
+  public String admin(HttpServletRequest request,
+      @RequestParam(defaultValue = "") String area, Model model) {
     Accounts.require(request, "ADMIN");
     model.addAttribute("section", "admin");
     Map<String, Object> data = nature.admin(request);
     model.addAttribute("data", data);
     model.addAttribute("applies", nature.applies(request));
     prepareCharts(data, model);
+    // 点击地图中的作业区 → 联动展示该作业区的任务、点位与统计
+    String areaId = Accounts.text(area, 50);
+    if (!areaId.isBlank()) {
+      List<Map<String, Object>> areaRows =
+          db.queryForList("select * from work_area where id=? and deleted=false", areaId);
+      if (!areaRows.isEmpty()) {
+        model.addAttribute("filterArea", areaRows.get(0));
+        model.addAttribute("areaTasks", db.queryForList(
+            "select t.id,t.title,t.state_code,t.task_mode,a.display_name as worker,"
+                + " date_format(t.created_at,'%Y-%m-%d %H:%i') as created"
+                + " from field_task t left join account a on a.id=t.worker_id"
+                + " where t.area_id=? and t.deleted=false order by t.created_at desc", areaId));
+        model.addAttribute("areaPointCount", db.queryForObject(
+            "select count(*) from field_point p join field_task t on t.id=p.task_id"
+                + " where t.area_id=? and t.deleted=false", Integer.class, areaId));
+        model.addAttribute("areaVisitCount", db.queryForObject(
+            "select count(*) from field_visit v join field_point p on p.id=v.point_id"
+                + " join field_task t on t.id=p.task_id where t.area_id=? and t.deleted=false",
+            Integer.class, areaId));
+      }
+    }
     return "admin";
   }
 
-  /** 服务端算好 SVG 图表的坐标：近 7 天折线图 + 点位地图（课程风格，不引图表库）。 */
+  /** 服务端算好 SVG 图表的坐标：近 7 天折线图 + 作业区地图（课程风格，不引图表库）。 */
   @SuppressWarnings("unchecked")
   private void prepareCharts(Map<String, Object> data, Model model) {
     List<Map<String, Object>> trend = (List<Map<String, Object>>) data.get("trend");
@@ -59,36 +87,123 @@ public class AdminController {
       model.addAttribute("trendPts", pts);
       model.addAttribute("trendMax", maxQty);
     }
+    // 地图：先把所有作业区边界解析成坐标点，和任务点位一起算投影范围
     List<Map<String, Object>> points = (List<Map<String, Object>>) data.get("points");
-    if (points != null && !points.isEmpty()) {
-      double minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-      for (Map<String, Object> p : points) {
-        double lat = ((Number) p.get("lat")).doubleValue();
-        double lng = ((Number) p.get("lng")).doubleValue();
-        minLat = Math.min(minLat, lat);
-        maxLat = Math.max(maxLat, lat);
-        minLng = Math.min(minLng, lng);
-        maxLng = Math.max(maxLng, lng);
+    List<Map<String, Object>> areaShapes = (List<Map<String, Object>>) data.get("areaShapes");
+    List<double[]> rawLatLng = new ArrayList<>();
+    for (Map<String, Object> p : points) {
+      rawLatLng.add(new double[] {((Number) p.get("lat")).doubleValue(), ((Number) p.get("lng")).doubleValue()});
+    }
+    List<Map<String, Object>> drawnAreas = new ArrayList<>();
+    if (areaShapes != null) {
+      for (Map<String, Object> shape : areaShapes) {
+        List<double[]> corners = boundaryCorners(shape);
+        for (double[] c : corners) {
+          rawLatLng.add(c);
+        }
+        Map<String, Object> area = new LinkedHashMap<>();
+        area.put("id", shape.get("id"));
+        area.put("name", shape.get("name"));
+        area.put("corners", corners);
+        drawnAreas.add(area);
       }
-      // 教学坐标很密集，给地图加一点缓冲，避免全部重叠在一点
+    }
+    if (!rawLatLng.isEmpty()) {
+      double minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      for (double[] c : rawLatLng) {
+        minLat = Math.min(minLat, c[0]);
+        maxLat = Math.max(maxLat, c[0]);
+        minLng = Math.min(minLng, c[1]);
+        maxLng = Math.max(maxLng, c[1]);
+      }
       double pad = 0.0008;
       minLat -= pad; maxLat += pad; minLng -= pad; maxLng += pad;
       double rangeLat = Math.max(maxLat - minLat, 0.0001);
       double rangeLng = Math.max(maxLng - minLng, 0.0001);
       double w = 700, h = 340, margin = 46;
+      for (Map<String, Object> area : drawnAreas) {
+        StringBuilder sb = new StringBuilder();
+        double sumLat = 0, sumLng = 0;
+        for (double[] c : (List<double[]>) area.get("corners")) {
+          double[] xy = project(c[0], c[1], minLat, maxLat, minLng, maxLng, w, h, margin);
+          sb.append(Math.round(xy[0])).append(",").append(Math.round(xy[1])).append(" ");
+          sumLat += c[0];
+          sumLng += c[1];
+        }
+        area.put("polygon", sb.toString().strip());
+        // 名称标签放在边界中心
+        double[] xy =
+            project(
+                sumLat / ((List<double[]>) area.get("corners")).size(),
+                sumLng / ((List<double[]>) area.get("corners")).size(),
+                minLat, maxLat, minLng, maxLng, w, h, margin);
+        area.put("labelX", Math.round(xy[0]));
+        area.put("labelY", Math.round(xy[1]));
+      }
       for (Map<String, Object> p : points) {
-        double lat = ((Number) p.get("lat")).doubleValue();
-        double lng = ((Number) p.get("lng")).doubleValue();
-        p.put("mx", Math.round(margin + (lng - minLng) / rangeLng * (w - margin * 2)));
-        p.put("my", Math.round(margin + (maxLat - lat) / rangeLat * (h - margin * 2)));
+        double[] xy =
+            project(
+                ((Number) p.get("lat")).doubleValue(),
+                ((Number) p.get("lng")).doubleValue(),
+                minLat, maxLat, minLng, maxLng, w, h, margin);
+        p.put("mx", Math.round(xy[0]));
+        p.put("my", Math.round(xy[1]));
         String result = p.get("result_code") == null ? "NONE" : String.valueOf(p.get("result_code"));
         p.put("color",
             "VERIFIED".equals(result) ? "#2a5c3d"
                 : "APPROVED".equals(result) ? "#305847"
                 : "EXCEPTION".equals(result) ? "#a04a2f" : "#9aa8a0");
       }
-      model.addAttribute("mapPoints", points);
     }
+    model.addAttribute("mapAreas", drawnAreas);
+    model.addAttribute("mapPoints", points);
+  }
+
+  /** 经纬度投影到 SVG 画布坐标：先按整体范围归一化，再乘画布宽高。 */
+  private static double[] project(double lat, double lng,
+      double minLat, double maxLat, double minLng, double maxLng,
+      double w, double h, double margin) {
+    double rangeLat = Math.max(maxLat - minLat, 0.0001);
+    double rangeLng = Math.max(maxLng - minLng, 0.0001);
+    double x = margin + (lng - minLng) / rangeLng * (w - margin * 2);
+    double y = margin + (maxLat - lat) / rangeLat * (h - margin * 2);
+    return new double[] {x, y};
+  }
+
+  /** 把作业区边界 JSON 转成顶点列表（矩形 4 点、圆形近似 24 边形、多边形原样）。 */
+  private List<double[]> boundaryCorners(Map<String, Object> shape) {
+    List<double[]> corners = new ArrayList<>();
+    try {
+      JsonNode b = new ObjectMapper().readTree((String) shape.get("boundary_json"));
+      String type = b.path("type").asText("");
+      if ("rect".equals(type)) {
+        double lat1 = b.path("lat1").asDouble();
+        double lng1 = b.path("lng1").asDouble();
+        double lat2 = b.path("lat2").asDouble();
+        double lng2 = b.path("lng2").asDouble();
+        corners.add(new double[] {lat1, lng1});
+        corners.add(new double[] {lat1, lng2});
+        corners.add(new double[] {lat2, lng2});
+        corners.add(new double[] {lat2, lng1});
+      } else if ("circle".equals(type)) {
+        double clat = ((Number) shape.get("center_lat")).doubleValue();
+        double clng = ((Number) shape.get("center_lng")).doubleValue();
+        double radius = b.path("radius").asDouble();
+        double dLat = radius / 111000.0;
+        double dLng = radius / (111000.0 * Math.cos(Math.toRadians(clat)));
+        for (int i = 0; i < 24; i++) {
+          double angle = 2 * Math.PI * i / 24;
+          corners.add(new double[] {clat + dLat * Math.sin(angle), clng + dLng * Math.cos(angle)});
+        }
+      } else if ("polygon".equals(type)) {
+        for (JsonNode v : b.path("vertices")) {
+          corners.add(new double[] {v.path("lat").asDouble(), v.path("lng").asDouble()});
+        }
+      }
+    } catch (Exception ignore) {
+      // 边界解析失败就跳过这个作业区
+    }
+    return corners;
   }
 
   /** 账号管理：搜索 + 分页 + 停用恢复 + 重置密码 + 批量删除。 */

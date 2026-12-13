@@ -456,7 +456,7 @@ public class CommunityService {
         """);
   }
 
-  /** 管理员分派：OPEN/ASSIGNED → 指定专家。 */
+  /** 管理员分派：OPEN/ASSIGNED → 指定专家（进入“待接收”）。 */
   @Transactional
   @Audited("分派专家问题")
   public void assign(String id, Map<String, Object> b) {
@@ -479,7 +479,72 @@ public class CommunityService {
     notify(expertId, id, "管理员给你分派了一个专家问题：" + titleOfQuestion(id));
   }
 
-  /** 专家答复：ASSIGNED/REPLIED → REPLIED，通知提问人。 */
+  /** 专家接受分派：ASSIGNED（待接收）→ ACCEPTED（处理中）。 */
+  @Transactional
+  @Audited("接受专家问题")
+  public void accept(Accounts.Actor actor, String id) {
+    int n = db.update(
+        "update expert_question set state_code='ACCEPTED'"
+            + " where id=? and expert_id=? and state_code='ASSIGNED' and deleted=false",
+        id, actor.getId());
+    if (n != 1) {
+      throw Accounts.conflict("只能接受分派给自己的问题");
+    }
+    notify(askerId(id), id, "专家已受理你的问题：" + titleOfQuestion(id));
+  }
+
+  /** 专家拒绝分派：ASSIGNED（待接收）→ 回到 OPEN（待分配），管理员重新分派。 */
+  @Transactional
+  @Audited("拒收专家问题")
+  public void rejectQuestion(Accounts.Actor actor, String id, Map<String, Object> b) {
+    String why = required(b.get("note"), 400, "请填写拒收原因");
+    int n = db.update(
+        "update expert_question set state_code='OPEN',expert_id=null"
+            + " where id=? and expert_id=? and state_code='ASSIGNED' and deleted=false",
+        id, actor.getId());
+    if (n != 1) {
+      throw Accounts.conflict("只能拒收分派给自己的问题");
+    }
+    db.update("insert into expert_reply(question_id,author_id,body) values(?,?,?)",
+        id, actor.getId(), "（专家拒收）" + why);
+    notify(askerId(id), id, "专家暂时无法受理，管理员将重新分派：" + titleOfQuestion(id));
+  }
+
+  /** 专家要求补充材料：ACCEPTED（处理中）→ WAIT_SUPP（待补充）。 */
+  @Transactional
+  @Audited("要求补充材料")
+  public void requestSupplement(Accounts.Actor actor, String id, Map<String, Object> b) {
+    String body = required(b.get("body"), 2000, "请说明需要补充什么材料");
+    int n = db.update(
+        "update expert_question set state_code='WAIT_SUPP'"
+            + " where id=? and expert_id=? and state_code='ACCEPTED' and deleted=false",
+        id, actor.getId());
+    if (n != 1) {
+      throw Accounts.conflict("当前状态不能要求补充材料");
+    }
+    db.update("insert into expert_reply(question_id,author_id,body) values(?,?,?)",
+        id, actor.getId(), "（需要补充材料）" + body);
+    notify(askerId(id), id, "专家请你补充材料：" + titleOfQuestion(id));
+  }
+
+  /** 提问人补充材料：WAIT_SUPP（待补充）→ ACCEPTED（处理中），补充内容作为一条答复记录。 */
+  @Transactional
+  @Audited("补充问题材料")
+  public void supplement(Accounts.Actor actor, String id, Map<String, Object> b) {
+    String body = required(b.get("body"), 2000, "请填写补充内容");
+    int n = db.update(
+        "update expert_question set state_code='ACCEPTED'"
+            + " where id=? and asker_id=? and state_code='WAIT_SUPP' and deleted=false",
+        id, actor.getId());
+    if (n != 1) {
+      throw Accounts.conflict("当前状态不需要补充材料");
+    }
+    db.update("insert into expert_reply(question_id,author_id,body) values(?,?,?)",
+        id, actor.getId(), "（提问人补充）" + body);
+    notify(askerId(id), id, "已收到补充材料：" + titleOfQuestion(id));
+  }
+
+  /** 专家答复：ACCEPTED（处理中）→ REPLIED（已答复），通知提问人。 */
   @Transactional
   @Audited("答复专家问题")
   public void reply(
@@ -487,7 +552,7 @@ public class CommunityService {
     String body = required(b.get("body"), 2000, "请填写答复内容");
     int n = db.update("""
         update expert_question set state_code='REPLIED'
-        where id=? and expert_id=? and state_code in ('ASSIGNED','REPLIED') and deleted=false
+        where id=? and expert_id=? and state_code in ('ACCEPTED','REPLIED') and deleted=false
         """, id, actor.getId());
     if (n != 1) {
       throw denied();

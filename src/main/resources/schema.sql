@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS account (
   id VARCHAR(50) PRIMARY KEY, username VARCHAR(50) NOT NULL UNIQUE, display_name VARCHAR(80) NOT NULL,
   password_hash VARCHAR(240) NOT NULL, role_code VARCHAR(20) NOT NULL, org_code VARCHAR(50) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  disabled BOOLEAN NOT NULL DEFAULT FALSE, deleted BOOLEAN NOT NULL DEFAULT FALSE
+  disabled BOOLEAN NOT NULL DEFAULT FALSE, deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  security_question VARCHAR(100), security_answer VARCHAR(100)
 );
 
 CREATE TABLE IF NOT EXISTS species (
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS field_task (
   deleted BOOLEAN NOT NULL DEFAULT FALSE,
   task_mode VARCHAR(10) NOT NULL DEFAULT 'GROUND',
   area_id VARCHAR(50),
+  sub_area_id VARCHAR(50),
   INDEX idx_field_org (org_code, created_at), INDEX idx_field_area (area_id)
 );
 
@@ -122,6 +124,15 @@ CREATE TABLE IF NOT EXISTS work_area (
   state_code VARCHAR(20) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted BOOLEAN NOT NULL DEFAULT FALSE,
   INDEX idx_area_org (org_code, deleted)
+);
+
+-- 作业区分区（任务书 7(4)）：作业区内按生境或工作安排划分，边界必须完全在父作业区内
+CREATE TABLE IF NOT EXISTS work_sub_area (
+  id VARCHAR(50) PRIMARY KEY, area_id VARCHAR(50) NOT NULL, name VARCHAR(100) NOT NULL,
+  habitat VARCHAR(200), boundary_json VARCHAR(1000) NOT NULL,
+  state_code VARCHAR(20) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  INDEX idx_sub_area_parent (area_id, deleted)
 );
 
 -- 智能问答（岳家齐）：问答历史，mode 记录匹配方式（KEYWORD/OUT_OF_SCOPE）

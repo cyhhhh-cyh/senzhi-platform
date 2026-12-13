@@ -42,19 +42,22 @@ public class FieldController {
     return "field";
   }
 
-  /** 发布任务表单页。 */
+  /** 发布任务表单页（带作业区与分区下拉框）。 */
   @GetMapping("/field/new")
   public String newTask(HttpServletRequest request, Model model) {
     Accounts.require(request, "MANAGER", "ADMIN");
     model.addAttribute("section", "field");
+    model.addAttribute("areas", field.areas(request));
+    model.addAttribute("subs", field.subAreas(request, ""));
     return "field-new";
   }
 
-  /** 新建作业区表单页。 */
+  /** 新建作业区表单页（含分区新建区）。 */
   @GetMapping("/field/area")
   public String newArea(HttpServletRequest request, Model model) {
     Accounts.require(request, "MANAGER", "ADMIN");
     model.addAttribute("section", "field");
+    model.addAttribute("areas", field.areas(request));
     return "field-area";
   }
 
@@ -75,16 +78,22 @@ public class FieldController {
     model.addAttribute(
         "states",
         Map.of(
-            "ASSIGNED", "待接单", "ACTIVE", "进行中", "SUBMITTED", "待验收", "DONE", "已验收", "RETURNED", "已退回"));
+            "ASSIGNED", "待接单", "ACTIVE", "进行中", "SUBMITTED", "待验收", "DONE", "已验收",
+            "RETURNED", "已退回", "REJECTED", "已拒收", "CANCELLED", "已取消"));
+    // 只有带队人/管理员需要队员名单（重新分派下拉框）
+    if (actor != null && !"RANGER".equals(actor.getRole())) {
+      model.addAttribute("rangers", field.taskRangers(request, id));
+    }
     return "field-task";
   }
 
   /** 发布走查任务：计划点按“名称,纬度,经度,半径米”每行一个。 */
   @PostMapping("/field/tasks")
   public String create(HttpServletRequest request, @RequestParam String title,
-      @RequestParam String area, @RequestParam String taskMode,
+      @RequestParam(defaultValue = "") String area, @RequestParam String taskMode,
       @RequestParam(defaultValue = "") String note, @RequestParam String points,
-      RedirectAttributes redirect) {
+      @RequestParam(defaultValue = "") String areaId,
+      @RequestParam(defaultValue = "") String subAreaId, RedirectAttributes redirect) {
     List<Map<String, Object>> planPoints = new ArrayList<>();
     for (String line : points.split("\\R")) {
       String[] parts = line.strip().split(",");
@@ -104,6 +113,8 @@ public class FieldController {
     plan.put("note", note);
     plan.put("taskMode", taskMode);
     plan.put("points", planPoints);
+    plan.put("areaId", areaId);
+    plan.put("subAreaId", subAreaId);
     Map<String, String> out = field.create(request, json.convertValue(plan, FieldApi.Plan.class));
     redirect.addFlashAttribute("flash", "任务已发布并分派给本单位队员。");
     return "redirect:/field/tasks/" + out.get("id");
@@ -226,6 +237,71 @@ public class FieldController {
     Map<String, Object> out = field.archiveAreas(request, Map.of("ids", ids == null ? List.of() : ids));
     redirect.addFlashAttribute(
         "flash", "已归档 " + out.get("okCount") + " 个，失败 " + out.get("failCount") + " 个。");
+    return "redirect:/field";
+  }
+
+  /** 带队人取消任务（未开始执行才可取消）。 */
+  @PostMapping("/field/tasks/{id}/cancel")
+  public String cancel(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String note, RedirectAttributes redirect) {
+    field.cancel(request, id, Map.of("note", note));
+    redirect.addFlashAttribute("flash", "任务已取消。");
+    return "redirect:/field/tasks/" + id;
+  }
+
+  /** 队员拒收任务。 */
+  @PostMapping("/field/tasks/{id}/reject")
+  public String reject(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String note, RedirectAttributes redirect) {
+    field.reject(request, id, Map.of("note", note));
+    redirect.addFlashAttribute("flash", "已拒收任务，等待带队人重新分派。");
+    return "redirect:/field/tasks/" + id;
+  }
+
+  /** 带队人重新分派被拒收的任务。 */
+  @PostMapping("/field/tasks/{id}/reassign")
+  public String reassign(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String workerId, RedirectAttributes redirect) {
+    field.reassign(request, id, Map.of("workerId", workerId));
+    redirect.addFlashAttribute("flash", "任务已重新分派。");
+    return "redirect:/field/tasks/" + id;
+  }
+
+  /** 新建作业区分区（边界必须在父作业区内）。 */
+  @PostMapping("/field/subareas")
+  public String createSubArea(HttpServletRequest request, @RequestParam String name,
+      @RequestParam String areaId, @RequestParam String type,
+      @RequestParam(defaultValue = "") String lat1, @RequestParam(defaultValue = "") String lng1,
+      @RequestParam(defaultValue = "") String lat2, @RequestParam(defaultValue = "") String lng2,
+      @RequestParam(defaultValue = "") String vertices, RedirectAttributes redirect) {
+    Map<String, Object> boundary = new LinkedHashMap<>();
+    boundary.put("type", type);
+    if ("rect".equals(type)) {
+      boundary.put("lat1", Double.parseDouble(lat1));
+      boundary.put("lng1", Double.parseDouble(lng1));
+      boundary.put("lat2", Double.parseDouble(lat2));
+      boundary.put("lng2", Double.parseDouble(lng2));
+    } else {
+      List<Map<String, Double>> vs = new ArrayList<>();
+      for (String line : vertices.split("\\R")) {
+        String[] parts = line.strip().split(",");
+        if (parts.length == 2) {
+          vs.add(Map.of("lat", Double.parseDouble(parts[0].strip()),
+              "lng", Double.parseDouble(parts[1].strip())));
+        }
+      }
+      boundary.put("vertices", vs);
+    }
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("name", name);
+    form.put("areaId", areaId);
+    try {
+      form.put("boundary", json.writeValueAsString(boundary));
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+    field.createSubArea(request, json.convertValue(form, FieldApi.AreaSubForm.class));
+    redirect.addFlashAttribute("flash", "分区已建档。");
     return "redirect:/field";
   }
 

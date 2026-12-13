@@ -144,6 +144,33 @@ public class CommunityApi {
     return Map.of("ok", true);
   }
 
+  @PostMapping("/questions/{id}/accept")
+  public Map<String, Boolean> accept(HttpServletRequest request, @PathVariable String id) {
+    community.accept(require(request, "EXPERT"), id);
+    return Map.of("ok", true);
+  }
+
+  @PostMapping("/questions/{id}/reject")
+  public Map<String, Boolean> reject(HttpServletRequest request, @PathVariable String id,
+      @RequestBody Map<String, Object> body) {
+    community.rejectQuestion(require(request, "EXPERT"), id, body);
+    return Map.of("ok", true);
+  }
+
+  @PostMapping("/questions/{id}/more")
+  public Map<String, Boolean> more(HttpServletRequest request, @PathVariable String id,
+      @RequestBody Map<String, Object> body) {
+    community.requestSupplement(require(request, "EXPERT"), id, body);
+    return Map.of("ok", true);
+  }
+
+  @PostMapping("/questions/{id}/supplement")
+  public Map<String, Boolean> supplement(HttpServletRequest request, @PathVariable String id,
+      @RequestBody Map<String, Object> body) {
+    community.supplement(require(request), id, body);
+    return Map.of("ok", true);
+  }
+
   @PostMapping("/questions/{id}/close")
   public Map<String, Boolean> close(HttpServletRequest request, @PathVariable String id,
       @RequestBody Map<String, Object> body) {

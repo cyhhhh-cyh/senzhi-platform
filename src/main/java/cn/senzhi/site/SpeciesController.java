@@ -21,10 +21,13 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class SpeciesController {
   private final NatureApi nature;
   private final KnowledgeApi knowledge;
+  private final org.springframework.jdbc.core.JdbcTemplate db;
 
-  public SpeciesController(NatureApi nature, KnowledgeApi knowledge) {
+  public SpeciesController(NatureApi nature, KnowledgeApi knowledge,
+      org.springframework.jdbc.core.JdbcTemplate db) {
     this.nature = nature;
     this.knowledge = knowledge;
+    this.db = db;
   }
 
   /** 图鉴列表：关键词 + 类别筛选 + 分页。 */
@@ -43,18 +46,29 @@ public class SpeciesController {
     return "species";
   }
 
-  /** 物种详情：档案 + 该物种样本 + 收藏状态。 */
+  /** 物种详情：档案 + 分类路径 + 该物种样本 + 经审核观察记录 + 收藏状态。 */
   @GetMapping("/species/{id}")
   public String detail(HttpServletRequest request, @PathVariable String id, Model model) {
     model.addAttribute("section", "species");
     Map<String, Object> item = nature.speciesOne(id);
     model.addAttribute("sp", item);
+    // 完整分类路径：从种级节点沿父链走到根，例如 植物界 > 种子植物门 > ... > 银杏
+    model.addAttribute("taxonPath", taxonPathOf(item));
     Accounts.Actor actor = Accounts.current(request);
     List<Map<String, Object>> samples = (List<Map<String, Object>>) knowledge.samples(id, "", 0).get("items");
     for (Map<String, Object> sample : samples) {
       sample.put("has_file", Accounts.truthy(sample.get("has_file")));
     }
     model.addAttribute("samples", samples);
+    // 经审核的观察记录：专家确认过（conclusion_id 指向本物种）的记录，按时间倒序
+    model.addAttribute(
+        "reviewedObservations",
+        db.queryForList(
+            "select o.id,o.note,a.display_name as owner_name,"
+                + " date_format(o.updated_at,'%Y-%m-%d') as done_date"
+                + " from observation o join account a on a.id=o.owner_id"
+                + " where o.conclusion_id=? and o.deleted=false order by o.updated_at desc limit 5",
+            id));
     if (actor != null) {
       boolean fav = false;
       for (Map<String, Object> f : nature.favorites(request)) {
@@ -66,6 +80,23 @@ public class SpeciesController {
       model.addAttribute("favorited", fav);
     }
     return "species-detail";
+  }
+
+  /** 沿 taxon 表父链逐级向上，拼出“界 > 门 > 纲 … > 种”的路径。 */
+  private List<Map<String, Object>> taxonPathOf(Map<String, Object> species) {
+    List<Map<String, Object>> path = new java.util.ArrayList<>();
+    String cur = (String) species.get("taxon_id");
+    int guard = 0;
+    while (cur != null && guard++ < 12) {
+      List<Map<String, Object>> rows =
+          db.queryForList("select id,parent_id,name,latin,rank_code from taxon where id=?", cur);
+      if (rows.isEmpty()) {
+        break;
+      }
+      path.add(0, rows.get(0)); // 从下往上查，头插保证“根在最前”
+      cur = (String) rows.get(0).get("parent_id");
+    }
+    return path;
   }
 
   /** 收藏 / 取消收藏（表单 POST）。 */

@@ -73,6 +73,38 @@ public class QuestionController {
     return "redirect:/community/questions/" + id;
   }
 
+  @PostMapping("/{id}/accept")
+  public String accept(HttpServletRequest request, @PathVariable String id,
+      RedirectAttributes redirect) {
+    community.accept(require(request, "EXPERT"), id);
+    redirect.addFlashAttribute("message", "已受理该问题，进入处理中。");
+    return "redirect:/community/questions/" + id;
+  }
+
+  @PostMapping("/{id}/reject")
+  public String reject(HttpServletRequest request, @PathVariable String id,
+      @RequestParam(defaultValue = "") String note, RedirectAttributes redirect) {
+    community.rejectQuestion(require(request, "EXPERT"), id, Map.of("note", note));
+    redirect.addFlashAttribute("message", "已拒收，等待管理员重新分派。");
+    return "redirect:/community/questions/" + id;
+  }
+
+  @PostMapping("/{id}/more")
+  public String more(HttpServletRequest request, @PathVariable String id,
+      @RequestParam(defaultValue = "") String body, RedirectAttributes redirect) {
+    community.requestSupplement(require(request, "EXPERT"), id, Map.of("body", body));
+    redirect.addFlashAttribute("message", "已请提问人补充材料。");
+    return "redirect:/community/questions/" + id;
+  }
+
+  @PostMapping("/{id}/supplement")
+  public String supplement(HttpServletRequest request, @PathVariable String id,
+      @RequestParam(defaultValue = "") String body, RedirectAttributes redirect) {
+    community.supplement(require(request), id, Map.of("body", body));
+    redirect.addFlashAttribute("message", "补充材料已提交。");
+    return "redirect:/community/questions/" + id;
+  }
+
   @PostMapping("/{id}/close")
   public String close(HttpServletRequest request, @PathVariable String id,
       @RequestParam(defaultValue = "false") boolean publicFlag, RedirectAttributes redirect) {

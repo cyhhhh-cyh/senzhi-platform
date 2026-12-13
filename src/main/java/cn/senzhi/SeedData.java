@@ -34,22 +34,33 @@ public class SeedData implements ApplicationRunner {
     seedAccounts();
     seedSpecies();
     seedTaxon();
+    seedAreas();
     seedTasks();
+    seedVisit();
+    seedObservations();
     seedKnowledge();
     seedPosts();
     seedQuestions();
     seedSamples();
   }
 
-  /** 演示账号（密码都是 SenZhi2026!，PBKDF2 哈希后入库）。 */
+  /**
+   * 演示账号（密码都是 SenZhi2026!，PBKDF2 哈希后入库）。
+   * 任务书要求至少两个测试单位并配置齐全各角色：campus（教学单位）与 wetland（湿地单位），
+   * 管理员分两类：admin 是超级管理员，sysadmin 是系统管理员（课程内共用 ADMIN 角色、职责在注释与文档区分）。
+   */
   private void seedAccounts() {
     String[][] users = {
       {"observer", "林同学", "OBSERVER", "public"},
       {"expert", "周老师", "EXPERT", "campus"},
       {"ranger", "陈队员", "RANGER", "campus"},
       {"manager", "何老师", "MANAGER", "campus"},
-      {"admin", "演示管理员", "ADMIN", "campus"},
-      {"ranger2", "湿地队员", "RANGER", "wetland"}
+      {"admin", "超级管理员", "ADMIN", "campus"},
+      {"sysadmin", "系统管理员", "ADMIN", "campus"},
+      {"observer2", "湿地同学", "OBSERVER", "wetland"},
+      {"expert2", "湿地专家", "EXPERT", "wetland"},
+      {"ranger2", "湿地队员", "RANGER", "wetland"},
+      {"manager2", "湿地带队人", "MANAGER", "wetland"}
     };
     for (String[] u : users) {
       int count = db.queryForObject("select count(*) from account where id=?", Integer.class, u[0]);
@@ -139,42 +150,180 @@ public class SeedData implements ApplicationRunner {
     }
   }
 
-  /** 两个示例走查任务（教学坐标）。 */
-  private void seedTasks() {
-    if (db.queryForObject("select count(*) from field_task where id='campus-walk'", Integer.class)
-        == 0) {
-      db.update(
-          "insert into"
-              + " field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code)"
-              + " values(?,?,?,?,?,?,?,?)",
-          "campus-walk",
-          "校园林地两点走查",
-          "教学示范区",
-          "campus",
-          "manager",
-          "ranger",
-          "到两个计划点各拍一张照片，记录看到的植物或鸟类。内置点位为构造的教学坐标。",
-          "ASSIGNED");
-      insertPoint("walk-a", "campus-walk", 1, "林缘入口", 40.00140, 116.33840, 80);
-      insertPoint("walk-b", "campus-walk", 2, "水岸步道", 40.00210, 116.33930, 80);
+  /**
+   * 作业区与分区（任务书 7(3)(4)）：3 个有边界的作业区，
+   * 其中“林地样区”划分 2 个分区（西区林缘 / 东区水岸）。
+   * 边界都是构造的教学坐标，矩形存对角点、圆形存圆心半径、多边形存闭合顶点。
+   */
+  private void seedAreas() {
+    if (db.queryForObject("select count(*) from work_area", Integer.class) > 0) {
+      return;
     }
-    if (db.queryForObject("select count(*) from field_task where id='campus-bird'", Integer.class)
-        == 0) {
+    insertArea("area-forest", "林地样区", "campus", "manager", "针阔混交林与林缘草地",
+        40.00200, 116.33875,
+        "{\"type\":\"rect\",\"lat1\":40.0005,\"lng1\":116.3375,\"lat2\":40.0035,\"lng2\":116.3400}");
+    insertArea("area-bird", "观鸟教学区", "campus", "manager", "林间步道与观鸟台",
+        40.00170, 116.34020,
+        "{\"type\":\"polygon\",\"vertices\":[{\"lat\":40.0006,\"lng\":116.3388},{\"lat\":40.0006,\"lng\":116.3416},{\"lat\":40.0028,\"lng\":116.3416},{\"lat\":40.0028,\"lng\":116.3396},{\"lat\":40.0016,\"lng\":116.3388},{\"lat\":40.0006,\"lng\":116.3388}]}");
+    insertArea("area-wetland", "湿地样区", "wetland", "manager2", "浅水湿地与芦苇荡",
+        40.00300, 116.34200,
+        "{\"type\":\"circle\",\"radius\":500}");
+    // 林地样区的两个分区（矩形，都在父作业区内）
+    insertSubArea("sub-west", "area-forest", "西区林缘",
+        "{\"type\":\"rect\",\"lat1\":40.0010,\"lng1\":116.3378,\"lat2\":40.0018,\"lng2\":116.3390}");
+    insertSubArea("sub-east", "area-forest", "东区水岸",
+        "{\"type\":\"rect\",\"lat1\":40.0018,\"lng1\":116.3386,\"lat2\":40.0026,\"lng2\":116.3398}");
+  }
+
+  private void insertArea(String id, String name, String org, String manager, String habitat,
+      double centerLat, double centerLng, String boundary) {
+    db.update(
+        "insert into work_area(id,name,org_code,manager_id,habitat,center_lat,center_lng,boundary_json,state_code)"
+            + " values(?,?,?,?,?,?,?,?,'ACTIVE')",
+        id, name, org, manager, habitat, centerLat, centerLng, boundary);
+  }
+
+  private void insertSubArea(String id, String areaId, String name, String boundary) {
+    db.update(
+        "insert into work_sub_area(id,area_id,name,boundary_json,state_code)"
+            + " values(?,?,?,?,'ACTIVE')",
+        id, areaId, name, boundary);
+  }
+
+  /**
+   * 示例走查任务（任务书要求至少 4 项区内任务、地面与无人机各不少于 1 项、合计 12 个计划点）。
+   * 全部关联作业区（area_id），点位都在作业区边界内；无人机任务另含一条架次记录。
+   */
+  private void seedTasks() {
+    if (db.queryForObject("select count(*) from field_task", Integer.class) > 0) {
+      return;
+    }
+    // 1. 地面走查（林地样区整个作业区，2 个点）
+    db.update(
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id)"
+            + " values(?,?,?,?,?,?,?,?,?,?)",
+        "campus-walk", "校园林地两点走查", "林地样区", "campus", "manager", "ranger",
+        "到两个计划点各拍一张照片，记录看到的植物或鸟类。内置点位为构造的教学坐标。",
+        "ASSIGNED", "GROUND", "area-forest");
+    insertPoint("walk-a", "campus-walk", 1, "林缘入口", 40.00140, 116.33840, 80);
+    insertPoint("walk-b", "campus-walk", 2, "水岸步道", 40.00210, 116.33930, 80);
+    // 2. 地面走查（观鸟教学区，3 个点，进行中且带一条定位例外的采集记录）
+    db.update(
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id)"
+            + " values(?,?,?,?,?,?,?,?,?,?)",
+        "campus-bird", "校园观鸟台三点巡查", "观鸟教学区", "campus", "manager", "ranger",
+        "沿观鸟台、林间步道与湿地栈桥各采集一张生境照片，记录可见鸟类。坐标为构造的教学坐标。",
+        "ACTIVE", "GROUND", "area-bird");
+    insertPoint("bird-a", "campus-bird", 1, "观鸟台东侧", 40.00180, 116.34100, 60);
+    insertPoint("bird-b", "campus-bird", 2, "林间步道", 40.00090, 116.33980, 60);
+    insertPoint("bird-c", "campus-bird", 3, "湿地栈桥", 40.00240, 116.34020, 60);
+    // 3. 无人机巡查（林地样区东区水岸分区，3 个普查点，含一条架次）
+    db.update(
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,sub_area_id)"
+            + " values(?,?,?,?,?,?,?,?,?,?,?)",
+        "campus-drone", "水岸无人机普查", "林地样区", "campus", "manager", "ranger",
+        "用无人机对东区水岸做一遍普查，拍摄岸线植被与水面。坐标为构造的教学坐标。",
+        "ASSIGNED", "DRONE", "area-forest", "sub-east");
+    insertPoint("drone-a", "campus-drone", 1, "普查点A", 40.00200, 116.33900, 100);
+    insertPoint("drone-b", "campus-drone", 2, "普查点B", 40.00220, 116.33920, 100);
+    insertPoint("drone-c", "campus-drone", 3, "普查点C", 40.00240, 116.33950, 100);
+    db.update(
+        "insert into drone_flight(id,task_id,pilot_id,start_time,end_time,note) values(?,?,?,?,?,?)",
+        "seed-flight-1", "campus-drone", "ranger", "2026-12-12 09:10", "2026-12-12 09:35",
+        "教学演示架次：沿普查点航线拍摄岸线植被。");
+    // 4. 湿地单位地面走查（湿地样区，4 个点，已验收完成）
+    db.update(
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id)"
+            + " values(?,?,?,?,?,?,?,?,?,?)",
+        "wetland-walk", "湿地芦苇荡四点巡查", "湿地样区", "wetland", "manager2", "ranger2",
+        "沿芦苇荡四个方向各采集一张生境照片。坐标为构造的教学坐标。",
+        "DONE", "GROUND", "area-wetland");
+    insertPoint("wet-a", "wetland-walk", 1, "北岸", 40.00320, 116.34180, 80);
+    insertPoint("wet-b", "wetland-walk", 2, "东岸", 40.00310, 116.34240, 80);
+    insertPoint("wet-c", "wetland-walk", 3, "南岸", 40.00260, 116.34190, 80);
+    insertPoint("wet-d", "wetland-walk", 4, "西岸", 40.00340, 116.34220, 80);
+  }
+
+  /** 给“观鸟台三点巡查”补一条教学模拟采集（定位例外，等待带队人核验）。 */
+  private void seedVisit() throws Exception {
+    if (db.queryForObject("select count(*) from field_visit", Integer.class) > 0) {
+      return;
+    }
+    db.update(
+        "insert into field_visit(id,point_id,worker_id,lat,lng,accuracy_m,source_type,distance_m,result_code,note,image_data)"
+            + " values(?,?,?,?,?,?,?,?,?,?,?)",
+        "seed-visit-1", "bird-a", "ranger", 40.00180, 116.34100, null, "DEMO", 0.0,
+        "EXCEPTION", "电脑端教学演示：使用标记的教学坐标模拟采集。", readStatic("static/photos/lotus.jpg"));
+    db.update(
+        "insert into field_event(task_id,actor_id,action_name,body) values(?,?,?,?)",
+        "campus-bird", "ranger", "提交点位", "观鸟台东侧 · DEMO · 等待带队人核验");
+  }
+
+  /**
+   * 观察记录种子：20 条（任务书要求不少于 20 条），覆盖“已保存 / 待复核 / 专家已确认”三种状态；
+   * 已确认的记录 conclusion_id 指向物种，供物种详情的“经审核观察记录”展示。
+   */
+  private void seedObservations() throws Exception {
+    if (db.queryForObject("select count(*) from observation", Integer.class) > 0) {
+      return;
+    }
+    List<Map<String, Object>> species =
+        db.queryForList("select id,photo from species where deleted=false");
+    java.util.HashMap<String, byte[]> photos = new java.util.HashMap<>();
+    for (Map<String, Object> s : species) {
+      String path = "static" + s.get("photo");
+      try (java.io.InputStream in = new ClassPathResource(path).getInputStream()) {
+        photos.put((String) s.get("id"), in.readAllBytes());
+      }
+    }
+    // 物种ID, 观察者, 状态（SAVED / PENDING / 物种ID 表示专家已确认）, 说明
+    String[][] rows = {
+      {"ginkgo", "observer", "SAVED", "图书馆东侧银杏大道，扇形叶片金黄，约 30 株，树下有落果。"},
+      {"lotus", "observer", "SAVED", "人工湖西侧浅水区，荷叶已开始枯黄，残存两朵花。"},
+      {"kingfisher", "observer", "SAVED", "人工湖东南角芦苇秆上停留约两分钟，蓝绿色背羽。"},
+      {"bulbul", "observer", "SAVED", "银杏林冠层活动，头顶白斑明显，叫声清脆多变。"},
+      {"magpie", "ranger", "SAVED", "操场边杨树上两只，黑白配色，尾羽长，叫声响。"},
+      {"sparrow", "observer", "SAVED", "食堂后墙边觅食群，约 20 只，取食落下的米粒。"},
+      {"heron", "observer", "SAVED", "湿地浅水区站立，灰白色，脖子呈 S 形，约 70 厘米高。"},
+      {"butterfly", "observer", "SAVED", "花园百日菊上访花，翅白色带黑斑，翅膀开合慢。"},
+      {"dragonfly", "ranger", "SAVED", "水边芦苇上方悬停后快速转向，翅透明带橙色斑。"},
+      {"pine", "observer", "SAVED", "主楼西侧针叶树，树皮鳞片状，球果约 8 厘米。"},
+      {"crape", "observer2", "SAVED", "湿地单位门口两株紫薇，树皮光滑，花期已过。"},
+      {"dove", "observer2", "SAVED", "湿地木栈道边一对斑鸠，后颈珠斑明显，缓步觅食。"},
+      {"swallow", "observer", "PENDING", "湖区上空低飞掠过水面，飞行快速，想请专家确认家燕还是金腰燕。"},
+      {"hoopoe", "observer", "PENDING", "草地觅食，冠羽展开，喙细长下弯，求确认。"},
+      {"mallard", "ranger", "PENDING", "湖面成对游动，雄鸟头部绿色，雌鸟棕麻色，求确认。"},
+      {"woodpecker", "observer", "PENDING", "听到敲击树干的声音，只拍到背影，求专家确认种类。"},
+      {"ginkgo", "observer", "ginkgo", "专家已确认：扇形叶、二叉分枝叶脉，银杏无误。"},
+      {"lotus", "observer", "lotus", "专家已确认：盾状叶、花梗直立，莲（荷花）无误。"},
+      {"kingfisher", "ranger", "kingfisher", "专家已确认：背部蓝色、下体橙色，普通翠鸟。"},
+      {"bulbul", "observer2", "bulbul", "专家已确认：头顶白色枕斑、黄绿色体羽，白头鹎。"}
+    };
+    int i = 1;
+    for (String[] r : rows) {
+      String id = "seed-obs-" + (i++);
+      boolean pending = "PENDING".equals(r[2]);
+      boolean confirmed = !pending && !"SAVED".equals(r[2]);
       db.update(
-          "insert into"
-              + " field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code)"
-              + " values(?,?,?,?,?,?,?,?)",
-          "campus-bird",
-          "校园观鸟台三点巡查",
-          "观鸟教学区",
-          "campus",
-          "manager",
-          "ranger",
-          "沿观鸟台、林间步道与湿地栈桥各采集一张生境照片，记录可见鸟类。坐标为构造的教学坐标。",
-          "ASSIGNED");
-      insertPoint("bird-a", "campus-bird", 1, "观鸟台东侧", 40.00180, 116.34100, 60);
-      insertPoint("bird-b", "campus-bird", 2, "林间步道", 40.00090, 116.33980, 60);
-      insertPoint("bird-c", "campus-bird", 3, "湿地栈桥", 40.00240, 116.34020, 60);
+          "insert into observation(id,owner_id,note,sample_id,image_data,state_code,model_name,uncertain,expert_id,conclusion_id,task_type)"
+              + " values(?,?,?,?,?,?,?,?,?,?,?)",
+          id,
+          r[1],
+          r[3],
+          r[0],
+          photos.get(r[0]),
+          r[2],
+          "CLIP ViT-B/32 本地模型（教学演示）",
+          false,
+          pending ? "expert" : null,
+          confirmed ? r[0] : null,
+          "GENERAL");
+      db.update(
+          "insert into candidate(observation_id,rank_no,species_id,similarity) values(?,?,?,?)",
+          id, 1, r[0], 0.85 + (i % 10) * 0.01);
+      db.update(
+          "insert into review_event(observation_id,actor_id,event_type,body) values(?,?,?,?)",
+          id, r[1], "SAVED", "已保存照片及本地模型的候选");
     }
   }
 
@@ -287,7 +436,9 @@ public class SeedData implements ApplicationRunner {
       {"observer", null, "OPEN", "萤火虫在北方城市还能看到吗？", "读到资料说萤火虫对水质很敏感，想知道北京地区还有没有稳定种群，校园里有可能见到吗？"},
       {"observer", null, "OPEN", "植物标本的叶片怎么压制？", "想做银杏叶标本，夹在书里总是发霉变脆，想请教规范的压制方法。"},
       {"observer", "expert", "REPLIED", "喜鹊和灰喜鹊怎么区分？", "两种鸟都是黑白配色，我总是搞混。求一个快速区分的方法。"},
-      {"observer", "expert", "CLOSED", "戴胜的冠羽什么时候会张开？", "在草地见过戴胜，冠羽有时张开有时收拢，想问是兴奋才张开吗？"}
+      {"observer", "expert", "CLOSED", "戴胜的冠羽什么时候会张开？", "在草地见过戴胜，冠羽有时张开有时收拢，想问是兴奋才张开吗？"},
+      {"observer", "expert", "ACCEPTED", "湿地里的鸭子是野生的吗？", "湖里常年有一群绿头鸭，冬天也不飞走，想知道是野生种群还是人工放养。"},
+      {"observer", "expert", "WAIT_SUPP", "如何拍清楚逆光下的树叶？", "下午拍银杏叶总是发黑，试过手动对焦还是糊，想请专家指点。"}
     };
     int i = 1;
     for (String[] q : qs) {
@@ -308,7 +459,9 @@ public class SeedData implements ApplicationRunner {
       {"seed-question-5", "手机拍鸟先保证三点：把快门速度交给光线好的时段、用屏幕点一下鸟对焦、身体找依托减少晃动。拍清不一定需要长焦，先拍“认得出的特征”，再追求画质。"},
       {"seed-question-6", "推荐三个类型：人工湖及周边湿地（水鸟）、图书馆东侧银杏林与草坪（白头鹎、斑鸠、喜鹊）、食堂后墙边的小树林（麻雀与戴胜）。固定每周同一时段走一圈，就是很好的校园物候样线。"},
       {"seed-question-9", "最简单记两处：喜鹊体型明显更大、翅膀和尾羽带金属蓝绿色光泽、腹部白色；灰喜鹊整体更小、头顶黑色、身体蓝灰色。再看叫声，喜鹊“喳喳”粗响，灰喜鹊细碎。"},
-      {"seed-question-10", "冠羽张开主要和警戒、求偶、觅食兴奋有关，不是固定姿势。观察时可以记录它当时的生境和行为，比如刚落地觅食时常见张开。"}
+      {"seed-question-10", "冠羽张开主要和警戒、求偶、觅食兴奋有关，不是固定姿势。观察时可以记录它当时的生境和行为，比如刚落地觅食时常见张开。"},
+      {"seed-question-11", "（需要补充材料）请换个时间（上午顺光）重新拍一张叶背与叶缘的照片，附上拍摄时间。"},
+      {"seed-question-12", "已受理：先按“顺光 + 点按主体对焦 + 放大 2 倍裁切”的方法拍，拿到新照片再给你判断。"}
     };
     for (String[] rp : replies) {
       db.update(

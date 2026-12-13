@@ -74,13 +74,23 @@
   </section>
 
   <section class="card">
-    <h2>走查点位地图（按任务点位着色，点击进入任务）</h2>
+    <h2>走查地图（作业区边界 + 任务点位，点击作业区联动筛选）</h2>
     <svg viewBox="0 0 700 340" style="width:100%;max-width:700px;background:#fbfdfb;border:1px solid #d7ded7;border-radius:4px">
       <rect x="0" y="0" width="700" height="340" fill="#fbfdfb"/>
+      <c:forEach var="a" items="${mapAreas}">
+        <a href="${ctx}/admin?area=${a.id}" title="${a.name}（点击查看该作业区的任务与统计）">
+          <polygon points="${a.polygon}" fill="#dfeee6" fill-opacity="${filterArea.id == a.id ? '0.7' : '0.35'}"
+                   stroke="#305847" stroke-width="${filterArea.id == a.id ? '3' : '1.5'}"/>
+        </a>
+      </c:forEach>
+      <c:forEach var="a" items="${mapAreas}">
+        <a href="${ctx}/admin?area=${a.id}">
+          <text x="${a.labelX}" y="${a.labelY}" text-anchor="middle" font-size="11" fill="#305847">${a.name}</text>
+        </a>
+      </c:forEach>
       <c:forEach var="p" items="${mapPoints}">
         <a href="${ctx}/field/tasks/${p.task_id}" title="${p.label}（${p.result_code}）">
-          <circle cx="${p.mx}" cy="${p.my}" r="7" fill="${p.color}" stroke="#fff" stroke-width="1.5"/>
-          <text x="${p.mx}" y="${p.my - 10}" text-anchor="middle" font-size="10" fill="#505e54">${p.label}</text>
+          <circle cx="${p.mx}" cy="${p.my}" r="6" fill="${p.color}" stroke="#fff" stroke-width="1.5"/>
         </a>
       </c:forEach>
     </svg>
@@ -91,6 +101,29 @@
       <span class="status" style="background:#e4e8e4">未采集</span>
     </p>
   </section>
+
+  <c:if test="${not empty filterArea}">
+    <section class="card">
+      <h2>作业区筛选视图：${filterArea.name}</h2>
+      <p class="meta">生境：${filterArea.habitat} · 中心 (${filterArea.center_lat}, ${filterArea.center_lng}) ·
+        任务 ${empty areaTasks ? 0 : areaTasks.size()} 项 · 计划点 ${areaPointCount} 个 · 采集 ${areaVisitCount} 次</p>
+      <table class="list">
+        <tr><th>任务</th><th>执行方式</th><th>执行人</th><th>状态</th><th>发布时间</th><th></th></tr>
+        <c:forEach var="t" items="${areaTasks}">
+          <tr>
+            <td>${t.title}</td>
+            <td>${t.task_mode == 'DRONE' ? '无人机巡查' : '地面走查'}</td>
+            <td>${t.worker}</td>
+            <td><span class="status">${t.state_code}</span></td>
+            <td>${t.created}</td>
+            <td><a href="${ctx}/field/tasks/${t.id}">进入任务</a></td>
+          </tr>
+        </c:forEach>
+        <c:if test="${empty areaTasks}"><tr><td colspan="6">这个作业区还没有任务。</td></tr></c:if>
+      </table>
+      <p class="meta"><a href="${ctx}/admin">清除筛选，返回全局概览</a></p>
+    </section>
+  </c:if>
 
   <div class="two-cols">
     <section class="card">
