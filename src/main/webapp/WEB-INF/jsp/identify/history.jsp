@@ -14,6 +14,7 @@
 <body>
 <main>
   <%@ include file="nav.jspf" %>
+  <%-- 个人历史和专家的待复核列表共用这张表。 --%>
   <h1>${expertQueue ? '待复核任务' : '辨识历史'}</h1>
   <section>
     <c:url var="mainPath" value="/"/>
@@ -48,6 +49,7 @@
               </thead>
               <tbody>
                 <c:forEach var="task" items="${tasks}">
+                  <%-- 新任务打开结果页，专家进入复核页，旧知音保留原结果入口。 --%>
                   <c:url var="detail" value="/identify/tasks/${task.id}"/>
                   <c:choose>
                     <c:when test="${expertQueue}">

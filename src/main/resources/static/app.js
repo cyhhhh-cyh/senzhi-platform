@@ -197,6 +197,7 @@ function entries(items, selectable) {
       const thumbnail = o.sound_task_id
         ? '<img alt="" src="/mark.svg">'
         : `<img alt="观察照片" src="/api/observations/${h(o.id)}/photo">`;
+      // 有关联的新版任务就打开 JSP 详情，早期记录继续走原观察页。
       const detail = o.identify_task_id
         ? "/identify/tasks/" + encodeURIComponent(o.identify_task_id) + "/review"
         : "#obs/" + encodeURIComponent(o.id);
@@ -786,6 +787,7 @@ document.addEventListener("click", (e) => {
         accountForm(b.dataset.signup === "true");
         break;
       case "upload": {
+        // 从首页或图鉴点样图时，把物种编号带到新版上传页。
         const sample = b.dataset.id;
         location.assign(sample ? "/identify/upload?sample=" + encodeURIComponent(sample) : "/identify/upload");
         break;

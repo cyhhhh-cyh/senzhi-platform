@@ -40,6 +40,7 @@ public class IdentifyController {
   private final NatureMapper catalog;
   private final PhotoService photos;
 
+  /** Spring 把上传、查询和复核需要用到的对象传进来。 */
   public IdentifyController(IdentifyService identify, IdentifyTaskMapper tasks,
       ObservationService observations, NatureMapper catalog, PhotoService photos) {
     this.identify = identify;
@@ -49,6 +50,7 @@ public class IdentifyController {
     this.photos = photos;
   }
 
+  /** 打开上传页，把登录状态和选中的演示样图交给 JSP。 */
   @GetMapping({"", "/upload"})
   public String uploadPage(HttpServletRequest request, @RequestParam(defaultValue = "") String sample,
       Model model) {
@@ -66,6 +68,7 @@ public class IdentifyController {
     return "identify/upload";
   }
 
+  /** 游客提交照片或样图后，在上传页直接显示识别候选。 */
   @PostMapping("/try")
   public String trial(HttpServletRequest request, @RequestParam(required = false) MultipartFile file,
       @RequestParam(defaultValue = "") String sample, Model model) {
@@ -74,6 +77,7 @@ public class IdentifyController {
     return uploadPage(request, selectedSample, model);
   }
 
+  /** 接收登录用户提交的图片或录音，创建任务后打开结果页。 */
   @PostMapping("/tasks")
   public String upload(HttpServletRequest request, @RequestParam(defaultValue = "") String taskType,
       @RequestParam(required = false) MultipartFile file,
@@ -82,6 +86,7 @@ public class IdentifyController {
     return resultRedirect(id);
   }
 
+  /** 按任务编号查详情，把任务状态和辨识结果交给结果页。 */
   @GetMapping("/tasks/{id}")
   public String result(HttpServletRequest request, @PathVariable String id, Model model) {
     Accounts.Actor actor = require(request);
@@ -93,12 +98,14 @@ public class IdentifyController {
     return "identify/result";
   }
 
+  /** 处理“开始辨识”和“重试辨识”按钮，再回到同一个结果页。 */
   @PostMapping("/tasks/{id}/run")
   public String run(HttpServletRequest request, @PathVariable String id) {
     identify.run(id, require(request));
     return resultRedirect(id);
   }
 
+  /** 返回图片或录音的内容，供结果页和复核页显示或播放。 */
   @GetMapping("/tasks/{id}/media")
   public ResponseEntity<byte[]> media(HttpServletRequest request, @PathVariable String id) {
     IdentifyTask task = identify.detail(id, require(request));
@@ -106,12 +113,14 @@ public class IdentifyController {
         .contentType(MediaType.parseMediaType(task.getMime())).body(identify.media(task));
   }
 
+  /** 把辨识结果保存到“我的观察”，然后打开该记录的复核页。 */
   @PostMapping("/tasks/{id}/save")
   public String save(HttpServletRequest request, @PathVariable String id) {
     identify.saveObservation(id, require(request));
     return "redirect:/identify/tasks/" + id + "/review";
   }
 
+  /** 分页查询当前账号的辨识历史，每页最多显示 20 条。 */
   @GetMapping("/history")
   public String history(HttpServletRequest request, @RequestParam(defaultValue = "0") int offset,
       Model model) {
@@ -120,6 +129,7 @@ public class IdentifyController {
     return listPage(model, actor, tasks.history(actor.getId(), start), start, false);
   }
 
+  /** 接收被勾选的新旧历史记录，把删除数量带回列表页。 */
   @PostMapping("/history/batch-delete")
   public String deleteHistory(HttpServletRequest request,
       @RequestParam(required = false) List<String> taskIds,
@@ -143,6 +153,7 @@ public class IdentifyController {
     return "redirect:/identify/history";
   }
 
+  /** 专家打开待复核列表时，查询分配给自己处理的任务。 */
   @GetMapping("/expert")
   public String expertQueue(HttpServletRequest request, @RequestParam(defaultValue = "0") int offset,
       Model model) {
@@ -151,6 +162,7 @@ public class IdentifyController {
     return listPage(model, actor, tasks.expertQueue(actor.getId(), start), start, true);
   }
 
+  /** 历史和复核队列共用一个 JSP，第 21 条用来判断是否还有下一页。 */
   private String listPage(Model model, Accounts.Actor actor, List<IdentifyTask> rows,
       int offset, boolean expertQueue) {
     model.addAttribute("actor", actor);
@@ -162,6 +174,7 @@ public class IdentifyController {
     return "identify/history";
   }
 
+  /** 找到任务对应的观察记录，并把观察内容和操作者身份交给复核页。 */
   @GetMapping("/tasks/{id}/review")
   public String review(HttpServletRequest request, @PathVariable String id, Model model) {
     Accounts.Actor actor = require(request);
@@ -184,6 +197,7 @@ public class IdentifyController {
     return "identify/review";
   }
 
+  /** 观察者提交复核说明，把这条观察送给专家。 */
   @PostMapping("/tasks/{id}/review/request")
   public String requestReview(HttpServletRequest request, @PathVariable String id,
       @RequestParam(defaultValue = "") String note) {
@@ -193,6 +207,7 @@ public class IdentifyController {
     return "redirect:/identify/tasks/" + id + "/review";
   }
 
+  /** 专家提交确认、要求补材料或暂无法确定等意见。 */
   @PostMapping("/tasks/{id}/review/reply")
   public String reply(HttpServletRequest request, @PathVariable String id,
       @RequestParam String action, @RequestParam(required = false) String species,
@@ -203,6 +218,7 @@ public class IdentifyController {
     return "redirect:/identify/tasks/" + id + "/review";
   }
 
+  /** 观察者提交补充说明和选填照片，供专家继续复核。 */
   @PostMapping("/tasks/{id}/review/supplement")
   public String supplement(HttpServletRequest request, @PathVariable String id,
       @RequestParam String note, @RequestParam(required = false) MultipartFile file) {
@@ -213,6 +229,7 @@ public class IdentifyController {
     return "redirect:/identify/tasks/" + id + "/review";
   }
 
+  /** 根据任务编号查出已保存的观察编号，供复核操作使用。 */
   private String observationId(String taskId, Accounts.Actor actor) {
     String id = identify.detail(taskId, actor).getObservationId();
     if (id == null) {
@@ -221,10 +238,12 @@ public class IdentifyController {
     return id;
   }
 
+  /** 用任务编号拼出结果页的跳转地址。 */
   private String resultRedirect(String id) {
     return "redirect:/identify/tasks/" + id;
   }
 
+  /** 将业务错误的原因和 HTTP 状态码交给 JSP 错误页。 */
   @ExceptionHandler(ResponseStatusException.class)
   public String errorPage(ResponseStatusException error, HttpServletRequest request,
       HttpServletResponse response, Model model) {

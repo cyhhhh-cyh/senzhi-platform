@@ -25,6 +25,7 @@
     </section>
     <section aria-label="任务结果">
       <h2>任务状态 <c:out value="${task.statusName}"/></h2>
+      <%-- 成功后按任务类型展示结果，其余状态显示处理进度和可用操作。 --%>
       <c:choose>
         <c:when test="${task.statusCode == 'SUCCEEDED'}">
           <p><c:out value="${result.model}"/></p>
@@ -71,6 +72,7 @@
               <c:if test="${empty result.candidates}"><p>当前类别没有可显示的候选。</p></c:if>
             </c:otherwise>
           </c:choose>
+          <%-- 已保存的任务有观察详情链接，首次保存由上传者提交。 --%>
           <c:choose>
             <c:when test="${not empty task.observationId}">
               <a href="<c:url value='/identify/tasks/${task.id}/review'/>">查看观察与复核</a>

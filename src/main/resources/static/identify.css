@@ -48,6 +48,7 @@ section h2:first-child {
   text-underline-offset: 3px;
 }
 
+/* 识图和知音在宽屏上占相同宽度。 */
 .upload-forms {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -148,6 +149,7 @@ section h2:first-child {
   margin-bottom: 14px;
 }
 
+/* 窄屏下改成一列，先显示识图，再显示知音。 */
 @media (max-width: 700px) {
   .upload-forms {
     grid-template-columns: 1fr;

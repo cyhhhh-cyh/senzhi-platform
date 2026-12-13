@@ -14,10 +14,12 @@ public interface IdentifyTaskMapper {
         o.id as observation_id,o.state_code as review_state
       """;
 
+  // 从关联的观察记录取出复核状态，尚未保存观察的任务也会查出来。
   String TASK_TABLE = """
       from identify_task t left join observation o on o.id=t.observation_id and o.deleted=false
       """;
 
+  /** 按编号查任务详情，同时判断卡住的任务是否可以重试。 */
   @Select(TASK_FIELDS + """
       ,t.mime,t.sample_id,t.note,t.error_message,t.result_json,t.sound_task_id,
        (t.status_code='RUNNING' and t.updated_at < dateadd('MINUTE',-5,current_timestamp))
@@ -25,7 +27,7 @@ public interface IdentifyTaskMapper {
       """ + TASK_TABLE + " where t.id=#{id}")
   IdentifyTask find(@Param("id") String id);
 
-  /** 原来的知音记录和新版任务按时间一起分页，只列出各自的一条记录。 */
+  /** 将个人的新任务和旧知音历史一起分页，已关联到新版任务的录音只显示一次。 */
   @Select("""
       select * from (
       """ + TASK_FIELDS + ",t.created_at as created_at,false as legacy_sound\n" + TASK_TABLE + """
@@ -68,6 +70,7 @@ public interface IdentifyTaskMapper {
       """)
   int hideLegacySoundHistory(@Param("actor") String actor, @Param("ids") List<String> ids);
 
+  /** 查询已分配给当前专家、仍等待复核的任务。 */
   @Select(TASK_FIELDS + TASK_TABLE + """
       where o.expert_id=#{expert} and o.state_code='PENDING'
       order by o.updated_at desc,t.id limit 21 offset #{offset}

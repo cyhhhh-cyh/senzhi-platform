@@ -13,6 +13,7 @@
 <main class="identify-upload-page">
   <%@ include file="nav.jspf" %>
   <h1>识图与知音</h1>
+  <%-- 游客提交到试用接口，登录后提交会创建辨识任务。 --%>
   <c:set var="visitor" value="${empty actor}"/>
   <c:set var="imageAction" value="${visitor ? '/identify/try' : '/identify/tasks'}"/>
   <c:if test="${not empty trial}">
@@ -80,6 +81,7 @@
       <section id="sound">
         <h2>知音</h2>
         <p class="upload-hint">WAV、MP3 或 WebM，最多 10 MB。</p>
+        <%-- 录音表单固定提交 SOUND，识图表单的类型由下拉框决定。 --%>
         <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
           <input type="hidden" name="taskType" value="SOUND">
           <label>录音文件<input type="file" name="file" accept=".wav,.mp3,.webm,audio/wav,audio/mpeg,audio/webm"></label>

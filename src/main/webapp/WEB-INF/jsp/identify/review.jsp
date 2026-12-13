@@ -43,12 +43,14 @@
           </li>
         </c:forEach>
       </ol>
+      <%-- 观察者保存结果后，可以申请专家复核。 --%>
       <c:if test="${owner and task.reviewState == 'SAVED'}">
         <form method="post" action="<c:url value='/identify/tasks/${task.id}/review/request'/>">
           <label>想请专家核对什么？<textarea name="note" rows="3" maxlength="1000"></textarea></label>
           <button type="submit">申请专家复核</button>
         </form>
       </c:if>
+      <%-- 专家要求补材料后，观察者可以补说明和照片。 --%>
       <c:if test="${owner and task.reviewState == 'MORE'}">
         <form method="post" enctype="multipart/form-data"
               action="<c:url value='/identify/tasks/${task.id}/review/supplement'/>">
@@ -57,6 +59,7 @@
           <button type="submit">提交补充材料</button>
         </form>
       </c:if>
+      <%-- 分到这条待复核观察的专家可以提交处理意见。 --%>
       <c:if test="${assignedExpert and task.reviewState == 'PENDING'}">
         <form method="post" action="<c:url value='/identify/tasks/${task.id}/review/reply'/>">
           <label>处理结论

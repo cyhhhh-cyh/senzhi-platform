@@ -1,4 +1,5 @@
 <%@ page pageEncoding="UTF-8" %>
+<%-- 结果页和复核页公用这个片段来展示原图或播放录音。 --%>
 <c:url var="mediaUrl" value="/identify/tasks/${task.id}/media"/>
 <c:choose>
   <c:when test="${task.sound}">

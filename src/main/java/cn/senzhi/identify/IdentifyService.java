@@ -49,6 +49,7 @@ public class IdentifyService {
   private final TransactionTemplate transactions;
   private final ObjectMapper json;
 
+  /** Spring 提供查库、读文件、辨识和保存观察需要用到的对象。 */
   public IdentifyService(JdbcTemplate db, IdentifyTaskMapper tasks, NatureMapper catalog,
       PhotoService photos, ClipClassifier classifier, SoundRecognitionService sounds,
       ObservationService observations, TransactionTemplate transactions, ObjectMapper json) {
@@ -81,6 +82,7 @@ public class IdentifyService {
         "trial", true, "candidates", candidates);
   }
 
+  /** 根据任务类型读取并检查图片或录音，然后新建任务。 */
   public String upload(Accounts.Actor actor, String type, MultipartFile file, String sample, String note) {
     if ("SOUND".equals(type)) {
       SoundRecognitionService.Audio audio = sounds.read(file, sample);
@@ -104,6 +106,7 @@ public class IdentifyService {
     return createTask(actor, type, fileName, photo.getMime(), photo.getOriginal(), photo.getSample(), note);
   }
 
+  /** 生成任务编号，把文件和说明以“待处理”状态写入任务表。 */
   private String createTask(Accounts.Actor actor, String type, String fileName, String mime,
       byte[] data, String sample, String note) {
     String id = UUID.randomUUID().toString();
@@ -115,6 +118,7 @@ public class IdentifyService {
     return id;
   }
 
+  /** 上传者可查看自己的任务，其他人按关联观察的权限查看。 */
   public IdentifyTask detail(String id, Accounts.Actor actor) {
     IdentifyTask task = tasks.find(id);
     if (task == null) {
@@ -129,6 +133,7 @@ public class IdentifyService {
     return task;
   }
 
+  /** 执行辨识和保存观察时，确认这条任务属于当前账号。 */
   private IdentifyTask ownTask(String id, Accounts.Actor actor) {
     IdentifyTask task = tasks.find(id);
     if (task == null || !task.getOwnerId().equals(actor.getId())) {
@@ -137,6 +142,7 @@ public class IdentifyService {
     return task;
   }
 
+  /** 将当前账号勾选的新旧记录从个人历史列表移除。 */
   @Transactional
   public int removeHistory(Accounts.Actor actor, List<String> taskIds, List<String> soundIds) {
     int count = taskIds.size() + soundIds.size();
@@ -156,6 +162,7 @@ public class IdentifyService {
     return removed;
   }
 
+  /** 按顺序从任务、知音记录和观察记录里取出第一个有内容的文件。 */
   public byte[] media(IdentifyTask task) {
     return db.queryForObject("""
         select coalesce(t.media_data,s.audio_data,o.original_data) as media
@@ -169,6 +176,7 @@ public class IdentifyService {
   /** 先提交“处理中”，再推理。超过五分钟的处理可重新开始。 */
   public void run(String id, Accounts.Actor actor) {
     IdentifyTask task = ownTask(id, actor);
+    // 每次处理都有自己的编号，写回成功或失败时只更新当前这一次。
     String attempt = UUID.randomUUID().toString();
     int started = db.update("""
         update identify_task set status_code='RUNNING',attempt_id=?,error_message=null,
@@ -196,6 +204,7 @@ public class IdentifyService {
     }
   }
 
+  /** 保存图片辨识结果或关联知音记录，并把任务标成成功。 */
   private void finish(IdentifyTask task, Accounts.Actor actor, String attempt, byte[] data, String result) {
     String soundId = null;
     if (task.isSound()) {
@@ -214,6 +223,7 @@ public class IdentifyService {
     }
   }
 
+  /** 记录这次处理的失败原因，供结果页显示。 */
   private void failTask(String id, String attempt, String reason) {
     db.update("""
         update identify_task set status_code='FAILED',error_message=?,attempt_id=null,
@@ -221,6 +231,7 @@ public class IdentifyService {
         """, reason, id, attempt);
   }
 
+  /** 按类型处理图片。动植物调用 CLIP，个体比对和计数返回演示结果。 */
   private Map<String, Object> recognizeImage(IdentifyTask task, byte[] data) {
     if ("INDIVIDUAL".equals(task.getTaskType())) {
       return matchIndividual(task.getSampleId(), data);
@@ -246,6 +257,7 @@ public class IdentifyService {
         "uncertain", result.isUncertain() || candidates.isEmpty());
   }
 
+  /** 按样图编号或文件内容选取固定的演示个体编号和参考档案。 */
   private Map<String, Object> matchIndividual(String sampleId, byte[] data) {
     int index = sampleId == null ? -1 : INDIVIDUAL_SAMPLES.indexOf(sampleId);
     if (index < 0) {
@@ -259,6 +271,7 @@ public class IdentifyService {
         "explanation", "按样图或文件内容选取演示个体，用于验证编号和档案的展示。");
   }
 
+  /** 生成模拟目标数量和标注框，坐标用图片宽高的百分比表示。 */
   private Map<String, Object> countTargets(byte[] data) {
     int count = 1 + Math.floorMod(Arrays.hashCode(data), 3);
     List<Map<String, Integer>> boxes = new ArrayList<>();
@@ -269,6 +282,7 @@ public class IdentifyService {
         "explanation", "演示框的坐标按图片宽高的百分比保存。");
   }
 
+  /** 读取已完成任务的结果，整理成 JSP 可以显示的数据。 */
   public Map<String, Object> result(IdentifyTask task) {
     if (!"SUCCEEDED".equals(task.getStatusCode())) {
       return Map.of();
@@ -288,9 +302,10 @@ public class IdentifyService {
     }
   }
 
-  /** 同一任务重复点击保存时，返回已有的观察编号。 */
+  /** 将成功的任务保存为观察，重复点击时返回已有的观察编号。 */
   @Transactional
   public String saveObservation(String id, Accounts.Actor actor) {
+    // 锁住当前任务，避免同一条任务同时被保存两次。
     List<String> locked = db.queryForList(
         "select id from identify_task where id=? and owner_id=? for update",
         String.class, id, actor.getId());
@@ -327,10 +342,12 @@ public class IdentifyService {
           text(note, 1200), task.getTaskType(), values.path("model").asText(),
           "已保存识图结果，原辨识记录保留在识别历史中");
     }
+    // 记住观察编号，原文件之后从观察或知音记录里读取。
     db.update("update identify_task set observation_id=?,media_data=null where id=?", observationId, id);
     return observationId;
   }
 
+  /** 将图片辨识结果转成 JSON 字符串，方便写进任务表。 */
   private String encode(Map<String, Object> result) {
     try {
       return json.writeValueAsString(result);

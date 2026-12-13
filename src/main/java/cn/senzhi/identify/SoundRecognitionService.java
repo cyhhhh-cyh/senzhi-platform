@@ -36,11 +36,13 @@ public class SoundRecognitionService {
   private final JdbcTemplate db;
   private final ObjectMapper json;
 
+  /** Spring 提供查库和处理 JSON 的工具。 */
   public SoundRecognitionService(JdbcTemplate db, ObjectMapper json) {
     this.db = db;
     this.json = json;
   }
 
+  /** 读入的录音内容，以及播放器需要的格式、文件名和样例编号。 */
   public record Audio(byte[] data, String mime, String fileName, String sample) {}
 
   /** 读取上传录音或内置样例。文件头决定播放器使用的类型。 */
@@ -70,6 +72,7 @@ public class SoundRecognitionService {
     }
   }
 
+  /** 检查文件开头的字节，判断录音是 WAV、MP3 还是 WebM。 */
   private String mimeType(byte[] data) {
     if (data.length >= 12 && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F'
         && data[8] == 'W' && data[9] == 'A' && data[10] == 'V' && data[11] == 'E') {
@@ -87,7 +90,7 @@ public class SoundRecognitionService {
     throw bad("请选择有效的 WAV、MP3 或 WebM 音频");
   }
 
-  /** 同一段音频每次得到同一组模拟候选。 */
+  /** 根据样例或音频内容选出固定的模拟候选，再把录音和结果保存到知音表。 */
   public String identify(Accounts.Actor actor, Audio audio) {
     int index;
     if (audio.sample() != null) {
@@ -112,6 +115,7 @@ public class SoundRecognitionService {
     return id;
   }
 
+  /** 把数据库中保存的 JSON 字符串读成候选列表。 */
   public JsonNode readCandidates(String value) {
     try {
       JsonNode items = json.readTree(value);
@@ -124,11 +128,13 @@ public class SoundRecognitionService {
     return json.createArrayNode();
   }
 
+  /** 供旧知音的保存入口使用，观察说明按默认规则生成。 */
   @Transactional
   public String saveObservation(Accounts.Actor actor, String soundId) {
     return saveObservation(actor, soundId, "");
   }
 
+  /** 将知音结果保存为一条带录音的观察，重复保存时返回已有记录。 */
   @Transactional
   public String saveObservation(Accounts.Actor actor, String soundId, String note) {
     List<Map<String, Object>> rows = db.queryForList(
@@ -151,6 +157,7 @@ public class SoundRecognitionService {
             + " values(?,?,?,'SAVED',?,?,'SOUND',?)",
         id, actor.getId(), observationNote,
         task.get("model_name"), task.get("uncertain"), soundId);
+    // 用拉丁学名找到图鉴中的物种编号，再保存到观察候选表。
     int rank = 1;
     for (JsonNode candidate : readCandidates((String) task.get("candidates"))) {
       List<String> speciesIds = db.queryForList(

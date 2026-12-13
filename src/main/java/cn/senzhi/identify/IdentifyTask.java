@@ -9,11 +9,14 @@ public class IdentifyTask {
   private String mime;
   private String sampleId;
   private String note;
+  // 辨识本身的处理状态，例如待处理、成功或失败。
   private String statusCode;
   private String errorMessage;
   private String resultJson;
   private String soundTaskId;
+  // 保存为观察后才有关联的观察编号。
   private String observationId;
+  // 专家复核的进度来自关联观察，例如待专家复核或专家已确认。
   private String reviewState;
   private String created;
   private boolean restartable;
@@ -147,10 +150,12 @@ public class IdentifyTask {
     this.legacySound = legacySound;
   }
 
+  /** 根据任务类型判断页面要展示录音播放器还是图片。 */
   public boolean isSound() {
     return "SOUND".equals(taskType);
   }
 
+  /** 将任务类型代码转成 JSP 里显示的中文名称。 */
   public String getTypeName() {
     return switch (taskType) {
       case "ANIMAL" -> "动物识别";
@@ -162,6 +167,7 @@ public class IdentifyTask {
     };
   }
 
+  /** 给结果页和历史页显示中文的辨识任务状态。 */
   public String getStatusName() {
     return switch (statusCode) {
       case "PENDING" -> "待处理";
@@ -172,6 +178,7 @@ public class IdentifyTask {
     };
   }
 
+  /** 给观察详情和历史页显示中文的复核状态。 */
   public String getReviewName() {
     if (reviewState == null) {
       return "未保存为观察";
