@@ -27,6 +27,7 @@
         <a class="button" href="${ctx}/identify/upload?sample=${sp.id}">用这张样片识图</a>
         <a class="button secondary" href="${ctx}/knowledge?speciesId=${sp.id}">知识关系</a>
         <a class="button secondary" href="${ctx}/qa">向智能问答提问</a>
+        <a class="button secondary" href="${ctx}/community/questions/new">向专家求证</a>
         <c:choose>
           <c:when test="${empty actor}">
             <a class="button secondary" href="${ctx}/login">登录后收藏</a>

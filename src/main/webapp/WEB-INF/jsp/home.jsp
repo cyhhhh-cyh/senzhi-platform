@@ -7,8 +7,10 @@
   <p>上传照片让本地模型给出候选，向鉴定专家请教，跟队友一起完成校园走查。
     现有物种档案 ${stats['物种档案']} 种，观察记录 ${stats['观察记录']} 条，公开分享 ${stats['公开分享']} 篇，调查任务 ${stats['调查任务']} 个。</p>
   <p class="actions">
-    <a class="button" href="${ctx}/identify/upload">开始识图</a>
-    <a class="button secondary" href="${ctx}/species">浏览图鉴</a>
+    <a class="button" href="${ctx}/identify/upload">识图</a>
+    <a class="button" href="${ctx}/identify/upload#sound">知音</a>
+    <a class="button" href="${ctx}/species">图鉴知识</a>
+    <a class="button" href="${ctx}/qa">知道问答</a>
     <c:if test="${empty actor}"><a class="button secondary" href="${ctx}/login">登录体验</a></c:if>
   </p>
 
@@ -43,6 +45,22 @@
       </c:forEach>
     </div>
     <p class="meta" style="margin-top:12px"><a href="${ctx}/species">查看全部图鉴</a></p>
+  </section>
+
+  <section class="card">
+    <h2>科普内容</h2>
+    <c:forEach var="p" items="${recentPosts}">
+      <div class="cand">
+        <span>
+          <strong><a href="${ctx}/community/posts/${p.id}">${p.title}</a></strong>
+          <small class="meta">${p.author} · ${p.created}</small>
+        </span>
+      </div>
+    </c:forEach>
+    <p class="meta" style="margin-top:10px">
+      <a href="${ctx}/community">社区动态</a> ·
+      <a href="${ctx}/community/questions">专家问答</a>
+    </p>
   </section>
 
   <section class="card">

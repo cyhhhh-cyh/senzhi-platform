@@ -515,8 +515,11 @@ public class FieldApi {
   public List<Map<String, Object>> list(HttpServletRequest r) {
     Accounts.Actor a = member(r);
     String base =
-        "select t.id,t.title,t.area_name,t.state_code,t.brief,(select count(*) from field_point p"
-            + " where p.task_id=t.id) as points from field_task t ";
+        "select t.id,t.title,t.area_name,t.state_code,t.brief,t.priority,t.start_date,t.end_date,"
+            + " (select count(*) from field_point p where p.task_id=t.id) as points,"
+            + " pr.name as project_name, s.cn as target_cn"
+            + " from field_task t left join project pr on pr.id=t.project_id"
+            + " left join species s on s.id=t.target_species ";
     if (a.getRole().equals("ADMIN")) {
       return db.queryForList(base + "where t.deleted=false order by t.created_at desc");
     }
@@ -528,6 +531,36 @@ public class FieldApi {
         base + "where t.org_code=? and t.worker_id=? and t.deleted=false order by t.created_at desc",
         a.getOrg(),
         a.getId());
+  }
+
+  /** 调查项目列表：带队人看本单位，管理员看全部。 */
+  @GetMapping("/projects")
+  public List<Map<String, Object>> projects(HttpServletRequest r) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    String base =
+        "select p.id,p.name,p.note,a.display_name as manager_name,"
+            + " (select count(*) from field_task t where t.project_id=p.id and t.deleted=false) as task_count,"
+            + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
+            + " from project p join account a on a.id=p.manager_id where p.deleted=false";
+    if (a.getRole().equals("ADMIN")) {
+      return db.queryForList(base + " order by p.created_at desc");
+    }
+    return db.queryForList(base + " and p.org_code=? order by p.created_at desc", a.getOrg());
+  }
+
+  /** 新建调查项目（带队人建本单位的）。 */
+  @PostMapping("/projects")
+  @Transactional
+  @Audited("新建调查项目")
+  public Map<String, String> createProject(HttpServletRequest r, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    String name = required(b.get("name"), 100, "请填写项目名称");
+    String note = text(b.get("note"), 400);
+    String id = UUID.randomUUID().toString();
+    db.update(
+        "insert into project(id,org_code,name,manager_id,note) values(?,?,?,?,?)",
+        id, a.getOrg(), name, a.getId(), note);
+    return Map.of("id", id);
   }
 
   /** 批量归档任务：逻辑删除，点位与采集证据保留（任务书：有历史成果的任务仅归档）。 */
@@ -636,6 +669,11 @@ public class FieldApi {
     private List<PlanPoint> points;
     private String areaId;
     private String subAreaId;
+    private String projectId;
+    private String targetSpecies;
+    private String priority;
+    private String startDate;
+    private String endDate;
 
     public String getTitle() {
       return title;
@@ -663,6 +701,26 @@ public class FieldApi {
 
     public String getSubAreaId() {
       return subAreaId;
+    }
+
+    public String getProjectId() {
+      return projectId;
+    }
+
+    public String getTargetSpecies() {
+      return targetSpecies;
+    }
+
+    public String getPriority() {
+      return priority;
+    }
+
+    public String getStartDate() {
+      return startDate;
+    }
+
+    public String getEndDate() {
+      return endDate;
     }
   }
 
@@ -711,6 +769,35 @@ public class FieldApi {
     }
     double areaCenterLat = ((Number) wa.get("center_lat")).doubleValue();
     double areaCenterLng = ((Number) wa.get("center_lng")).doubleValue();
+    // 调查项目（可选）：必须属于本单位
+    String projectId = text(plan.getProjectId(), 50);
+    if (!projectId.isBlank()) {
+      int projectOk =
+          db.queryForObject(
+              "select count(*) from project where id=? and org_code=? and deleted=false",
+              Integer.class,
+              projectId,
+              a.getOrg());
+      if (projectOk != 1) {
+        throw bad("项目不存在或不属于本单位");
+      }
+    }
+    // 目标物种（可选）：空表示“待鉴定”
+    String targetSpecies = text(plan.getTargetSpecies(), 40);
+    // 优先级（默认中）
+    String priority = text(plan.getPriority(), 10);
+    if (!Set.of("高", "中", "低").contains(priority)) {
+      priority = "中";
+    }
+    // 起止时间（可选）：只做字符串格式校验
+    String startDate = text(plan.getStartDate(), 20);
+    String endDate = text(plan.getEndDate(), 20);
+    if (!startDate.isBlank() && !startDate.matches("\\d{4}-\\d{2}-\\d{2}")) {
+      throw bad("开始日期格式应为 yyyy-MM-dd");
+    }
+    if (!endDate.isBlank() && !endDate.matches("\\d{4}-\\d{2}-\\d{2}")) {
+      throw bad("结束日期格式应为 yyyy-MM-dd");
+    }
     String id = UUID.randomUUID().toString();
     String worker =
         db.queryForObject(
@@ -721,8 +808,8 @@ public class FieldApi {
       throw bad("本单位没有可分配的队员");
     }
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,sub_area_id)"
-            + " values(?,?,?,?,?,?,?,'ASSIGNED',?,?,?)",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,sub_area_id,project_id,target_species,priority,start_date,end_date)"
+            + " values(?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?,?,?,?)",
         id,
         title,
         wa.get("name"),
@@ -732,7 +819,12 @@ public class FieldApi {
         text(plan.getNote(), 400),
         taskMode,
         areaId,
-        subAreaId.isBlank() ? null : subAreaId);
+        subAreaId.isBlank() ? null : subAreaId,
+        projectId.isBlank() ? null : projectId,
+        targetSpecies.isBlank() ? null : targetSpecies,
+        priority,
+        startDate.isBlank() ? null : java.sql.Date.valueOf(startDate),
+        endDate.isBlank() ? null : java.sql.Date.valueOf(endDate));
     int ord = 0;
     for (PlanPoint p : plan.getPoints()) {
       if (p == null) {

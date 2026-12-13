@@ -6,6 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><c:out value="${pageTitle}"/> · 森知</title>
   <link rel="stylesheet" href="<c:url value='/community.css'/>?v=2">
+  <script>
+    function toggleAll(cb) {
+      var form = cb.closest("form");
+      var boxes = form.querySelectorAll('input[name="ids"]');
+      for (var i = 0; i < boxes.length; i++) { boxes[i].checked = cb.checked; }
+    }
+  </script>
   <c:if test="${section == 'notices'}">
     <script defer src="<c:url value='/community-notices.js'/>"></script>
   </c:if>

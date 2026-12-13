@@ -9,6 +9,7 @@
     <a href="${ctx}/admin/samples">样本管理</a> ·
     <a href="${ctx}/admin/species">物种档案</a> ·
     <a href="${ctx}/admin/db">数据库浏览</a> ·
+    <a href="${ctx}/admin/logs">操作日志</a> ·
     <a href="${ctx}/community/moderation">内容审核</a>
   </p>
 
@@ -55,7 +56,10 @@
     <h2>平台数据</h2>
     <p>物种档案 ${data.species} 种（动物 ${data.animals} · 植物 ${data.plants}），
       观察记录 ${data.records} 条（待复核 ${data.pending}），
-      注册账号 ${data.accounts} 个，调查任务 ${data.tasks} 个。</p>
+      注册账号 ${data.accounts} 个，调查任务 ${data.tasks} 个，
+      作业区 ${data.areaCount} 个，计划点 ${data.pointCount} 个，
+      单位 ${data.unitCount} 个，公开分享 ${data.postCount} 篇，
+      专家问题 ${data.questionCount} 条，样本 ${data.sampleCount} 条。</p>
     <div class="two-cols">
       <div>
         <h3>物种类别占比（环形图）</h3>
@@ -222,6 +226,30 @@
           <td><span class="status ${o.state_code == 'PENDING' ? 'warn' : ''}">${o.state_code}</span></td>
           <td>${o.created}</td>
           <td><a href="${ctx}/observations/${o.id}">查看</a></td>
+        </tr>
+      </c:forEach>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>单位一览（管理员维护单位及管理者授权）</h2>
+    <form class="form" method="post" action="${ctx}/admin/units" style="margin-bottom:14px">
+      <p class="actions">
+        <label style="margin:0">单位代码<input name="orgCode" required maxlength="50" placeholder="例如 forest" style="width:180px"></label>
+        <label style="margin:0">单位名称<input name="name" required maxlength="100" style="width:200px"></label>
+        <label style="margin:0">简介<input name="intro" maxlength="300" style="width:260px"></label>
+        <button type="submit">新建单位</button>
+      </p>
+    </form>
+    <table class="list">
+      <tr><th>代码</th><th>名称</th><th>简介</th><th>成员数</th><th>任务数</th></tr>
+      <c:forEach var="u" items="${units}">
+        <tr>
+          <td>${u.org_code}</td>
+          <td>${u.name}</td>
+          <td>${u.intro}</td>
+          <td>${u.member_count}</td>
+          <td>${u.task_count}</td>
         </tr>
       </c:forEach>
     </table>

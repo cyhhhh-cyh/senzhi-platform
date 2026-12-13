@@ -5,6 +5,7 @@ import static cn.senzhi.Accounts.require;
 
 import cn.senzhi.CommunityService;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -41,6 +42,16 @@ public class CommunityController {
     model.addAttribute("mine", true);
     model.addAttribute("items", community.myPosts(require(request)));
     return "community/board";
+  }
+
+  /** 批量删除我的帖子（逻辑删除）。 */
+  @PostMapping("/posts/batch-delete")
+  public String batchDeletePosts(HttpServletRequest request,
+      @RequestParam(required = false) List<String> ids, RedirectAttributes redirect) {
+    Map<String, Object> result =
+        community.deleteMyPosts(require(request), ids == null ? List.of() : ids);
+    redirect.addFlashAttribute("message", "已删除 " + result.get("okCount") + " 条。");
+    return "redirect:/community/mine";
   }
 
   @GetMapping("/posts/new")

@@ -35,6 +35,8 @@ public class SeedData implements ApplicationRunner {
     seedSpecies();
     seedTaxon();
     seedAreas();
+    seedUnits();
+    seedProjects();
     seedTasks();
     seedVisit();
     seedObservations();
@@ -151,6 +153,41 @@ public class SeedData implements ApplicationRunner {
   }
 
   /**
+   * 单位（任务书 7(1)）：至少两个测试单位，用来验证单位间数据隔离。
+   */
+  private void seedUnits() {
+    if (db.queryForObject("select count(*) from unit", Integer.class) > 0) {
+      return;
+    }
+    String[][] units = {
+      {"campus", "教学示范单位", "课程演示用的校园调查单位"},
+      {"wetland", "湿地调查单位", "湿地样区的调查单位"},
+      {"public", "社会公众", "注册用户默认单位"}
+    };
+    for (String[] u : units) {
+      db.update("insert into unit(org_code,name,intro) values(?,?,?)", u[0], u[1], u[2]);
+    }
+  }
+
+  /**
+   * 调查项目（任务书 7(1)）：单位按项目组织作业任务。
+   */
+  private void seedProjects() {
+    if (db.queryForObject("select count(*) from project", Integer.class) > 0) {
+      return;
+    }
+    String[][] projects = {
+      {"proj-autumn", "campus", "秋季生物多样性调查", "manager", "围绕校园林地与观鸟区开展秋季物候与鸟类调查"},
+      {"proj-wetland", "wetland", "湿地越冬水鸟监测", "manager2", "对湿地样区越冬水鸟做周期性巡查"}
+    };
+    for (String[] p : projects) {
+      db.update(
+          "insert into project(id,org_code,name,manager_id,note) values(?,?,?,?,?)",
+          p[0], p[1], p[2], p[3], p[4]);
+    }
+  }
+
+  /**
    * 作业区与分区（任务书 7(3)(4)）：3 个有边界的作业区，
    * 其中“林地样区”划分 2 个分区（西区林缘 / 东区水岸）。
    * 边界都是构造的教学坐标，矩形存对角点、圆形存圆心半径、多边形存闭合顶点。
@@ -200,30 +237,33 @@ public class SeedData implements ApplicationRunner {
     }
     // 1. 地面走查（林地样区整个作业区，2 个点）
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id)"
-            + " values(?,?,?,?,?,?,?,?,?,?)",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,project_id,target_species,priority,start_date,end_date)"
+            + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         "campus-walk", "校园林地两点走查", "林地样区", "campus", "manager", "ranger",
         "到两个计划点各拍一张照片，记录看到的植物或鸟类。内置点位为构造的教学坐标。",
-        "ASSIGNED", "GROUND", "area-forest");
+        "ASSIGNED", "GROUND", "area-forest", "proj-autumn", "ginkgo", "高",
+        java.sql.Date.valueOf("2026-12-10"), java.sql.Date.valueOf("2026-12-18"));
     insertPoint("walk-a", "campus-walk", 1, "林缘入口", 40.00140, 116.33840, 80);
     insertPoint("walk-b", "campus-walk", 2, "水岸步道", 40.00210, 116.33930, 80);
     // 2. 地面走查（观鸟教学区，3 个点，进行中且带一条定位例外的采集记录）
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id)"
-            + " values(?,?,?,?,?,?,?,?,?,?)",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,project_id,target_species,priority,start_date,end_date)"
+            + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         "campus-bird", "校园观鸟台三点巡查", "观鸟教学区", "campus", "manager", "ranger",
         "沿观鸟台、林间步道与湿地栈桥各采集一张生境照片，记录可见鸟类。坐标为构造的教学坐标。",
-        "ACTIVE", "GROUND", "area-bird");
+        "ACTIVE", "GROUND", "area-bird", "proj-autumn", null, "中",
+        java.sql.Date.valueOf("2026-12-08"), java.sql.Date.valueOf("2026-12-20"));
     insertPoint("bird-a", "campus-bird", 1, "观鸟台东侧", 40.00180, 116.34100, 60);
     insertPoint("bird-b", "campus-bird", 2, "林间步道", 40.00090, 116.33980, 60);
     insertPoint("bird-c", "campus-bird", 3, "湿地栈桥", 40.00240, 116.34020, 60);
     // 3. 无人机巡查（林地样区东区水岸分区，3 个普查点，含一条架次）
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,sub_area_id)"
-            + " values(?,?,?,?,?,?,?,?,?,?,?)",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,sub_area_id,project_id,target_species,priority,start_date,end_date)"
+            + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         "campus-drone", "水岸无人机普查", "林地样区", "campus", "manager", "ranger",
         "用无人机对东区水岸做一遍普查，拍摄岸线植被与水面。坐标为构造的教学坐标。",
-        "ASSIGNED", "DRONE", "area-forest", "sub-east");
+        "ASSIGNED", "DRONE", "area-forest", "sub-east", "proj-autumn", null, "低",
+        java.sql.Date.valueOf("2026-12-12"), java.sql.Date.valueOf("2026-12-15"));
     insertPoint("drone-a", "campus-drone", 1, "普查点A", 40.00200, 116.33900, 100);
     insertPoint("drone-b", "campus-drone", 2, "普查点B", 40.00220, 116.33920, 100);
     insertPoint("drone-c", "campus-drone", 3, "普查点C", 40.00240, 116.33950, 100);
@@ -233,11 +273,12 @@ public class SeedData implements ApplicationRunner {
         "教学演示架次：沿普查点航线拍摄岸线植被。");
     // 4. 湿地单位地面走查（湿地样区，4 个点，已验收完成）
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id)"
-            + " values(?,?,?,?,?,?,?,?,?,?)",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,project_id,target_species,priority,start_date,end_date)"
+            + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         "wetland-walk", "湿地芦苇荡四点巡查", "湿地样区", "wetland", "manager2", "ranger2",
         "沿芦苇荡四个方向各采集一张生境照片。坐标为构造的教学坐标。",
-        "DONE", "GROUND", "area-wetland");
+        "DONE", "GROUND", "area-wetland", "proj-wetland", null, "中",
+        java.sql.Date.valueOf("2026-11-20"), java.sql.Date.valueOf("2026-11-30"));
     insertPoint("wet-a", "wetland-walk", 1, "北岸", 40.00320, 116.34180, 80);
     insertPoint("wet-b", "wetland-walk", 2, "东岸", 40.00310, 116.34240, 80);
     insertPoint("wet-c", "wetland-walk", 3, "南岸", 40.00260, 116.34190, 80);

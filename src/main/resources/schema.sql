@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS field_task (
   task_mode VARCHAR(10) NOT NULL DEFAULT 'GROUND',
   area_id VARCHAR(50),
   sub_area_id VARCHAR(50),
+  project_id VARCHAR(50),
+  target_species VARCHAR(40),
+  priority VARCHAR(10) NOT NULL DEFAULT '中',
+  start_date DATE, end_date DATE,
   INDEX idx_field_org (org_code, created_at), INDEX idx_field_area (area_id)
 );
 
@@ -100,6 +104,20 @@ CREATE TABLE IF NOT EXISTS field_event (
 CREATE TABLE IF NOT EXISTS operation_log (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, who VARCHAR(50) NOT NULL,
   action_name VARCHAR(70) NOT NULL, request_path VARCHAR(300) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 单位（任务书 7(1)）：至少两个测试单位，管理员维护
+CREATE TABLE IF NOT EXISTS unit (
+  org_code VARCHAR(50) PRIMARY KEY, name VARCHAR(100) NOT NULL, intro VARCHAR(300),
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+-- 调查项目（任务书 7(1)）：单位按项目组织作业任务，一个项目可关联多个作业区
+CREATE TABLE IF NOT EXISTS project (
+  id VARCHAR(50) PRIMARY KEY, org_code VARCHAR(50) NOT NULL, name VARCHAR(100) NOT NULL,
+  manager_id VARCHAR(50) NOT NULL, note VARCHAR(400),
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  INDEX idx_project_org (org_code, deleted)
 );
 
 -- 走查验收归档：逻辑删除点位访问记录前先归档到这张表（保留历史证据）

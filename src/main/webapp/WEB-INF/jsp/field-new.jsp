@@ -23,11 +23,38 @@
           </c:forEach>
         </select>
       </label>
+      <label>调查项目
+        <select name="projectId">
+          <option value="">不关联项目</option>
+          <c:forEach var="p" items="${projects}">
+            <option value="${p.id}">${p.name}</option>
+          </c:forEach>
+        </select>
+      </label>
       <label>执行方式
         <select name="taskMode">
           <option value="GROUND">地面走查</option>
           <option value="DRONE">无人机巡查（加分项）</option>
         </select>
+      </label>
+      <label>目标物种（空 = 待鉴定）
+        <select name="targetSpecies">
+          <option value="">待鉴定</option>
+          <c:forEach var="sp" items="${speciesList}">
+            <option value="${sp.id}">${sp.cn}</option>
+          </c:forEach>
+        </select>
+      </label>
+      <label>优先级
+        <select name="priority">
+          <option value="高">高</option>
+          <option value="中" selected>中</option>
+          <option value="低">低</option>
+        </select>
+      </label>
+      <label>起止时间（选填，格式 yyyy-MM-dd）
+        <input name="startDate" type="date">
+        <input name="endDate" type="date">
       </label>
       <label>任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label>
       <label>计划点（每行一个：名称,纬度,经度,到达半径米，必须在作业区边界内）<textarea name="points" required rows="3">林缘入口,40.00140,116.33840,80

@@ -617,6 +617,34 @@ public class CommunityService {
     }
   }
 
+  /** 批量归档我的帖子（逻辑删除，历史评论保留）。 */
+  @Transactional
+  @Audited("批量删除帖子")
+  public Map<String, Object> deleteMyPosts(Accounts.Actor actor, List<String> ids) {
+    int ok = 0;
+    for (String id : ids) {
+      ok +=
+          db.update(
+              "update post set deleted=true where id=? and author_id=? and deleted=false",
+              text(id, 50), actor.getId());
+    }
+    return Map.of("okCount", ok, "failCount", ids.size() - ok);
+  }
+
+  /** 批量归档我提出的专家问题（逻辑删除）。 */
+  @Transactional
+  @Audited("批量删除专家问题")
+  public Map<String, Object> deleteMyQuestions(Accounts.Actor actor, List<String> ids) {
+    int ok = 0;
+    for (String id : ids) {
+      ok +=
+          db.update(
+              "update expert_question set deleted=true where id=? and asker_id=? and deleted=false",
+              text(id, 50), actor.getId());
+    }
+    return Map.of("okCount", ok, "failCount", ids.size() - ok);
+  }
+
   /** 读取问题附件的图片字节（没有附件返回 null）。 */
   public byte[] questionAttachment(Accounts.Actor actor, String id) {
     questionDetail(actor, id); // 复用可见性校验

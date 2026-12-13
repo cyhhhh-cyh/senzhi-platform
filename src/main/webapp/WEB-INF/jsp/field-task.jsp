@@ -32,7 +32,10 @@
     <span class="status">${task.task_mode == 'DRONE' ? '无人机巡查' : '地面走查'}</span>
     <a href="${ctx}/field/tasks/${task.id}/export">导出 CSV</a>
   </p>
-  <p class="meta">${task.area_name} · 发布人 ${task.manager_name} · 执行人 ${task.worker_name} · ${task.brief}</p>
+  <p class="meta">${task.area_name} · 发布人 ${task.manager_name} · 执行人 ${task.worker_name} ·
+    优先级 ${task.priority}
+    <c:if test="${not empty task.start_date}"> · ${task.start_date} ~ ${task.end_date}</c:if>
+    <br>${task.brief}</p>
   <c:if test="${task.correction_required}"><p class="notice">任务被退回，请按带队人意见补交点位材料。</p></c:if>
 
   <div class="two-cols">

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -52,6 +53,13 @@ public class AdminController {
     Map<String, Object> data = nature.admin(request, kind, org, area, days);
     model.addAttribute("data", data);
     model.addAttribute("applies", nature.applies(request));
+    model.addAttribute(
+        "units",
+        db.queryForList(
+            "select u.org_code,u.name,u.intro,"
+                + " (select count(*) from account a where a.org_code=u.org_code and a.deleted=false) as member_count,"
+                + " (select count(*) from field_task t where t.org_code=u.org_code and t.deleted=false) as task_count"
+                + " from unit u where u.deleted=false order by u.org_code"));
     model.addAttribute(
         "suggestions",
         db.queryForList(
@@ -382,6 +390,88 @@ public class AdminController {
       redirect.addFlashAttribute("flash", "建议已退回。");
     }
     return "redirect:/admin";
+  }
+
+  /** 角色授权：管理员调整账号角色（不能降级最后一个有效超级管理员）。 */
+  @PostMapping("/admin/accounts/{id}/role")
+  public String changeRole(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String roleCode, RedirectAttributes redirect) {
+    Accounts.Actor admin = Accounts.require(request, "ADMIN");
+    if (!Set.of("OBSERVER", "EXPERT", "RANGER", "MANAGER", "ADMIN").contains(roleCode)) {
+      throw Accounts.bad("未知的角色");
+    }
+    List<Map<String, Object>> rows =
+        db.queryForList("select * from account where id=? and deleted=false", id);
+    if (rows.isEmpty()) {
+      throw Accounts.missing();
+    }
+    Map<String, Object> row = rows.get(0);
+    if (id.equals(admin.getId()) && !"ADMIN".equals(roleCode)) {
+      throw Accounts.conflict("不能调整自己的角色");
+    }
+    if ("ADMIN".equals(row.get("role_code")) && !"ADMIN".equals(roleCode)) {
+      int adminCount =
+          db.queryForObject(
+              "select count(*) from account where role_code='ADMIN' and deleted=false and disabled=false",
+              Integer.class);
+      if (adminCount <= 1) {
+        throw Accounts.conflict("不能降级最后一个有效超级管理员");
+      }
+    }
+    db.update("update account set role_code=? where id=?", roleCode, id);
+    redirect.addFlashAttribute("flash", "角色已调整。");
+    return "redirect:/admin/accounts";
+  }
+
+  /** 新建单位。 */
+  @PostMapping("/admin/units")
+  public String createUnit(HttpServletRequest request, @RequestParam String orgCode,
+      @RequestParam String name, @RequestParam(defaultValue = "") String intro,
+      RedirectAttributes redirect) {
+    Accounts.require(request, "ADMIN");
+    if (!orgCode.matches("[A-Za-z0-9_-]{2,50}")) {
+      throw Accounts.bad("单位代码用 2–50 位字母、数字、下划线或连字符");
+    }
+    try {
+      db.update("insert into unit(org_code,name,intro) values(?,?,?)", orgCode, name,
+          Accounts.text(intro, 300));
+    } catch (org.springframework.dao.DuplicateKeyException e) {
+      throw Accounts.conflict("单位代码已存在");
+    }
+    redirect.addFlashAttribute("flash", "单位已创建。");
+    return "redirect:/admin";
+  }
+
+  /** 日志列表：按操作人 / 业务类型筛选（任务书 8(2)）。 */
+  @GetMapping("/admin/logs")
+  public String logs(HttpServletRequest request,
+      @RequestParam(defaultValue = "") String who, @RequestParam(defaultValue = "") String action,
+      @RequestParam(defaultValue = "0") int offset, Model model) {
+    Accounts.require(request, "ADMIN");
+    model.addAttribute("section", "admin");
+    model.addAttribute("who", who);
+    model.addAttribute("action", action);
+    model.addAttribute("offset", offset);
+    StringBuilder sql =
+        new StringBuilder(
+            "select id,who,action_name,request_path,"
+                + " date_format(created_at,'%Y-%m-%d %H:%i:%s') as created"
+                + " from operation_log where 1=1");
+    List<Object> args = new ArrayList<>();
+    if (!who.isBlank()) {
+      sql.append(" and who like ?");
+      args.add("%" + who + "%");
+    }
+    if (!action.isBlank()) {
+      sql.append(" and action_name like ?");
+      args.add("%" + action + "%");
+    }
+    int total = db.queryForObject("select count(*) from (" + sql + ") t", Integer.class, args.toArray());
+    sql.append(" order by id desc limit 20 offset ?");
+    args.add(Math.max(0, offset));
+    model.addAttribute("items", db.queryForList(sql.toString(), args.toArray()));
+    model.addAttribute("total", total);
+    return "admin-logs";
   }
 
   /** 数据库浏览。 */

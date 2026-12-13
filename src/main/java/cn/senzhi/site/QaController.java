@@ -3,6 +3,7 @@ package cn.senzhi.site;
 import cn.senzhi.Accounts;
 import cn.senzhi.NatureApi;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -15,9 +16,11 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 public class QaController {
   private final NatureApi nature;
+  private final org.springframework.jdbc.core.JdbcTemplate db;
 
-  public QaController(NatureApi nature) {
+  public QaController(NatureApi nature, org.springframework.jdbc.core.JdbcTemplate db) {
     this.nature = nature;
+    this.db = db;
   }
 
   /** 问答页：提问表单 + 回答区域 + 历史记录。 */
@@ -39,6 +42,28 @@ public class QaController {
     model.addAttribute("answer", answer);
     model.addAttribute("history", nature.chatHistory(request));
     return "qa";
+  }
+
+  /** 批量删除问答历史。 */
+  @PostMapping("/qa/history/batch-delete")
+  public String batchHistory(HttpServletRequest request,
+      @RequestParam(required = false) List<String> ids, RedirectAttributes redirect) {
+    Accounts.Actor actor = Accounts.require(request);
+    int removed = 0;
+    if (ids != null) {
+      for (String id : ids) {
+        try {
+          removed +=
+              db.update(
+                  "delete from chat_message where id=? and user_id=?",
+                  Long.parseLong(id), actor.getId());
+        } catch (NumberFormatException ignore) {
+          // 非数字编号跳过
+        }
+      }
+    }
+    redirect.addFlashAttribute("flash", "已删除 " + removed + " 条问答历史。");
+    return "redirect:/qa";
   }
 
   /** 答不上来就转专家：把问答上下文写成一条 OPEN 专家问题。 */

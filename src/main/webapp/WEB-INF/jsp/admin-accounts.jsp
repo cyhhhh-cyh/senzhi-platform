@@ -33,6 +33,15 @@
             </td>
             <td>
               <c:if test="${not a.deleted}">
+                <form class="inline" method="post" action="${ctx}/admin/accounts/${a.id}/role">
+                  <select name="roleCode" onchange="this.form.submit()" title="角色授权">
+                    <option value="OBSERVER" ${a.role_code == 'OBSERVER' ? 'selected' : ''}>观察者</option>
+                    <option value="EXPERT" ${a.role_code == 'EXPERT' ? 'selected' : ''}>鉴定专家</option>
+                    <option value="RANGER" ${a.role_code == 'RANGER' ? 'selected' : ''}>调查队员</option>
+                    <option value="MANAGER" ${a.role_code == 'MANAGER' ? 'selected' : ''}>带队人</option>
+                    <option value="ADMIN" ${a.role_code == 'ADMIN' ? 'selected' : ''}>管理员</option>
+                  </select>
+                </form>
                 <form class="inline" method="post" action="${ctx}/admin/accounts/${a.id}/toggle">
                   <input type="hidden" name="disable" value="${not a.disabled}">
                   <button class="logout" type="submit">${a.disabled ? '恢复' : '停用'}</button>

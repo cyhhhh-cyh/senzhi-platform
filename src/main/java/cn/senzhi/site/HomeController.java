@@ -40,11 +40,17 @@ public class HomeController {
     this.identify = identify;
   }
 
-  /** 首页：平台简介 + 演示物种 + 游客试用识别。 */
+  /** 首页：平台简介 + 四个核心入口 + 演示物种 + 科普内容 + 游客试用识别。 */
   @GetMapping("/")
   public String home(HttpServletRequest request, Model model) {
     model.addAttribute("section", "home");
     model.addAttribute("species", catalog.catalog("", "", 8, 0));
+    model.addAttribute("recentPosts", db.queryForList(
+        "select p.id,p.title,a.display_name as author,"
+            + " date_format(p.created_at,'%Y-%m-%d') as created"
+            + " from post p join account a on a.id=p.author_id"
+            + " where p.state_code='PUBLISHED' and p.deleted=false and p.category='SCIENCE'"
+            + " order by p.created_at desc limit 3"));
     model.addAttribute(
         "stats",
         Map.of(

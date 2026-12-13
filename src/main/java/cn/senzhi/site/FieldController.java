@@ -2,6 +2,7 @@ package cn.senzhi.site;
 
 import cn.senzhi.Accounts;
 import cn.senzhi.FieldApi;
+import cn.senzhi.NatureApi;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,18 +20,20 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** 调查任务、作业区与无人机架次（马越乐分工对应的 JSP 页面）。 */
+/** 调查任务、作业区、调查项目与无人机架次（马越乐分工对应的 JSP 页面）。 */
 @Controller
 public class FieldController {
   private final FieldApi field;
   private final ObjectMapper json;
+  private final NatureApi nature;
 
-  public FieldController(FieldApi field, ObjectMapper json) {
+  public FieldController(FieldApi field, ObjectMapper json, NatureApi nature) {
     this.field = field;
     this.json = json;
+    this.nature = nature;
   }
 
-  /** 任务列表 + 作业区列表。 */
+  /** 任务列表 + 作业区列表 + 调查项目。 */
   @GetMapping("/field")
   public String list(HttpServletRequest request, Model model) {
     Accounts.require(request, "MANAGER", "RANGER", "ADMIN");
@@ -39,17 +42,37 @@ public class FieldController {
     model.addAttribute("areas", field.areas(request));
     Accounts.Actor actor = Accounts.current(request);
     model.addAttribute("mgr", actor != null && !"RANGER".equals(actor.getRole()));
+    if (actor != null && !"RANGER".equals(actor.getRole())) {
+      model.addAttribute("projects", field.projects(request));
+    }
     return "field";
   }
 
-  /** 发布任务表单页（带作业区与分区下拉框）。 */
+  /** 新建调查项目。 */
+  @PostMapping("/field/projects")
+  public String createProject(HttpServletRequest request, @RequestParam String name,
+      @RequestParam(defaultValue = "") String note, RedirectAttributes redirect) {
+    field.createProject(request, Map.of("name", name, "note", note));
+    redirect.addFlashAttribute("flash", "调查项目已创建。");
+    return "redirect:/field";
+  }
+
+  /** 发布任务表单页（带作业区、分区、项目下拉框）。 */
   @GetMapping("/field/new")
   public String newTask(HttpServletRequest request, Model model) {
     Accounts.require(request, "MANAGER", "ADMIN");
     model.addAttribute("section", "field");
     model.addAttribute("areas", field.areas(request));
     model.addAttribute("subs", field.subAreas(request, ""));
+    model.addAttribute("projects", field.projects(request));
+    model.addAttribute("speciesList", speciesCatalog(request));
     return "field-new";
+  }
+
+  /** 目标物种下拉框数据（含“待鉴定”）。 */
+  private List<Map<String, Object>> speciesCatalog(HttpServletRequest request) {
+    Accounts.require(request, "MANAGER", "ADMIN");
+    return nature.species("", "", "", 80, 0);
   }
 
   /** 新建作业区表单页（含分区新建区）。 */
@@ -93,7 +116,12 @@ public class FieldController {
       @RequestParam(defaultValue = "") String area, @RequestParam String taskMode,
       @RequestParam(defaultValue = "") String note, @RequestParam String points,
       @RequestParam(defaultValue = "") String areaId,
-      @RequestParam(defaultValue = "") String subAreaId, RedirectAttributes redirect) {
+      @RequestParam(defaultValue = "") String subAreaId,
+      @RequestParam(defaultValue = "") String projectId,
+      @RequestParam(defaultValue = "") String targetSpecies,
+      @RequestParam(defaultValue = "中") String priority,
+      @RequestParam(defaultValue = "") String startDate,
+      @RequestParam(defaultValue = "") String endDate, RedirectAttributes redirect) {
     List<Map<String, Object>> planPoints = new ArrayList<>();
     for (String line : points.split("\\R")) {
       String[] parts = line.strip().split(",");
@@ -115,6 +143,11 @@ public class FieldController {
     plan.put("points", planPoints);
     plan.put("areaId", areaId);
     plan.put("subAreaId", subAreaId);
+    plan.put("projectId", projectId);
+    plan.put("targetSpecies", targetSpecies);
+    plan.put("priority", priority);
+    plan.put("startDate", startDate);
+    plan.put("endDate", endDate);
     Map<String, String> out = field.create(request, json.convertValue(plan, FieldApi.Plan.class));
     redirect.addFlashAttribute("flash", "任务已发布并分派给本单位队员。");
     return "redirect:/field/tasks/" + out.get("id");

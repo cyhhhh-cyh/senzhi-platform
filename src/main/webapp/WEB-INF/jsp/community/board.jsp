@@ -21,34 +21,65 @@
       <button type="submit">筛选</button>
     </form>
   </c:if>
-  <%-- 社区动态显示作者，我的发布显示审核状态。 --%>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>标题</th>
-          <c:if test="${not mine}"><th>作者</th></c:if>
-          <th>分类</th>
-          <c:if test="${mine}"><th>状态</th></c:if>
-          <th>时间</th>
-        </tr>
-      </thead>
-      <tbody>
-        <c:if test="${empty items}">
-          <tr><td colspan="4">${mine ? '你还没有发布过内容。' : '当前分类还没有公开帖子。'}</td></tr>
-        </c:if>
-        <c:forEach var="item" items="${items}">
-          <tr>
-            <td><a href="<c:url value='/community/posts/${item.id}'/>"><c:out value="${empty item.title ? '无标题草稿' : item.title}"/></a></td>
-            <c:if test="${not mine}"><td><c:out value="${item.author}"/></td></c:if>
-            <td><c:out value="${categories[item.category]}"/></td>
-            <c:if test="${mine}"><td><c:out value="${postStates[item.state_code]}"/></td></c:if>
-            <td><c:out value="${item.created}"/></td>
-          </tr>
-        </c:forEach>
-      </tbody>
-    </table>
-  </div>
+  <%-- 社区动态显示作者，我的发布显示审核状态并支持复选批量删除。 --%>
+  <c:choose>
+    <c:when test="${mine and not empty items}">
+      <form method="post" action="<c:url value='/community/posts/batch-delete'/>"
+            onsubmit="return confirm('确认删除已勾选的帖子？删除后不再显示，历史评论保留。')">
+        <p class="actions">
+          <button type="submit">批量删除</button>
+          <label><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th></th><th>标题</th><th>分类</th><th>状态</th><th>时间</th></tr>
+            </thead>
+            <tbody>
+              <c:forEach var="item" items="${items}">
+                <tr>
+                  <td><input type="checkbox" name="ids" value="${item.id}"></td>
+                  <td><a href="<c:url value='/community/posts/${item.id}'/>"><c:out value="${empty item.title ? '无标题草稿' : item.title}"/></a></td>
+                  <td><c:out value="${categories[item.category]}"/></td>
+                  <td><c:out value="${postStates[item.state_code]}"/></td>
+                  <td><c:out value="${item.created}"/></td>
+                </tr>
+              </c:forEach>
+            </tbody>
+          </table>
+        </div>
+      </form>
+    </c:when>
+    <c:otherwise>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>标题</th>
+              <c:if test="${not mine}"><th>作者</th></c:if>
+              <th>分类</th>
+              <c:if test="${mine}"><th>状态</th></c:if>
+              <th>时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            <c:if test="${empty items}">
+              <tr><td colspan="4">${mine ? '你还没有发布过内容。' : '当前分类还没有公开帖子。'}</td></tr>
+            </c:if>
+            <c:forEach var="item" items="${items}">
+              <tr>
+                <td><a href="<c:url value='/community/posts/${item.id}'/>"><c:out value="${empty item.title ? '无标题草稿' : item.title}"/></a></td>
+                <c:if test="${not mine}"><td><c:out value="${item.author}"/></td></c:if>
+                <td><c:out value="${categories[item.category]}"/></td>
+                <c:if test="${mine}"><td><c:out value="${postStates[item.state_code]}"/></td></c:if>
+                <td><c:out value="${item.created}"/></td>
+              </tr>
+            </c:forEach>
+          </tbody>
+        </table>
+      </div>
+    </c:otherwise>
+  </c:choose>
   <c:if test="${not mine}">
     <nav aria-label="帖子分页">
       <c:if test="${listing.offset > 0}">

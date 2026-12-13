@@ -6,6 +6,7 @@ import static cn.senzhi.Accounts.require;
 import cn.senzhi.Accounts;
 import cn.senzhi.CommunityService;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -33,6 +34,16 @@ public class QuestionController {
   public String list(HttpServletRequest request, Model model) {
     model.addAttribute("questions", community.questions(current(request)).get("items"));
     return "community/questions";
+  }
+
+  /** 批量删除我提出的问题（逻辑删除）。 */
+  @PostMapping("/batch-delete")
+  public String batchDelete(HttpServletRequest request,
+      @RequestParam(required = false) List<String> ids, RedirectAttributes redirect) {
+    Map<String, Object> result =
+        community.deleteMyQuestions(require(request), ids == null ? List.of() : ids);
+    redirect.addFlashAttribute("message", "已删除 " + result.get("okCount") + " 条。");
+    return "redirect:/community/questions";
   }
 
   @GetMapping("/new")

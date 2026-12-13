@@ -962,6 +962,23 @@ public class NatureApi {
     out.put(
         "accounts",
         db.queryForObject("select count(*) from account where deleted=false", Integer.class));
+    // 作业区 / 计划点 / 单位 / 社区 / 专家问题 / 样本（任务书 3(3) 统计口径）
+    out.put("areaCount", db.queryForObject("select count(*) from work_area where deleted=false", Integer.class));
+    out.put(
+        "pointCount",
+        db.queryForObject(
+            "select count(*) from field_point p join field_task t on t.id=p.task_id where t.deleted=false",
+            Integer.class));
+    out.put("unitCount", db.queryForObject("select count(*) from unit where deleted=false", Integer.class));
+    out.put(
+        "postCount",
+        db.queryForObject("select count(*) from post where state_code='PUBLISHED' and deleted=false", Integer.class));
+    out.put(
+        "questionCount",
+        db.queryForObject("select count(*) from expert_question where deleted=false", Integer.class));
+    out.put(
+        "sampleCount",
+        db.queryForObject("select count(*) from species_sample where deleted=false", Integer.class));
     // 任务数（受作业区/单位筛选）
     out.put("tasks", countTasks(areaFilter, orgFilter));
     // 观察状态分布（柱状图，同一套筛选）

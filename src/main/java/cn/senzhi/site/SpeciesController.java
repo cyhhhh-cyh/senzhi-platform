@@ -157,6 +157,24 @@ public class SpeciesController {
     return "favorites";
   }
 
+  /** 批量取消收藏。 */
+  @PostMapping("/favorites/batch-delete")
+  public String batchFavorite(HttpServletRequest request,
+      @RequestParam(required = false) List<String> ids, RedirectAttributes redirect) {
+    Accounts.Actor actor = Accounts.require(request);
+    int removed = 0;
+    if (ids != null) {
+      for (String id : ids) {
+        removed +=
+            db.update(
+                "delete from favorite where user_id=? and species_id=?",
+                actor.getId(), Accounts.text(id, 40));
+      }
+    }
+    redirect.addFlashAttribute("flash", "已取消 " + removed + " 条收藏。");
+    return "redirect:/favorites";
+  }
+
   /** 分类目录：递归分类树（先在内存里展平成带缩进的行，交给 JSP 循环渲染）。 */
   @GetMapping("/taxonomy")
   public String taxonomy(Model model) {
