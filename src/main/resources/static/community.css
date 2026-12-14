@@ -1,26 +1,100 @@
-/* 导航、卡片、表单和列表沿用主站 main.css。 */
-.community-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin-bottom: 18px;
+/* 共用主站导航和配色，图标来自本地 community-icons.svg。 */
+main { overflow-wrap: anywhere; color: #1b3027; }
+.icon {
+  width: 1.15em;
+  height: 1.15em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -.18em;
+  margin-right: .38em;
 }
-.community-nav a { text-decoration: none; }
-.community-nav a:hover, .community-nav .current { text-decoration: underline; }
-.community-nav .current { font-weight: bold; }
-.heading { margin-top: 0; }
-.heading h1 { margin: 0 auto 0 0; }
+main h1 .icon, main h2 .icon { color: #34634e; width: 1em; height: 1em; vertical-align: -.12em; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.community-nav, .categories, .community-title, .entry-heading, .entry-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.community-nav { gap: 8px 22px; margin-bottom: 28px; }
+.community-nav a { color: #4d6056; text-decoration: none; }
+.community-nav a:hover { color: #1d4936; text-decoration: underline; }
+.community-nav .current { font-weight: bold; color: #234d3a; box-shadow: 0 2px #34634e; }
+.community-title { justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
+.eyebrow { margin: 0 0 8px; font-size: .76rem; font-weight: 600; letter-spacing: .2em; color: #577061; }
+.eyebrow::before { content: ""; display: inline-block; width: 28px; height: 1px; background: #8ca995; vertical-align: middle; margin-right: 10px; }
+.community-title h1 { margin: 0; font-size: 2rem; }
+.community-title .status { vertical-align: middle; }
+.intro { color: #54665d; margin: 0 0 20px; }
+main button, main .button { border-radius: 7px; }
+main .button, .community-title button { padding: 8px 16px; }
+main input, main select, main textarea { box-sizing: border-box; accent-color: #305847; }
+main :focus-visible { outline: 2px solid #387155; outline-offset: 3px; }
 
-main { overflow-wrap: anywhere; }
-.user-text { white-space: pre-wrap; }
+/* 搜索和分类用同一个 GET 表单，可一起筛选。 */
+.post-search {
+  display: flex;
+  align-items: center;
+  padding: 5px 6px 5px 16px;
+  color: #607568;
+  background: white;
+  border: 1px solid #d3dfd6;
+  border-radius: 9px;
+}
+.post-search:focus-within { border-color: #42755b; box-shadow: 0 0 0 2px #e0ede5; }
+.post-search input[type="search"] { flex: 1; min-width: 0; border: 0; outline: none; padding: 6px; }
+.post-search button { padding: 6px 16px; background: #edf4ef; color: #28533f; border-color: transparent; }
+.post-search button:hover { background: #dfece3; }
+.categories { margin: 16px 0 20px; gap: 9px; }
+.categories button { font-size: .92rem; border-radius: 30px; padding: 7px 17px; color: #41564b; background: white; border-color: #dce5de; }
+.categories button:hover { border-color: #73927f; }
+.categories button[aria-pressed="true"] { color: white; background: #28543f; border-color: #28543f; }
+.batch { justify-content: space-between; font-size: .92rem; color: #54665d; }
+.batch label, input[type="checkbox"] { cursor: pointer; }
+
+/* 帖子、问答和收件箱 */
+section.card { padding: 22px 24px; border-radius: 12px; border-color: #dde6de; }
+.entry { display: flex; gap: 16px; align-items: center; }
+section.entry { position: relative; margin-bottom: 13px; }
+section.entry:hover { border-color: #a6bfae; box-shadow: 0 3px 12px #26493209; }
+.entry > input { width: 16px; height: 16px; margin: 0; flex: none; position: relative; z-index: 1; }
+.entry-body { flex: 1; min-width: 0; }
+.entry-heading { justify-content: space-between; gap: 8px; }
+.entry-heading h2 { font-size: 1.2rem; line-height: 1.45; margin: 0; }
+.entry-heading a { color: #182b21; text-decoration: none; }
+.entry-heading a:hover { color: #31664a; text-decoration: underline; }
+.entry-heading a::after { content: ""; position: absolute; inset: 0; }
+.excerpt {
+  margin: 9px 0 0;
+  color: #506058;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.entry-meta { margin-top: 15px; gap: 7px 20px; color: #52675c; font-size: .875rem; }
+.entry-meta > span { display: inline-flex; align-items: center; }
+.entry-meta .icon { flex-shrink: 0; }
+.topic { margin-left: auto; color: #346348; }
+.cover { height: 106px; width: 142px; object-fit: cover; border-radius: 8px; }
+.pager { justify-content: center; color: #52675c; }
+section.inbox { padding-block: 0; }
+.inbox .entry { padding: 18px 0; }
+.inbox .entry + .entry, #comments article + article { border-top: 1px solid #e1e9e3; }
+.inbox p, .inbox .actions { margin: 0; }
+.inbox .entry-meta { margin-top: 6px; }
+.unread p, .unread .entry-meta span:first-child { font-weight: bold; color: #254e3b; }
+.read p { color: #54665d; }
+
+/* 详情、表单和管理页 */
+.user-text { white-space: pre-wrap; line-height: 1.8; }
 img, audio { max-width: 100%; }
-details, form.form { margin-top: 14px; }
+details, form.form { margin-top: 16px; }
 summary { cursor: pointer; color: #305847; }
-#comments article { border-bottom: 1px solid #d7ded7; }
-input, select, textarea { box-sizing: border-box; }
+#comments article { padding-top: 6px; }
 form.form input[type="checkbox"] { display: inline; width: auto; margin: 0 6px 0 0; }
-
-/* 审核表单和通知操作在窄屏上留在表格内。 */
 .table-wrap { overflow-x: auto; }
 table.list th, td button { white-space: nowrap; }
 table.list td { vertical-align: top; }
@@ -28,14 +102,23 @@ td .actions { margin: 0; gap: 6px; }
 td label input { display: block; margin: 6px 0; width: 100%; }
 #reports th:last-child { width: 30%; }
 #posts th:last-child { width: 34%; }
-#notice-batch + .table-wrap td:last-child { width: 10em; }
-#notice-batch + .table-wrap td:last-child .actions { flex-wrap: nowrap; }
 
 @media (max-width: 680px) {
-  .community-nav { gap: 6px 14px; font-size: .92rem; }
-  section.card { padding: 12px; }
+  .community-nav { gap: 8px 14px; font-size: .92rem; margin-bottom: 22px; }
+  .community-title h1 { font-size: 1.55rem; }
+  .community-title .button, .community-title button { font-size: .9rem; padding: 7px 10px; }
+  .intro { font-size: .92rem; }
+  .categories { gap: 6px; }
+  .categories button { padding: 7px 10px; font-size: .86rem; }
+  section.card { padding: 16px; }
+  .entry { gap: 10px; flex-wrap: wrap; }
+  .entry-heading h2 { font-size: 1.05rem; }
+  .entry-meta { font-size: .8rem; gap: 6px 12px; margin-top: 12px; }
+  .topic { margin-left: 0; }
+  .cover { order: -1; width: 100%; height: 144px; }
+  .inbox .entry-body { flex-basis: 80%; }
+  .inbox .actions { margin-left: 26px; }
   table.list th, table.list td { padding: 6px; font-size: .88rem; }
   input, textarea, select { font-size: 16px; }
   section[id] table { min-width: 620px; }
-  #notice-batch + .table-wrap table { min-width: 510px; }
 }

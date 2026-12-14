@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="community" viewBox="0 0 24 24">
+    <path d="M5 3h9a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H9l-5 4v-4a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3Z"/>
+    <path d="M20 9q2 .5 2 3v5a2 2 0 0 1-2 2v3l-4-3h-4q-2 0-2-2"/>
+  </symbol>
+  <symbol id="user" viewBox="0 0 24 24">
+    <circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/>
+  </symbol>
+  <symbol id="comment" viewBox="0 0 24 24">
+    <path d="M4 16a9 9 0 1 1 4 4l-6 2Z"/>
+  </symbol>
+  <symbol id="like" viewBox="0 0 24 24">
+    <path d="M3 10h4v11H3zM7 10l5-8c3 0 3 3 2 7h5a2.5 2.5 0 0 1 2.5 3l-1.6 7a2.6 2.6 0 0 1-2.6 2H7"/>
+  </symbol>
+  <symbol id="clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9.3"/><path d="M12 6.5V12l4 2.5"/>
+  </symbol>
+  <symbol id="search" viewBox="0 0 24 24">
+    <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5.5 5.5"/>
+  </symbol>
+  <symbol id="edit" viewBox="0 0 24 24">
+    <path d="m4 15 12-12a2.2 2.2 0 0 1 3 0l2 2a2.2 2.2 0 0 1 0 3L9 20l-6 1zM14 5l5 5M14 21h7"/>
+  </symbol>
+  <symbol id="leaf" viewBox="0 0 24 24">
+    <path d="M5 18C-1 5 14 7 21 2c1 13-4 21-15 17M3 22l13-12"/>
+  </symbol>
+  <symbol id="book" viewBox="0 0 24 24">
+    <path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>
+  </symbol>
+  <symbol id="question" viewBox="0 0 24 24">
+    <path d="M4 16a9.5 9.5 0 1 1 4 4l-6 2Z"/><path d="M9 9a3 3 0 1 1 4.5 2.6q-1.5.7-1.5 2M12 17v.1"/>
+  </symbol>
+  <symbol id="bell" viewBox="0 0 24 24">
+    <path d="M5 10a7 7 0 0 1 14 0c0 5 2 6 2 8H3c0-2 2-3 2-8ZM12 2v1M10 21q2 2 4 0"/>
+  </symbol>
+  <symbol id="shield" viewBox="0 0 24 24">
+    <path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5ZM8 12l3 3 5-6"/>
+  </symbol>
+  <symbol id="flag" viewBox="0 0 24 24">
+    <path d="M4 22V4q4-3 8 0t8 0v11q-4 3-8 0t-8 0"/>
+  </symbol>
+  <symbol id="mail" viewBox="0 0 24 24">
+    <rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>
+  </symbol>
+</svg>

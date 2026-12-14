@@ -4,7 +4,7 @@
 <c:set var="communitySection" value="posts"/>
 <%@ include file="header.jspf" %>
   <section class="card">
-    <h1><c:out value="${pageTitle}"/></h1>
+    <h1><ui:icon name="edit"/><c:out value="${pageTitle}"/></h1>
     <form class="form" method="post" enctype="multipart/form-data" action="<c:url value='/community/posts'/>">
       <c:if test="${not empty draft}"><input type="hidden" name="id" value="<c:out value='${draft.id}'/>"></c:if>
       <label>分类

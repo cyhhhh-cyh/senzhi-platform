@@ -3,8 +3,11 @@
 <c:set var="pageTitle" value="社区审核"/>
 <c:set var="communitySection" value="moderation"/>
 <%@ include file="header.jspf" %>
-  <div class="actions heading">
-    <h1>社区审核</h1>
+  <div class="community-title">
+    <div>
+      <p class="eyebrow">MODERATION</p>
+      <h1><ui:icon name="shield"/>社区审核</h1>
+    </div>
     <a href="<c:url value='/admin'/>">返回系统概览</a>
   </div>
   <nav class="pager" aria-label="审核栏目">
@@ -12,7 +15,7 @@
     <a href="#reports">举报处理</a><a href="#questions">问题分派</a>
   </nav>
   <section class="card" id="posts">
-    <h2>待审帖子</h2>
+    <h2><ui:icon name="book"/>待审帖子</h2>
     <div class="table-wrap">
       <table class="list">
         <thead>
@@ -43,7 +46,7 @@
   </section>
 
   <section class="card" id="comments">
-    <h2>评论管理</h2>
+    <h2><ui:icon name="comment"/>评论管理</h2>
     <div class="table-wrap">
       <table class="list">
         <thead>
@@ -70,7 +73,7 @@
   </section>
 
   <section class="card" id="reports">
-    <h2>举报处理</h2>
+    <h2><ui:icon name="flag"/>举报处理</h2>
     <div class="table-wrap">
       <table class="list">
         <thead>
@@ -107,7 +110,7 @@
   </section>
 
   <section class="card" id="questions">
-    <h2>问题分派</h2>
+    <h2><ui:icon name="question"/>问题分派</h2>
     <div class="table-wrap">
       <table class="list">
         <thead>

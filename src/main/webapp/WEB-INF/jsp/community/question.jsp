@@ -4,11 +4,11 @@
 <c:set var="communitySection" value="questions"/>
 <%@ include file="header.jspf" %>
   <section class="card">
-    <p class="meta"><c:out value="${question.asker}"/> · <c:out value="${question.created}"/>
+    <p class="meta"><ui:icon name="user"/><c:out value="${question.asker}"/>  · <ui:icon name="clock"/><c:out value="${question.created}"/>
       · <c:out value="${questionStates[question.state_code]}"/>
       <c:if test="${question.public_flag}"> · 已公开</c:if>
     </p>
-    <h1><c:out value="${question.title}"/></h1>
+    <h1><ui:icon name="question"/><c:out value="${question.title}"/></h1>
     <p class="user-text"><c:out value="${question.body}"/></p>
     <c:if test="${not empty question.direction}"><p>咨询方向　<c:out value="${question.direction}"/></p></c:if>
     <c:if test="${not empty question.preferred_expert}"><p>意向专家　<c:out value="${question.preferred_expert}"/></p></c:if>
@@ -29,13 +29,13 @@
   </section>
 
   <section class="card">
-    <h2>专家答复</h2>
+    <h2><ui:icon name="comment"/>专家答复</h2>
     <c:if test="${empty question.replies}"><p class="empty">还没有专家答复。</p></c:if>
     <c:if test="${not empty question.replies}">
       <ol class="timeline">
         <c:forEach var="answer" items="${question.replies}">
           <li>
-            <p class="meta"><strong><c:out value="${answer.author}"/></strong> · <c:out value="${answer.created}"/></p>
+            <p class="meta"><ui:icon name="user"/><strong><c:out value="${answer.author}"/></strong> · <c:out value="${answer.created}"/></p>
             <p class="user-text"><c:out value="${answer.body}"/></p>
             <c:if test="${not empty answer.attachment_mime}">
               <c:url var="material" value="/community/questions/${question.id}/replies/${answer.id}/attachment"/>

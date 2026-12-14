@@ -5,15 +5,15 @@
 <c:set var="communitySection" value="posts"/>
 <%@ include file="header.jspf" %>
   <section class="card">
-    <p class="meta"><c:out value="${categories[post.category]}"/> · <c:out value="${post.author}"/>
-      · <c:out value="${post.created}"/> · <c:out value="${postStates[post.state_code]}"/></p>
+    <p class="meta"><ui:icon name="user"/><c:out value="${categories[post.category]}"/> · <c:out value="${post.author}"/>
+       · <ui:icon name="clock"/><c:out value="${post.created}"/> · <c:out value="${postStates[post.state_code]}"/></p>
     <c:if test="${post.revision}">
       <p class="notice">正在查看修改稿，社区仍展示上次通过审核的版本。<a href="?published=true">查看公开版</a></p>
     </c:if>
     <c:if test="${post.original}">
       <p class="notice">正在查看公开版。<a href="?published=false">查看修改稿</a></p>
     </c:if>
-    <h1><c:out value="${pageTitle}"/></h1>
+    <h1><ui:icon name="leaf"/><c:out value="${pageTitle}"/></h1>
     <p class="user-text"><c:out value="${post.body}"/></p>
     <c:if test="${post.has_image}">
       <img src="<c:url value='/api/posts/${post.id}/image'/>?published=${not empty post.original}" alt="帖子配图">
@@ -32,11 +32,11 @@
       <c:choose>
         <c:when test="${not empty actor}">
           <form method="post" action="<c:url value='/community/posts/${post.id}/like'/>">
-            <button type="submit">${post.liked ? '取消点赞' : '点赞'} · <c:out value="${post.likes}"/></button>
+            <button type="submit"><ui:icon name="like"/>${post.liked ? '取消点赞' : '点赞'} · <c:out value="${post.likes}"/></button>
           </form>
           <c:if test="${actor.id != post.author_id}">
             <details>
-              <summary>举报帖子</summary>
+              <summary><ui:icon name="flag"/>举报帖子</summary>
               <form class="form" method="post" action="<c:url value='/community/posts/${post.id}/report'/>">
                 <label>举报原因<textarea name="reason" rows="3" maxlength="400" required></textarea></label>
                 <button type="submit">提交举报</button>
@@ -49,7 +49,7 @@
     </c:if>
     <c:if test="${not empty post.history}">
       <details>
-        <summary>提交与审核记录</summary>
+        <summary><ui:icon name="clock"/>提交与审核记录</summary>
         <ol class="timeline">
           <c:forEach var="entry" items="${post.history}">
             <li>
@@ -65,11 +65,11 @@
   </section>
   <c:if test="${post.state_code == 'PUBLISHED' or not empty post.comments}">
     <section class="card" id="comments">
-      <h2>评论（${fn:length(post.comments)}）</h2>
+      <h2><ui:icon name="comment"/>评论（${fn:length(post.comments)}）</h2>
       <c:if test="${empty post.comments}"><p class="empty">还没有评论。</p></c:if>
       <c:forEach var="comment" items="${post.comments}">
         <article>
-          <p class="meta"><strong><c:out value="${comment.author}"/></strong> · <c:out value="${comment.created}"/></p>
+          <p class="meta"><ui:icon name="user"/><strong><c:out value="${comment.author}"/></strong> · <c:out value="${comment.created}"/></p>
           <p class="user-text"><c:out value="${comment.body}"/></p>
         </article>
       </c:forEach>

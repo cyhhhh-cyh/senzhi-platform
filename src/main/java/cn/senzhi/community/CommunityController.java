@@ -29,8 +29,10 @@ public class CommunityController {
 
   @GetMapping({"", "/"})
   public String board(@RequestParam(defaultValue = "") String category,
+      @RequestParam(defaultValue = "") String q,
       @RequestParam(defaultValue = "0") int offset, Model model) {
-    Map<String, Object> listing = community.posts(category, offset);
+    Map<String, Object> listing = community.posts(category, q, offset);
+    model.addAttribute("q", q.strip());
     model.addAttribute("listing", listing);
     model.addAttribute("items", listing.get("items"));
     model.addAttribute("category", category);

@@ -4,7 +4,7 @@
 <c:set var="communitySection" value="questions"/>
 <%@ include file="header.jspf" %>
   <section class="card">
-    <h1>向专家提问</h1>
+    <h1><ui:icon name="question"/>向专家提问</h1>
     <form class="form" method="post" enctype="multipart/form-data" action="<c:url value='/community/questions'/>">
       <label>问题标题<input name="title" maxlength="200" required></label>
       <label>问题背景<textarea name="body" rows="7" maxlength="2000" required></textarea></label>

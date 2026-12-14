@@ -3,7 +3,7 @@
 <c:set var="pageTitle" value="社区操作提示"/>
 <c:set var="communitySection" value="error"/>
 <%@ include file="header.jspf" %>
-  <h1>社区操作提示</h1>
+  <h1><ui:icon name="flag"/>社区操作提示</h1>
   <section class="card">
     <p class="feedback warn" role="alert"><c:out value="${errorMessage}" default="暂时无法完成这次操作。"/></p>
     <c:choose>
