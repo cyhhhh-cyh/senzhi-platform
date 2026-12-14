@@ -270,7 +270,7 @@ public class AdminController {
   @PostMapping("/admin/accounts/{id}/toggle")
   public String toggle(HttpServletRequest request, @PathVariable String id,
       @RequestParam boolean disable, RedirectAttributes redirect) {
-    nature.toggleAccount(request, id, Map.of("disable", disable));
+    nature.toggleAccount(request, id, Map.of("disabled", disable));
     redirect.addFlashAttribute("flash", disable ? "账号已停用。" : "账号已恢复。");
     return "redirect:/admin/accounts";
   }
