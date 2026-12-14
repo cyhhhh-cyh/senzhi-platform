@@ -1,7 +1,7 @@
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%--
-  新建作业区页面（马越乐负责的「作业区边界」模块的录入页）
+  新建作业区页面
 
   页面分两块：
     1) 上半部：新建作业区 —— 名称、生境、边界类型、边界参数、中心点
