@@ -1,52 +1,320 @@
 body {
-  background-color: #f7f8f6;
   max-width: 960px;
-  margin: 16px auto;
+  margin: 24px auto;
   padding: 0 16px;
+  background: #f7f8f6;
+  color: #202821;
   font: 16px/1.5 Arial, "Microsoft YaHei", sans-serif;
 }
 
-nav a, .actions a {
-  display: inline-block;
-  margin-right: 12px;
+h1 {
+  margin: 22px 0 18px;
+  font-size: 1.8rem;
+  line-height: 1.25;
 }
 
-/* 用浅灰细框区分页面里的各块内容。 */
-main section {
-  margin: 16px 0;
-  padding: 12px 14px;
-  border: 1px solid #d5dad6;
-  border-radius: 4px;
+a {
+  color: #305847;
 }
 
-main section h2:first-child {
+.identify-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px;
+  border: 1px solid #d7ded7;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.identify-nav a {
+  padding: 7px 11px;
+  border-radius: 5px;
+  font-size: .9rem;
+  text-decoration: none;
+}
+
+.identify-nav a:hover,
+.identify-nav a[aria-current="page"] {
+  background: #eaf3ee;
+}
+
+.identify-nav a[aria-current="page"] {
+  font-weight: 600;
+}
+
+.identify-nav .identify-home {
+  background: #305847;
+  color: #fff;
+  font-weight: 700;
+}
+
+.identify-nav .identify-home:hover {
+  background: #244638;
+}
+
+section {
+  margin-bottom: 16px;
+  padding: 18px;
+  border: 1px solid #d7ded7;
+  border-radius: 8px;
+  background: #fff;
+}
+
+section > h2:first-child {
   margin-top: 0;
+  font-size: 1.25rem;
 }
 
-label {
-  display: block;
-  margin: 10px 0;
+/* 宽屏并排展示两个表单，窄屏改为上下排列。 */
+.upload-forms, .detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
 
-input[type="file"], select, audio, img {
-  max-width: 100%;
+.upload-forms > section, .detail-grid > section {
+  min-width: 0;
+  margin: 0;
+}
+
+.upload-forms > section {
+  display: flex;
+  flex-direction: column;
+}
+
+.upload-forms > section:only-child {
+  grid-column: 1 / -1;
+}
+
+.upload-forms h2 {
+  margin-bottom: 4px;
+}
+
+.upload-hint, .page-meta {
+  margin: 0 0 16px;
+  color: #505e54;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.upload-forms form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.upload-options, .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.upload-options label {
+  flex: 1 1 128px;
+  min-width: 0;
+}
+
+label, .coordinate-fields legend {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 10px;
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.upload-forms label {
+  margin: 0;
+}
+
+.coordinate-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.coordinate-fields legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+input[type="file"], input[type="number"], select, textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid #bfcac3;
+  border-radius: 5px;
+  background: #fff;
+  color: #202821;
+  font: inherit;
+  font-weight: 400;
+}
+
+input[type="number"], select, textarea {
+  padding: 8px 10px;
+}
+
+input[type="checkbox"] {
+  accent-color: #305847;
+}
+
+input::file-selector-button {
+  margin-right: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-right: 1px solid #bfcac3;
+  background: #eef2ee;
+  color: #305847;
+  font: inherit;
+  cursor: pointer;
 }
 
 textarea {
-  display: block;
-  width: 100%;
-  max-width: 370px;
-  box-sizing: border-box;
+  min-height: 72px;
+  resize: vertical;
+}
+
+button, .primary-link {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid #305847;
+  border-radius: 5px;
+  background: #305847;
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled), .primary-link:hover {
+  background: #244638;
+}
+
+button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.delete-button {
+  border-color: #995c55;
+  background: #fff;
+  color: #86423c;
+}
+
+.delete-button:hover:not(:disabled) {
+  background: #fbeeea;
+}
+
+.upload-forms button {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.upload-forms .actions {
+  margin-bottom: 14px;
+}
+
+.actions a {
+  display: inline-block;
+  padding: 5px 10px;
+  border: 1px solid #d7ded7;
+  border-radius: 5px;
+  background: #f7f8f6;
+  text-decoration: none;
+}
+
+.actions a:hover {
+  background: #eaf3ee;
+}
+
+.detail-grid {
+  align-items: start;
+}
+
+.detail-grid p, .identify-log p {
+  overflow-wrap: anywhere;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #eef2ee;
+  color: #43594b;
+  font-size: .875rem;
+  font-weight: 600;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.status-badge[data-state="SUCCEEDED"],
+.status-badge[data-state="SAVED"],
+.status-badge[data-state="CONFIRMED"] {
+  background: #eaf3ee;
+  color: #305847;
+}
+
+.status-badge[data-state="PENDING"],
+.status-badge[data-state="MORE"] {
+  background: #fff3d9;
+  color: #77531a;
+}
+
+.status-badge[data-state="FAILED"],
+.status-badge[data-state="UNRESOLVED"],
+.notice {
+  background: #fbeeea;
+  color: #7d3c26;
+}
+
+.notice {
+  padding: 8px 12px;
+  border-radius: 5px;
 }
 
 .trial-candidates img {
   width: 48px;
   height: 48px;
+  margin-right: 6px;
+  border-radius: 4px;
   object-fit: cover;
   vertical-align: middle;
 }
 
-/* 红框的位置以原图为基准。 */
+.trial-candidates li {
+  margin: 8px 0;
+}
+
+.identify-candidates, .identify-log {
+  padding-left: 24px;
+}
+
+.identify-candidates li, .identify-log li {
+  padding: 8px 4px;
+  border-bottom: 1px solid #e3e9e4;
+}
+
+.identify-candidates span, .identify-log span {
+  color: #505e54;
+  font-size: .875rem;
+}
+
+.identify-log p {
+  margin: 4px 0;
+}
+
+audio, img {
+  max-width: 100%;
+}
+
+audio {
+  width: 100%;
+}
+
 .identify-photo {
   position: relative;
   width: fit-content;
@@ -56,12 +324,15 @@ textarea {
 .identify-photo img {
   display: block;
   height: auto;
+  border-radius: 4px;
 }
 
+/* 计数任务的红框和图片一起缩放。 */
 .identify-box {
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid red;
+  border: 2px solid #c00000;
+  color: #c00000;
   pointer-events: none;
 }
 
@@ -69,17 +340,56 @@ textarea {
   overflow-x: auto;
 }
 
-table {
-  border-collapse: collapse;
+.history-table, .identify-table {
+  width: 100%;
   margin-bottom: 12px;
+  border-collapse: collapse;
+}
+
+.history-table {
+  min-width: 590px;
 }
 
 th, td {
-  border: 1px solid #bbb;
-  padding: 4px 8px;
+  border: 1px solid #d7ded7;
+  padding: 8px 9px;
+  text-align: left;
+}
+
+th {
+  background: #eef2ee;
+}
+
+.history-table tbody tr:nth-child(even) {
+  background: #f7f8f6;
+}
+
+.history-table a {
+  overflow-wrap: anywhere;
 }
 
 .check-label {
+  display: block;
   margin: 0;
   white-space: nowrap;
+}
+
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0 12px;
+  color: #505e54;
+}
+
+.history-message {
+  margin: 0 0 12px;
+  color: #305847;
+}
+
+@media (max-width: 700px) {
+  .upload-forms, .detail-grid {
+    grid-template-columns: 1fr;
+  }
 }
