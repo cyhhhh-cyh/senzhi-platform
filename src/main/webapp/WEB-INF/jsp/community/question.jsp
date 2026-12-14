@@ -1,10 +1,10 @@
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <c:set var="pageTitle" value="${question.title}"/>
-<c:set var="section" value="questions"/>
+<c:set var="communitySection" value="questions"/>
 <%@ include file="header.jspf" %>
-  <article>
-    <p><c:out value="${question.asker}"/> · <c:out value="${question.created}"/>
+  <section class="card">
+    <p class="meta"><c:out value="${question.asker}"/> · <c:out value="${question.created}"/>
       · <c:out value="${questionStates[question.state_code]}"/>
       <c:if test="${question.public_flag}"> · 已公开</c:if>
     </p>
@@ -26,16 +26,16 @@
         <small><c:out value="${question.linked_observation_note}"/></small></p>
     </c:if>
     <c:if test="${not empty question.expert}"><p>受理专家　<c:out value="${question.expert}"/></p></c:if>
-  </article>
+  </section>
 
-  <section>
+  <section class="card">
     <h2>专家答复</h2>
-    <c:if test="${empty question.replies}"><p>还没有专家答复。</p></c:if>
+    <c:if test="${empty question.replies}"><p class="empty">还没有专家答复。</p></c:if>
     <c:if test="${not empty question.replies}">
-      <ol>
+      <ol class="timeline">
         <c:forEach var="answer" items="${question.replies}">
           <li>
-            <p><strong><c:out value="${answer.author}"/></strong> · <c:out value="${answer.created}"/></p>
+            <p class="meta"><strong><c:out value="${answer.author}"/></strong> · <c:out value="${answer.created}"/></p>
             <p class="user-text"><c:out value="${answer.body}"/></p>
             <c:if test="${not empty answer.attachment_mime}">
               <c:url var="material" value="/community/questions/${question.id}/replies/${answer.id}/attachment"/>
@@ -55,7 +55,7 @@
       <c:choose>
         <c:when test="${empty experts}"><p>暂无可受理的专家。</p></c:when>
         <c:otherwise>
-          <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/assign'/>">
+          <form class="form" method="post" action="<c:url value='/community/questions/${question.id}/assign'/>">
             <label>受理专家
               <select name="expertId" required>
                 <option value="">选择专家</option>
@@ -78,24 +78,24 @@
         <form method="post" action="<c:url value='/community/questions/${question.id}/accept'/>">
           <button type="submit">接受分派</button>
         </form>
-        <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/reject'/>" style="flex:1">
+        <form class="form" method="post" action="<c:url value='/community/questions/${question.id}/reject'/>">
           <label>拒收原因（拒收后回到待分配）<input name="note" maxlength="400" required></label>
           <button type="submit" class="secondary">拒绝分派</button>
         </form>
       </div>
     </c:if>
     <c:if test="${actor.role == 'EXPERT' and actor.id == question.expert_id and question.state_code == 'ACCEPTED'}">
-      <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/reply'/>">
+      <form class="form" method="post" action="<c:url value='/community/questions/${question.id}/reply'/>">
         <label>答复内容<textarea name="body" rows="4" maxlength="2000" required></textarea></label>
         <button type="submit">提交答复</button>
       </form>
-      <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/more'/>">
+      <form class="form" method="post" action="<c:url value='/community/questions/${question.id}/more'/>">
         <label>需要补充什么材料<textarea name="body" rows="2" maxlength="2000" required></textarea></label>
         <button type="submit" class="secondary">要求补充材料</button>
       </form>
     </c:if>
     <c:if test="${not empty actor and actor.id == question.asker_id and question.state_code == 'WAIT_SUPP'}">
-      <form class="editor" method="post" enctype="multipart/form-data"
+      <form class="form" method="post" enctype="multipart/form-data"
             action="<c:url value='/community/questions/${question.id}/supplement'/>">
         <label>补充内容（文字和附件至少填写一项）<textarea name="body" rows="3" maxlength="2000"></textarea></label>
         <%@ include file="attachment.jspf" %>
@@ -103,12 +103,10 @@
       </form>
     </c:if>
     <c:if test="${not empty actor and actor.id == question.asker_id and question.state_code == 'REPLIED'}">
-      <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/close'/>">
+      <form class="form" method="post" action="<c:url value='/community/questions/${question.id}/close'/>">
         <label><input type="checkbox" name="publicFlag" value="true">公开这条问答及其附件</label>
         <button type="submit">确认解决并关闭</button>
       </form>
     </c:if>
   </section>
-</main>
-</body>
-</html>
+<%@ include file="../common/footer.jspf" %>

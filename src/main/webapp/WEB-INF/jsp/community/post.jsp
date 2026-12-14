@@ -2,16 +2,16 @@
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 <c:set var="pageTitle" value="${empty post.title ? '无标题草稿' : post.title}"/>
-<c:set var="section" value="posts"/>
+<c:set var="communitySection" value="posts"/>
 <%@ include file="header.jspf" %>
-  <article>
-    <p><c:out value="${categories[post.category]}"/> · <c:out value="${post.author}"/>
+  <section class="card">
+    <p class="meta"><c:out value="${categories[post.category]}"/> · <c:out value="${post.author}"/>
       · <c:out value="${post.created}"/> · <c:out value="${postStates[post.state_code]}"/></p>
     <c:if test="${post.revision}">
-      <p>正在查看修改稿，社区仍展示上次通过审核的版本。<a href="?published=true">查看公开版</a></p>
+      <p class="notice">正在查看修改稿，社区仍展示上次通过审核的版本。<a href="?published=true">查看公开版</a></p>
     </c:if>
     <c:if test="${post.original}">
-      <p>正在查看公开版。<a href="?published=false">查看修改稿</a></p>
+      <p class="notice">正在查看公开版。<a href="?published=false">查看修改稿</a></p>
     </c:if>
     <h1><c:out value="${pageTitle}"/></h1>
     <p class="user-text"><c:out value="${post.body}"/></p>
@@ -19,14 +19,14 @@
       <img src="<c:url value='/api/posts/${post.id}/image'/>?published=${not empty post.original}" alt="帖子配图">
     </c:if>
     <c:if test="${not empty post.review_note}">
-      <p>审核意见：<c:out value="${post.review_note}"/></p>
+      <p class="notice">审核意见：<c:out value="${post.review_note}"/></p>
     </c:if>
     <c:if test="${post.state_code == 'DRAFT'}">
       <p>草稿仅自己可见。</p>
-      <a href="<c:url value='/community/posts/new'><c:param name="id" value="${post.id}"/></c:url>">继续编辑</a>
+      <a class="button secondary" href="<c:url value='/community/posts/new'><c:param name="id" value="${post.id}"/></c:url>">继续编辑</a>
     </c:if>
     <c:if test="${not post.original and actor.id == post.author_id and (post.state_code == 'PUBLISHED' or post.state_code == 'REJECTED')}">
-      <p><a href="<c:url value='/community/posts/new'><c:param name="id" value="${post.id}"/></c:url>">修改内容（保存后重新进入审核）</a></p>
+      <p><a class="button secondary" href="<c:url value='/community/posts/new'><c:param name="id" value="${post.id}"/></c:url>">修改内容（保存后重新进入审核）</a></p>
     </c:if>
     <c:if test="${post.state_code == 'PUBLISHED'}">
       <c:choose>
@@ -37,7 +37,7 @@
           <c:if test="${actor.id != post.author_id}">
             <details>
               <summary>举报帖子</summary>
-              <form class="editor" method="post" action="<c:url value='/community/posts/${post.id}/report'/>">
+              <form class="form" method="post" action="<c:url value='/community/posts/${post.id}/report'/>">
                 <label>举报原因<textarea name="reason" rows="3" maxlength="400" required></textarea></label>
                 <button type="submit">提交举报</button>
               </form>
@@ -50,7 +50,7 @@
     <c:if test="${not empty post.history}">
       <details>
         <summary>提交与审核记录</summary>
-        <ol>
+        <ol class="timeline">
           <c:forEach var="entry" items="${post.history}">
             <li>
               <c:out value="${entry.created}"/> · <c:out value="${entry.actor}"/> · <c:out value="${entry.action_name}"/>
@@ -62,25 +62,23 @@
         </ol>
       </details>
     </c:if>
-  </article>
+  </section>
   <c:if test="${post.state_code == 'PUBLISHED' or not empty post.comments}">
-    <section id="comments">
+    <section class="card" id="comments">
       <h2>评论（${fn:length(post.comments)}）</h2>
-      <c:if test="${empty post.comments}"><p>还没有评论。</p></c:if>
+      <c:if test="${empty post.comments}"><p class="empty">还没有评论。</p></c:if>
       <c:forEach var="comment" items="${post.comments}">
         <article>
-          <p><strong><c:out value="${comment.author}"/></strong> · <c:out value="${comment.created}"/></p>
+          <p class="meta"><strong><c:out value="${comment.author}"/></strong> · <c:out value="${comment.created}"/></p>
           <p class="user-text"><c:out value="${comment.body}"/></p>
         </article>
       </c:forEach>
       <c:if test="${not empty actor and post.state_code == 'PUBLISHED'}">
-        <form class="editor" method="post" action="<c:url value='/community/posts/${post.id}/comments'/>">
+        <form class="form" method="post" action="<c:url value='/community/posts/${post.id}/comments'/>">
           <label>写下评论<textarea name="body" rows="3" maxlength="1000" required></textarea></label>
           <button type="submit">发表评论</button>
         </form>
       </c:if>
     </section>
   </c:if>
-</main>
-</body>
-</html>
+<%@ include file="../common/footer.jspf" %>
