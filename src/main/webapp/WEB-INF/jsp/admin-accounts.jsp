@@ -4,24 +4,32 @@
 <c:set var="section" value="admin"/>
 <%@ include file="common/header.jspf" %>
   <h1>账号管理</h1>
+  <script>
+    // 全选本页：勾选表单里通过 form="acc-batch" 关联的行复选框
+    function toggleBatch(cb) {
+      var boxes = document.querySelectorAll('input[name="ids"][form="acc-batch"]');
+      for (var i = 0; i < boxes.length; i++) { boxes[i].checked = cb.checked; }
+    }
+  </script>
   <form class="form" method="get" action="${ctx}/admin/accounts">
     <p class="actions">
       <label style="margin:0">关键词<input name="q" value="${q}" placeholder="搜索账号或姓名" style="width:260px"></label>
       <button type="submit">搜索</button>
     </p>
   </form>
-  <form method="post" action="${ctx}/admin/accounts/batch-delete"
+  <form id="acc-batch" method="post" action="${ctx}/admin/accounts/batch-delete"
         onsubmit="return confirm('确认删除已勾选的账号？删除后账号无法登录，其历史记录保留。')">
     <p class="actions">
       <button class="danger" type="submit">批量删除</button>
-      <label style="margin:0"><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+      <label style="margin:0"><input type="checkbox" onclick="toggleBatch(this)"> 全选本页</label>
     </p>
+  </form>
     <section class="card">
       <table class="list">
         <tr><th></th><th>账号</th><th>姓名</th><th>角色</th><th>单位</th><th>状态</th><th>操作</th></tr>
         <c:forEach var="a" items="${acc.items}">
           <tr>
-            <td><input type="checkbox" name="ids" value="${a.id}"></td>
+            <td><input type="checkbox" name="ids" form="acc-batch" value="${a.id}"></td>
             <td>${a.username}</td>
             <td>${a.display_name}</td>
             <td>${roleName[a.role_code]}</td>
@@ -57,7 +65,6 @@
         </c:forEach>
       </table>
     </section>
-  </form>
   <p class="pager">
     <c:if test="${offset > 0}"><a href="${ctx}/admin/accounts?q=${q}&offset=${offset - 20}">上一页</a></c:if>
     <c:if test="${acc.total > offset + 20}"><a href="${ctx}/admin/accounts?q=${q}&offset=${offset + 20}">下一页</a></c:if>
