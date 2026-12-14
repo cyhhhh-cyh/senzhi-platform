@@ -442,7 +442,7 @@ public class AdminController {
     return "redirect:/admin";
   }
 
-  /** 日志列表：按操作人 / 业务类型筛选（任务书 8(2)）。 */
+  /** 日志列表：按操作人 / 业务类型筛选（任务书 8(2)）。 操作日志页*/
   @GetMapping("/admin/logs")
   public String logs(HttpServletRequest request,
       @RequestParam(defaultValue = "") String who, @RequestParam(defaultValue = "") String action,
