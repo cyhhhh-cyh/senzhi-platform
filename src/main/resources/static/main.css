@@ -58,24 +58,102 @@ form.form select, form.form textarea {
 .home-hero {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
-  gap: 24px;
-  align-items: center;
+  min-height: 350px;
   margin-bottom: 18px;
-  padding: var(--card-padding);
-  border: 1px solid #cbded2;
-  border-radius: var(--card-radius);
-  background: linear-gradient(135deg, #f9fcfa, #e1eee5);
+  overflow: hidden;
+  border: 1px solid #294e40;
+  border-radius: 21px;
+  background: linear-gradient(145deg, #142e27, #254d3e);
+  box-shadow: 0 15px 34px #193b302c;
 }
-.home-hero h1 { margin-top: 0; text-wrap: balance; }
-.home-hero p { max-width: 37em; color: var(--muted); }
-.home-hero .actions { margin-bottom: 0; }
+
+.home-hero > div {
+  align-self: center;
+  padding: clamp(24px, 4.3vw, 52px);
+}
+
+.home-hero h1 {
+  max-width: 14em;
+  margin: 0 0 16px;
+  color: #fbf8e9;
+  font-size: clamp(2rem, 4.15vw, 3.35rem);
+  line-height: 1.17;
+}
+
+.home-hero p {
+  max-width: 30em;
+  color: #d9e9de;
+  line-height: 1.75;
+}
+
+.home-hero .actions { margin-top: 22px; margin-bottom: 0; }
+
+.home-hero .button {
+  border-color: #e8d7a5;
+  background: #eeddae;
+  color: #223c31;
+}
+
+.home-hero .button:hover { background: #f8eccd; color: #193b30; }
+
+.home-hero .button.secondary {
+  border-color: #86a395;
+  background: #294b3c;
+  color: #f5f9f5;
+}
+
+.home-hero .button.secondary:hover { background: #426454; color: #fff; }
+
+.home-hero > a {
+  position: relative;
+  display: block;
+  min-width: 0;
+  min-height: 215px;
+}
+
 .home-hero img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  max-height: 260px;
-  aspect-ratio: 4 / 3;
-  border-radius: 11px;
+  height: 100%;
   object-fit: cover;
+  object-position: 56% 48%;
+}
+
+.home-hero > a::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #142e276b, transparent 35%);
+  content: "";
+  pointer-events: none;
+}
+
+.home-hero > a:focus-visible { outline-offset: -5px; }
+
+.home-hero + .metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  overflow: hidden;
+  padding: 7px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: var(--white);
+  box-shadow: var(--card-shadow);
+}
+
+.home-hero + .metrics > div {
+  padding: 11px clamp(12px, 2.4vw, 26px);
+  border: 0;
+  border-inline-end: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.home-hero + .metrics > div:last-child { border-inline-end: 0; }
+
+.home-hero + .metrics dd {
+  font-size: 1.8rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .metrics {
@@ -149,7 +227,46 @@ footer.site-footer p { margin: 3px 0; }
 .notebook.compact article { padding: 6px 0; }
 .notebook article p { margin: 5px 0; white-space: pre-wrap; }
 
+/* 在现有登录及注册表单上应用独立样式，无需改动表单结构。 */
+.two-cols:has(> .card > form[action$="/register"]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.two-cols:has(> .card > form[action$="/register"]) > .card {
+  padding: clamp(18px, 3vw, 28px);
+}
+
+.two-cols:has(> .card > form[action$="/register"]) > .card:first-child {
+  overflow: hidden;
+}
+
+.two-cols:has(> .card > form[action$="/register"]) > .card:first-child::before {
+  display: block;
+  height: clamp(105px, 16vw, 150px);
+  margin: calc(-1 * clamp(18px, 3vw, 28px)) calc(-1 * clamp(18px, 3vw, 28px)) 20px;
+  background: linear-gradient(115deg, #173b32cd, #18352824), url("./photos/ginkgo.jpg") center 46% / cover;
+  content: "";
+}
+
+.two-cols:has(> .card > form[action$="/register"]) > .card:nth-child(2) {
+  border-top: 3px solid #789c87;
+}
+
+.two-cols:has(> .card > form[action$="/register"]) .inline button {
+  margin: 0 5px 6px 0;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .species-card { transition: box-shadow .18s ease, border-color .18s ease, transform .18s ease; }
+  .species-card:hover { transform: translateY(-3px); }
+}
+
 @media (max-width: 760px) {
-  .two-cols, .detail-hero, .home-hero { grid-template-columns: 1fr; }
-  .home-hero img { max-height: 210px; }
+  .two-cols, .detail-hero, .home-hero,
+  .two-cols:has(> .card > form[action$="/register"]) { grid-template-columns: 1fr; }
+  .home-hero { min-height: auto; }
+  .home-hero + .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-hero + .metrics > div:nth-child(2) { border-inline-end: 0; }
+  .home-hero + .metrics > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
 }

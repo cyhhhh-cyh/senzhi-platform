@@ -42,6 +42,15 @@
 }
 
 .community-page .actions h1 { margin-right: auto; }
+.community-page .table-wrap tbody a { font-weight: 600; text-underline-offset: 3px; }
+.community-page main > nav a {
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--white);
+  text-decoration: none;
+}
+.community-page main > nav a:hover { background: #e4f0e8; }
 
 .community-page main > form[method="get"] {
   display: flex;

@@ -7,9 +7,9 @@
   --line: #dbe6df;
   --mist: #f3f7f4;
   --white: #fff;
-  --card-radius: 14px;
+  --card-radius: 16px;
   --card-padding: clamp(16px, 3vw, 24px);
-  --card-shadow: 0 4px 14px #193b3009;
+  --card-shadow: 0 4px 16px #193b3010;
 }
 
 body {
@@ -27,6 +27,7 @@ h1 {
   color: var(--forest-dark);
   font-size: clamp(1.85rem, 4vw, 2.65rem);
   line-height: 1.15;
+  text-wrap: balance;
 }
 
 h2 { color: var(--forest-dark); }
@@ -46,8 +47,9 @@ a:hover { color: var(--forest-dark); }
   gap: 4px 8px;
   padding: 8px;
   border: 1px solid var(--forest-dark);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--forest-dark);
+  box-shadow: 0 8px 20px #14352920;
 }
 
 .site-nav { margin-bottom: 24px; }
@@ -176,6 +178,22 @@ input::file-selector-button {
 
 input[type="checkbox"], input[type="radio"] { accent-color: var(--forest); }
 textarea { resize: vertical; }
+
+button, .button, .site-nav a, .identify-nav a,
+input, select, textarea {
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #729b84;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px #4c82651c;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button, .button, .site-nav a, .identify-nav a,
+  input, select, textarea { transition: none; }
+}
 
 img, audio, video, svg { max-width: 100%; }
 

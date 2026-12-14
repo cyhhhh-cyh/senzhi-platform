@@ -78,8 +78,19 @@ section > h2:first-child {
   background: var(--mist);
 }
 
-.file-picker:focus-within {
+.file-picker:focus-within, .file-picker.is-dragging {
   border-color: var(--forest);
+  background: #e3f0e7;
+}
+
+.file-drop-hint {
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 400;
+}
+
+@media (hover: none) {
+  .file-drop-hint { display: none; }
 }
 
 .file-picker .upload-hint {
@@ -254,6 +265,21 @@ button:disabled {
 .upload-preview audio {
   display: block;
   height: 42px;
+}
+
+.upload-preview .preview-clear {
+  display: inline-block;
+  margin: 9px 0 0;
+  padding: 4px 9px;
+  border-color: #b1c6b9;
+  background: var(--white);
+  color: var(--forest);
+  font-size: .8rem;
+}
+
+.upload-preview .preview-clear:hover {
+  background: #e1efe6;
+  color: var(--forest-dark);
 }
 
 .upload-preview [hidden] {

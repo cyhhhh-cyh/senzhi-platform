@@ -3,10 +3,16 @@ const maxPreviewBytes = 10 * 1024 * 1024;
 
 for (const preview of document.querySelectorAll("[data-upload-preview]")) {
   const fileInput = preview.closest("form").querySelector('input[type="file"]');
+  const picker = fileInput.closest(".file-picker");
   const media = preview.querySelector("img, audio");
   const caption = preview.querySelector("figcaption");
   const message = preview.querySelector(".preview-message");
   let previewUrl = null;
+  const clear = document.createElement("button");
+  clear.className = "preview-clear";
+  clear.type = "button";
+  clear.textContent = "清除文件";
+  preview.append(clear);
 
   function updatePreview() {
     // 换文件时释放上一次预览占用的地址。
@@ -50,6 +56,47 @@ for (const preview of document.querySelectorAll("[data-upload-preview]")) {
       message.hidden = false;
     }
   });
+  clear.addEventListener("click", function () {
+    fileInput.value = "";
+    updatePreview();
+    fileInput.focus();
+  });
+
+  // 拖入文件和手动选择使用同一个上传表单。
+  if (picker && typeof DataTransfer !== "undefined") {
+    const hint = document.createElement("span");
+    hint.className = "file-drop-hint";
+    hint.textContent = "也可以拖入文件";
+    picker.append(hint);
+
+    picker.addEventListener("dragover", function (event) {
+      if (!event.dataTransfer.types.includes("Files")) {
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      picker.classList.add("is-dragging");
+    });
+
+    picker.addEventListener("dragleave", function (event) {
+      if (!picker.contains(event.relatedTarget)) {
+        picker.classList.remove("is-dragging");
+      }
+    });
+
+    picker.addEventListener("drop", function (event) {
+      event.preventDefault();
+      picker.classList.remove("is-dragging");
+      const file = event.dataTransfer.files[0];
+      if (file) {
+        const selected = new DataTransfer();
+        selected.items.add(file);
+        fileInput.files = selected.files;
+        updatePreview();
+      }
+    });
+  }
+
   fileInput.addEventListener("change", updatePreview);
   updatePreview();
 }
