@@ -26,10 +26,12 @@ public class BrowserHeaders extends OncePerRequestFilter {
 
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
+    // 说明：课程页面使用 JSP 内联事件（onclick/onchange/onsubmit，如全选、确认弹窗、
+    // 表单自动提交），因此 script-src 需放开 'unsafe-inline'；其余来源限制保持不变。
     res.setHeader(
         "Content-Security-Policy",
         "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline';"
-            + " script-src 'self'; connect-src 'self'; frame-ancestors 'none'; frame-src 'none';"
+            + " script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; frame-src 'none';"
             + " base-uri 'self'; form-action 'self'");
 
     // 防 CSRF：跨站提交的请求浏览器会自动带上 Origin 头，这里校验它与本站一致
