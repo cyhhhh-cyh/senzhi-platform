@@ -133,11 +133,27 @@ public class FieldApi {
 
   // ==================== 边界几何工具（课程内手写，不引第三方库） ====================
 
-  /** 多边形面积：鞋带公式。经纬度乘积的单位没有物理意义，只用来判断边界是否过小。 */
+  /**
+   * 多边形面积（平方米）：先把经纬度换算成以第一个顶点为原点的米制平面坐标，
+   * 再用鞋带公式求面积。
+   *
+   * <p>为什么不能直接拿经纬度乘积算：经纬度是角度不是长度，乘积的单位没有物理意义。
+   * 直接算会得到 0.004 度 × 0.004 度 ≈ 1.6e-5 这样的数，和"平方米"完全不是一个量级，
+   * 阈值就只能拍脑袋写；换算成米之后阈值才对应真实面积（例如 1000 平方米）。
+   */
   private static double polygonArea(double[] lats, double[] lngs) {
+    double baseLat = lats[0];
+    double baseLng = lngs[0];
+    // 1 度纬度约 111 320 米；1 度经度随纬度收缩，乘 cos(纬度)
+    double mPerLat = 111320.0;
+    double mPerLng = 111320.0 * Math.cos(Math.toRadians(baseLat));
     double sum = 0;
     for (int i = 0; i < lats.length - 1; i++) {
-      sum += lngs[i] * lats[i + 1] - lngs[i + 1] * lats[i];
+      double x1 = (lngs[i] - baseLng) * mPerLng;
+      double y1 = (lats[i] - baseLat) * mPerLat;
+      double x2 = (lngs[i + 1] - baseLng) * mPerLng;
+      double y2 = (lats[i + 1] - baseLat) * mPerLat;
+      sum += x1 * y2 - x2 * y1;
     }
     return Math.abs(sum) / 2;
   }
@@ -326,9 +342,10 @@ public class FieldApi {
           || Math.abs(lngs[0] - lngs[vs.size() - 1]) > 1e-9) {
         throw bad("多边形首尾点必须闭合");
       }
-      // 任务书要求：校验有效面积与无自交（不能画一个交叉的“蝴蝶结”）
-      if (polygonArea(lats, lngs) < 50) {
-        throw bad("多边形面积太小，请扩大边界");
+      // 任务书要求：校验有效面积与无自交（不能画一个交叉的"蝴蝶结"）
+      // 阈值 1000 平方米 ≈ 32 米见方，比一个采样样地略小，能挡住误点几下就提交的空边界
+      if (polygonArea(lats, lngs) < 1000) {
+        throw bad("多边形面积太小（不足 1000 平方米），请扩大边界");
       }
       if (polygonSelfIntersect(lats, lngs)) {
         throw bad("多边形边界存在自交，请调整顶点");

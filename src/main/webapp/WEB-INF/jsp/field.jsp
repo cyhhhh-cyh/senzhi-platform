@@ -27,7 +27,7 @@
               <c:if test="${not empty t.start_date}"> · ${t.start_date} ~ ${t.end_date}</c:if>
             </small>
           </span>
-          <span class="status ${t.state_code == 'RETURNED' || t.state_code == 'REJECTED' || t.state_code == 'CANCELLED' ? 'warn' : ''}">${t.state_code}</span>
+          <span class="status ${t.state_code == 'RETURNED' || t.state_code == 'REJECTED' || t.state_code == 'CANCELLED' ? 'warn' : ''}">${empty states[t.state_code] ? t.state_code : states[t.state_code]}</span>
         </div>
       </c:forEach>
       <c:if test="${empty tasks}"><p class="empty">本单位还没有任务。</p></c:if>

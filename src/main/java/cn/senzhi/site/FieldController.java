@@ -6,6 +6,7 @@ import cn.senzhi.NatureApi;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +43,12 @@ public class FieldController {
     model.addAttribute("areas", field.areas(request));
     Accounts.Actor actor = Accounts.current(request);
     model.addAttribute("mgr", actor != null && !"RANGER".equals(actor.getRole()));
+    // 状态码在库里存英文，列表页展示中文；映射表与 detail() 保持同一份，避免两处说法不一致
+    model.addAttribute(
+        "states",
+        Map.of(
+            "ASSIGNED", "待接单", "ACTIVE", "进行中", "SUBMITTED", "待验收", "DONE", "已验收",
+            "RETURNED", "已退回", "REJECTED", "已拒收", "CANCELLED", "已取消"));
     if (actor != null && !"RANGER".equals(actor.getRole())) {
       model.addAttribute("projects", field.projects(request));
     }
@@ -77,8 +84,13 @@ public class FieldController {
 
   /** 新建作业区表单页（含分区新建区）。 */
   @GetMapping("/field/area")
-  public String newArea(HttpServletRequest request, Model model) {
+  public String newArea(HttpServletRequest request, HttpServletResponse response, Model model) {
     Accounts.require(request, "MANAGER", "ADMIN");
+    // 该页含按边界类型切换字段的脚本，改动后若被浏览器缓存会表现为"脚本没生效"，
+    // 因此显式禁用缓存，保证每次打开都拿到最新的表单结构。
+    response.setHeader("Cache-Control", "no-store, must-revalidate");
+    response.setHeader("Pragma", "no-cache");
+    response.setDateHeader("Expires", 0);
     model.addAttribute("section", "field");
     model.addAttribute("areas", field.areas(request));
     return "field-area";
