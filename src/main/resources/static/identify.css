@@ -10,12 +10,16 @@ nav a, .actions a {
   margin-right: 12px;
 }
 
-hr, section + section {
-  margin-top: 20px;
+/* 用浅灰细框区分页面里的各块内容。 */
+main section {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid #d5dad6;
+  border-radius: 4px;
 }
 
-section + section {
-  border-top: 1px solid #bbb;
+main section h2:first-child {
+  margin-top: 0;
 }
 
 label {

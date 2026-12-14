@@ -1,6 +1,6 @@
 package cn.senzhi.identify;
 
-/** 识别任务的 JavaBean。MyBatis 填充属性，JSP 使用 getter 读取。 */
+// 识别任务的 JavaBean
 public class IdentifyTask {
   private String id;
   private String ownerId;
