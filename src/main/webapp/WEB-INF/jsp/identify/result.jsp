@@ -12,8 +12,13 @@
 <body>
 <main>
   <%@ include file="nav.jspf" %>
-  <h1><c:out value="${task.typeName}"/></h1>
-  <p class="page-meta"><c:out value="${task.fileName}"/> · <c:out value="${task.created}"/></p>
+  <header class="page-heading">
+    <div>
+      <h1><c:out value="${task.typeName}"/></h1>
+      <p class="page-meta"><c:out value="${task.fileName}"/> · <c:out value="${task.created}"/></p>
+    </div>
+    <span class="status-badge" data-state="${task.statusCode}"><c:out value="${task.statusName}"/></span>
+  </header>
   <div class="detail-grid">
     <section>
       <h2>${task.sound ? '录音' : '原始图片'}</h2>
@@ -24,7 +29,7 @@
       </c:if>
     </section>
     <section class="result-panel" aria-label="任务结果">
-      <h2>任务状态 <span class="status-badge" data-state="${task.statusCode}"><c:out value="${task.statusName}"/></span></h2>
+      <h2>${task.statusCode == 'SUCCEEDED' ? '辨识结果' : '辨识进度'}</h2>
       <%-- 成功后按任务类型展示结果，其余状态显示处理进度和可用操作。 --%>
       <c:choose>
         <c:when test="${task.statusCode == 'SUCCEEDED'}">
@@ -37,13 +42,13 @@
           </c:if>
           <c:choose>
             <c:when test="${task.taskType == 'INDIVIDUAL'}">
-              <p>模拟个体编号 <strong><c:out value="${result.individualId}"/></strong></p>
+              <p class="result-metric">模拟个体编号 <strong><c:out value="${result.individualId}"/></strong></p>
               <p>参考档案
                 <a href="<c:url value='/species/${result.referenceId}'/>"><c:out value="${result.referenceName}"/></a>
               </p>
             </c:when>
             <c:when test="${task.taskType == 'COUNT'}">
-              <p>模拟目标数量 <strong><c:out value="${result.count}"/></strong></p>
+              <p class="result-metric">模拟目标数量 <strong><c:out value="${result.count}"/></strong></p>
               <div class="table-wrap">
                 <table class="identify-table" aria-label="模拟目标框坐标">
                   <thead><tr><th>框</th><th>距左</th><th>距上</th><th>宽</th><th>高</th></tr></thead>

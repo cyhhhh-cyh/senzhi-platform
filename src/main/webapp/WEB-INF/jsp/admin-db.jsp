@@ -18,14 +18,16 @@
     </p>
   </form>
   <section class="card" style="overflow:auto">
-    <table class="list">
-      <tr>
-        <c:forEach var="col" items="${data.rows[0]}"><th>${col.key}</th></c:forEach>
-      </tr>
-      <c:forEach var="row" items="${data.rows}">
-        <tr><c:forEach var="col" items="${row}"><td>${col.value}</td></c:forEach></tr>
-      </c:forEach>
-      <c:if test="${empty data.rows}"><tr><td>表是空的。</td></tr></c:if>
-    </table>
+    <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">
+      <table class="list">
+        <tr>
+          <c:forEach var="col" items="${data.rows[0]}"><th>${col.key}</th></c:forEach>
+        </tr>
+        <c:forEach var="row" items="${data.rows}">
+          <tr><c:forEach var="col" items="${row}"><td>${col.value}</td></c:forEach></tr>
+        </c:forEach>
+        <c:if test="${empty data.rows}"><tr><td>表是空的。</td></tr></c:if>
+      </table>
+    </div>
   </section>
 <%@ include file="common/footer.jspf" %>

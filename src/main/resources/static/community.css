@@ -1,62 +1,83 @@
-body {
-  max-width: 960px;
-  margin: auto;
-  padding: 16px;
-  background: white;
-  color: black;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
+@import url("./theme.css");
+
+.community-page h2 { font-size: 1.24rem; }
+.community-page h3 { font-size: 1.04rem; }
+
+.community-page main > article,
+.community-page main > section,
+.community-page main > .editor {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: var(--card-padding);
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: var(--white);
+  box-shadow: var(--card-shadow);
 }
 
-a { color: inherit; }
-.current { font-weight: bold; }
-h1 { font-size: 1.5em; }
-h2 { font-size: 1.2em; }
+.community-page article > :first-child,
+.community-page section > :first-child { margin-top: 0; }
 
-/* 导航和操作按钮在窄屏上自动换行 */
-header, nav, .actions {
+.community-page article article {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-left: 3px solid #97b6a3;
+  border-radius: 6px;
+  background: var(--mist);
+}
+
+.community-page main > [role="status"] {
+  padding: 10px 14px;
+  border: 1px solid #c4dccf;
+  border-radius: 8px;
+  background: #eaf3ee;
+}
+
+.community-page main > nav, .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 8px 12px;
+  margin: 12px 0;
 }
-.account { margin-left: auto; }
-main > nav, main > form { margin: 12px 0; }
 
-/* 表单保留浏览器原生样式 */
-.editor { max-width: 680px; }
-.editor label { display: block; margin: 12px 0; }
-input, select, textarea { max-width: 100%; box-sizing: border-box; }
-.editor input:not([type="checkbox"]), .editor textarea, .editor select {
+.community-page .actions h1 { margin-right: auto; }
+
+.community-page main > form[method="get"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--white);
+}
+
+.editor { max-width: 720px; }
+.editor label { display: block; margin: 12px 0; font-size: .92rem; font-weight: 600; }
+.editor input:not([type="checkbox"], [type="radio"], [type="hidden"]), .editor textarea, .editor select {
   display: block;
-  margin-top: 4px;
+  margin-top: 5px;
 }
 .editor input[name="title"], textarea { width: 100%; }
 .user-text { white-space: pre-wrap; }
-img { max-width: 100%; height: auto; }
+.meta, small { color: var(--muted); }
+.community-page img { height: auto; border-radius: 8px; }
 summary { cursor: pointer; }
 
-/* 宽表格可以在容器内横向滚动 */
-.table-wrap { overflow-x: auto; margin: 12px 0; }
-table { width: 100%; border-collapse: collapse; }
-th, td {
-  border: 1px solid #999;
-  padding: 6px 8px;
-  text-align: left;
-  vertical-align: top;
-}
+.table-wrap { margin: 12px 0; }
+table { width: 100%; min-width: 480px; border-collapse: collapse; }
+th, td { padding: 10px 11px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); font-size: .9rem; }
+th { background: #e9f2ec; color: var(--forest-dark); }
+tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--mist); }
 th, td button, #reports td:nth-child(5) { white-space: nowrap; }
 #reports th:last-child { width: 30%; }
-td .actions { gap: 6px; }
+td .actions { gap: 6px; margin: 0; }
 td label { display: block; margin-bottom: 6px; }
 td label input { display: block; }
 @media (max-width: 600px) {
-  body { padding: 10px; }
-  th, td { padding: 4px; }
-  header nav { order: 1; width: 100%; }
   section[id] table { min-width: 600px; }
-  table { font-size: 14px; }
-  main > .table-wrap th:nth-child(2) { width: 3em; }
-  main > .table-wrap th:nth-child(3) { width: 4em; }
   td .actions { flex-direction: column; align-items: start; }
 }

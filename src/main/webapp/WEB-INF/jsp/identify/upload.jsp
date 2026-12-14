@@ -14,7 +14,10 @@
 <main class="identify-upload-page">
   <c:set var="activeIdentifyPage" value="upload"/>
   <%@ include file="nav.jspf" %>
-  <h1>识图与知音</h1>
+  <header class="page-heading">
+    <h1>识图与知音</h1>
+    <p class="page-meta">选择本地文件，或使用样例进行辨识。</p>
+  </header>
   <%-- 游客提交到试用接口，登录后提交会创建辨识任务。 --%>
   <c:set var="visitor" value="${empty actor}"/>
   <c:set var="imageAction" value="${visitor ? '/identify/try' : '/identify/tasks'}"/>
@@ -41,15 +44,17 @@
     </section>
   </c:if>
   <div class="upload-forms">
-    <section>
+    <section class="upload-card">
       <h2>${visitor ? '游客试用' : '识图'}</h2>
-      <p class="upload-hint">JPG 或 PNG，最多 10 MB。</p>
       <c:if test="${visitor}">
         <p>游客可以试用图片识别。登录后可使用全部任务类型并保存观察。</p>
         <div class="actions"><a href="<c:url value='/'/>">返回观察台登录</a></div>
       </c:if>
       <form method="post" enctype="multipart/form-data" action="<c:url value='${imageAction}'/>">
-        <label>图片文件<input type="file" name="file" accept="image/jpeg,image/png"></label>
+        <label class="file-picker">图片文件
+          <span class="upload-hint">JPG 或 PNG，最多 10 MB</span>
+          <input type="file" name="file" accept="image/jpeg,image/png">
+        </label>
         <figure class="upload-preview" data-upload-preview hidden>
           <figcaption role="status"></figcaption>
           <img alt="所选图片预览">
@@ -79,12 +84,13 @@
           </label>
         </div>
         <c:if test="${not visitor}">
-          <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
-          <fieldset class="coordinate-fields">
-            <legend>经纬度（选填，需同时填写，供地理分布统计）</legend>
+          <fieldset class="optional-fields">
+            <legend>观察信息（选填）</legend>
+            <label>观察说明<textarea name="note" rows="2" maxlength="1200"></textarea></label>
+            <p id="coordinate-help" class="upload-hint">填写经纬度时请同时填写两项，用于地理分布统计。</p>
             <div class="upload-options">
-              <label>纬度<input name="lat" type="number" step="any" min="-90" max="90" placeholder="如 40.0014"></label>
-              <label>经度<input name="lng" type="number" step="any" min="-180" max="180" placeholder="如 116.3384"></label>
+              <label>纬度<input name="lat" type="number" step="any" min="-90" max="90" placeholder="如 40.0014" aria-describedby="coordinate-help"></label>
+              <label>经度<input name="lng" type="number" step="any" min="-180" max="180" placeholder="如 116.3384" aria-describedby="coordinate-help"></label>
             </div>
           </fieldset>
         </c:if>
@@ -92,13 +98,15 @@
       </form>
     </section>
     <c:if test="${not visitor}">
-      <section id="sound">
+      <section id="sound" class="upload-card">
         <h2>知音</h2>
-        <p class="upload-hint">WAV、MP3 或 WebM，最多 10 MB。</p>
         <%-- 录音表单固定提交 SOUND，识图表单的类型由下拉框决定。 --%>
         <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
           <input type="hidden" name="taskType" value="SOUND">
-          <label>录音文件<input type="file" name="file" accept=".wav,.mp3,.webm,audio/wav,audio/mpeg,audio/webm"></label>
+          <label class="file-picker">录音文件
+            <span class="upload-hint">WAV、MP3 或 WebM，最多 10 MB</span>
+            <input type="file" name="file" accept=".wav,.mp3,.webm,audio/wav,audio/mpeg,audio/webm">
+          </label>
           <figure class="upload-preview" data-upload-preview hidden>
             <figcaption role="status"></figcaption>
             <audio controls preload="metadata" aria-label="所选录音预览"></audio>
@@ -112,7 +120,10 @@
               <option value="bird-3">演示录音三</option>
             </select>
           </label>
-          <label>观察说明（选填）<textarea name="note" rows="2" maxlength="1200"></textarea></label>
+          <fieldset class="optional-fields">
+            <legend>观察信息（选填）</legend>
+            <label>观察说明<textarea name="note" rows="2" maxlength="1200"></textarea></label>
+          </fieldset>
           <button type="submit">上传录音</button>
         </form>
       </section>

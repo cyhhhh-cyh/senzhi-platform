@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><c:out value="${pageTitle}"/> · 森知</title>
-  <link rel="stylesheet" href="<c:url value='/community.css'/>?v=2">
+  <link rel="stylesheet" href="<c:url value='/community.css'/>">
   <script>
     function toggleAll(cb) {
       var form = cb.closest("form");
@@ -17,9 +17,9 @@
     <script defer src="<c:url value='/community-notices.js'/>"></script>
   </c:if>
 </head>
-<body>
-<header>
-  <a href="<c:url value='/'/>">森知观察台</a>
+<body class="community-page">
+<header class="site-nav">
+  <a class="site-name" href="<c:url value='/'/>">森知观察台</a>
   <nav aria-label="社区导航">
     <a class="${section == 'posts' ? 'current' : ''}" href="<c:url value='/community'/>">社区动态</a>
     <a class="${section == 'questions' ? 'current' : ''}" href="<c:url value='/community/questions'/>">专家问答</a>

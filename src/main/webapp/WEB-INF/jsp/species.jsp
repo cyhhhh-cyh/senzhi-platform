@@ -5,7 +5,7 @@
 <%@ include file="common/header.jspf" %>
   <h1>物种图鉴</h1>
   <p class="meta">共收录教学演示物种，可按类别与关键词筛选。<a href="${ctx}/taxonomy">分类目录</a></p>
-  <form class="form" method="get" action="${ctx}/species">
+  <form class="form card filter-panel" method="get" action="${ctx}/species">
     <div class="actions">
       <label style="margin:0">关键词<input name="q" value="${q}" placeholder="中文名 / 学名 / 科名" style="width:260px"></label>
       <label style="margin:0">类别

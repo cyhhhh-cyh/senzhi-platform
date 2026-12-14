@@ -3,6 +3,7 @@
 <c:set var="pageTitle" value="知道 · 智能问答"/>
 <c:set var="section" value="qa"/>
 <%@ include file="common/header.jspf" %>
+  <h1>知道 · 智能问答</h1>
   <div class="two-cols">
     <div>
       <section class="card">

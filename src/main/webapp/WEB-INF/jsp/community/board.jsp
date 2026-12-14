@@ -6,7 +6,7 @@
   <div class="actions">
     <h1><c:out value="${pageTitle}"/></h1>
     <c:if test="${not empty actor}">
-      <a href="<c:url value='/community/posts/new'/>">发布分享</a>
+      <a class="button" href="<c:url value='/community/posts/new'/>">发布分享</a>
     </c:if>
   </div>
   <c:if test="${not mine}">

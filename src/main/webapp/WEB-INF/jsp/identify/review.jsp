@@ -11,8 +11,13 @@
 <body>
 <main>
   <%@ include file="nav.jspf" %>
-  <h1>观察与专家复核</h1>
-  <p class="page-meta">观察编号 <c:out value="${task.observationId}"/></p>
+  <header class="page-heading">
+    <div>
+      <h1>观察与专家复核</h1>
+      <p class="page-meta">观察编号 <c:out value="${task.observationId}"/></p>
+    </div>
+    <span class="status-badge" data-state="${task.reviewState}"><c:out value="${task.reviewName}"/></span>
+  </header>
   <div class="detail-grid">
     <section>
       <h2>原始材料</h2>
@@ -24,15 +29,17 @@
       </div>
     </section>
     <section>
-      <h2>复核意见 <span class="status-badge" data-state="${task.reviewState}"><c:out value="${task.reviewName}"/></span></h2>
+      <h2>复核意见</h2>
       <c:if test="${not empty observation.conclusion_name}">
-        <p>专家确认的物种 <strong><c:out value="${observation.conclusion_name}"/></strong></p>
+        <p class="result-metric">专家确认的物种 <strong><c:out value="${observation.conclusion_name}"/></strong></p>
       </c:if>
       <ol class="identify-log">
         <c:forEach var="event" items="${observation.events}">
           <li>
-            <strong><c:out value="${event.actor_name}"/></strong>
-            <span><c:out value="${event.created}"/></span>
+            <div class="review-event-heading">
+              <strong><c:out value="${event.actor_name}"/></strong>
+              <span><c:out value="${event.created}"/></span>
+            </div>
             <p><c:out value="${event.body}"/></p>
             <c:if test="${event.has_photo}">
               <c:url var="extraPhoto" value="/api/observations/${task.observationId}/photo">
@@ -45,14 +52,14 @@
       </ol>
       <%-- 观察者保存结果后，可以申请专家复核。 --%>
       <c:if test="${owner and task.reviewState == 'SAVED'}">
-        <form method="post" action="<c:url value='/identify/tasks/${task.id}/review/request'/>">
+        <form class="review-form" method="post" action="<c:url value='/identify/tasks/${task.id}/review/request'/>">
           <label>想请专家核对什么？<textarea name="note" rows="3" maxlength="1000"></textarea></label>
           <button type="submit">申请专家复核</button>
         </form>
       </c:if>
       <%-- 专家要求补材料后，观察者可以补说明和照片。 --%>
       <c:if test="${owner and task.reviewState == 'MORE'}">
-        <form method="post" enctype="multipart/form-data"
+        <form class="review-form" method="post" enctype="multipart/form-data"
               action="<c:url value='/identify/tasks/${task.id}/review/supplement'/>">
           <label>补充说明<textarea name="note" rows="3" required maxlength="1000"></textarea></label>
           <label>补充照片（选填）<input type="file" name="file" accept="image/jpeg,image/png"></label>
@@ -61,7 +68,7 @@
       </c:if>
       <%-- 分到这条待复核观察的专家可以提交处理意见。 --%>
       <c:if test="${assignedExpert and task.reviewState == 'PENDING'}">
-        <form method="post" action="<c:url value='/identify/tasks/${task.id}/review/reply'/>">
+        <form class="review-form" method="post" action="<c:url value='/identify/tasks/${task.id}/review/reply'/>">
           <label>处理结论
             <select name="action">
               <option value="CONFIRMED">确认物种</option>

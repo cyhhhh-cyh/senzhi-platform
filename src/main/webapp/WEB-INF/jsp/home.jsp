@@ -3,16 +3,26 @@
 <c:set var="pageTitle" value="首页"/>
 <c:set var="section" value="home"/>
 <%@ include file="common/header.jspf" %>
-  <h1>野生动植物识别与知识服务平台</h1>
-  <p>上传照片让本地模型给出候选，向鉴定专家请教，跟队友一起完成校园走查。
-    现有物种档案 ${stats['物种档案']} 种，观察记录 ${stats['观察记录']} 条，公开分享 ${stats['公开分享']} 篇，调查任务 ${stats['调查任务']} 个。</p>
-  <p class="actions">
-    <a class="button" href="${ctx}/identify/upload">识图</a>
-    <a class="button" href="${ctx}/identify/upload#sound">知音</a>
-    <a class="button" href="${ctx}/species">图鉴知识</a>
-    <a class="button" href="${ctx}/qa">知道问答</a>
-    <c:if test="${empty actor}"><a class="button secondary" href="${ctx}/login">登录体验</a></c:if>
-  </p>
+  <header class="home-hero">
+    <div>
+      <h1>野生动植物识别与知识服务平台</h1>
+      <p>上传照片让本地模型给出候选，向鉴定专家请教，跟队友一起完成校园走查。</p>
+      <div class="actions">
+        <a class="button" href="${ctx}/identify/upload">识图</a>
+        <a class="button secondary" href="${ctx}/identify/upload#sound">知音</a>
+        <a class="button secondary" href="${ctx}/species">图鉴知识</a>
+        <a class="button secondary" href="${ctx}/qa">知道问答</a>
+        <c:if test="${empty actor}"><a class="button secondary" href="${ctx}/login">登录体验</a></c:if>
+      </div>
+    </div>
+    <a href="${ctx}/species/kingfisher"><img src="${ctx}/photos/kingfisher.jpg" alt="查看普通翠鸟图鉴"></a>
+  </header>
+  <dl class="metrics">
+    <div><dt>物种档案</dt><dd>${stats['物种档案']} <small>种</small></dd></div>
+    <div><dt>观察记录</dt><dd>${stats['观察记录']} <small>条</small></dd></div>
+    <div><dt>公开分享</dt><dd>${stats['公开分享']} <small>篇</small></dd></div>
+    <div><dt>调查任务</dt><dd>${stats['调查任务']} <small>个</small></dd></div>
+  </dl>
 
   <section class="card">
     <h2>游客试用识别</h2>

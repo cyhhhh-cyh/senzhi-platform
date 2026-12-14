@@ -13,18 +13,20 @@
     </p>
   </form>
   <section class="card">
-    <table class="list">
-      <tr><th>操作人</th><th>业务类型</th><th>接口路径</th><th>时间</th></tr>
-      <c:forEach var="l" items="${items}">
-        <tr>
-          <td>${l.who}</td>
-          <td>${l.action_name}</td>
-          <td>${l.request_path}</td>
-          <td>${l.created}</td>
-        </tr>
-      </c:forEach>
-      <c:if test="${empty items}"><tr><td colspan="4">没有匹配的日志。</td></tr></c:if>
-    </table>
+    <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">
+      <table class="list">
+        <tr><th>操作人</th><th>业务类型</th><th>接口路径</th><th>时间</th></tr>
+        <c:forEach var="l" items="${items}">
+          <tr>
+            <td>${l.who}</td>
+            <td>${l.action_name}</td>
+            <td>${l.request_path}</td>
+            <td>${l.created}</td>
+          </tr>
+        </c:forEach>
+        <c:if test="${empty items}"><tr><td colspan="4">没有匹配的日志。</td></tr></c:if>
+      </table>
+    </div>
   </section>
   <p class="pager">
     <c:if test="${offset > 0}"><a href="${ctx}/admin/logs?who=${who}&action=${action}&offset=${offset - 20}">上一页</a></c:if>

@@ -1,0 +1,194 @@
+/* 主站、社区与识图共用的配色和基础组件。 */
+:root {
+  --forest: #244b3c;
+  --forest-dark: #193b30;
+  --ink: #1d3027;
+  --muted: #526559;
+  --line: #dbe6df;
+  --mist: #f3f7f4;
+  --white: #fff;
+  --card-radius: 14px;
+  --card-padding: clamp(16px, 3vw, 24px);
+  --card-shadow: 0 4px 14px #193b3009;
+}
+
+body {
+  max-width: 1080px;
+  margin: 28px auto 44px;
+  padding: 0 20px;
+  background: #eef4f0;
+  color: var(--ink);
+  font: 16px/1.5 Arial, "Microsoft YaHei", sans-serif;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 24px 0 16px;
+  color: var(--forest-dark);
+  font-size: clamp(1.85rem, 4vw, 2.65rem);
+  line-height: 1.15;
+}
+
+h2 { color: var(--forest-dark); }
+
+a { color: var(--forest); }
+a:hover { color: var(--forest-dark); }
+
+:focus-visible {
+  outline: 2px solid #4c8265;
+  outline-offset: 3px;
+}
+
+.site-nav, .identify-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px;
+  border: 1px solid var(--forest-dark);
+  border-radius: 12px;
+  background: var(--forest-dark);
+}
+
+.site-nav { margin-bottom: 24px; }
+
+.site-nav nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.site-nav a, .identify-nav a {
+  display: inline-block;
+  padding: 7px 11px;
+  border-radius: 5px;
+  color: #e7f3ec;
+  font-size: .9rem;
+  text-decoration: none;
+}
+
+.site-nav a:hover, .site-nav a.current,
+.identify-nav a:hover, .identify-nav a[aria-current="page"] {
+  background: #345f4f;
+}
+
+.site-nav a.current, .identify-nav a[aria-current="page"] {
+  font-weight: 600;
+}
+
+.site-nav .site-name, .identify-nav .identify-home {
+  background: #f1f7f2;
+  color: var(--forest-dark);
+  font-weight: 700;
+}
+
+.site-nav .site-name:hover, .identify-nav .identify-home:hover {
+  background: #dceee2;
+}
+
+.site-nav .account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: #e7f3ec;
+  font-size: .88rem;
+}
+
+.site-nav .logout {
+  border-color: #6d9281;
+  background: transparent;
+  color: #e7f3ec;
+  padding: 5px 9px;
+  font-size: .85rem;
+}
+
+.site-nav .logout:hover { background: #345f4f; }
+
+.card {
+  min-width: 0;
+  margin-bottom: 16px;
+  padding: var(--card-padding);
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: var(--white);
+  box-shadow: var(--card-shadow);
+}
+
+.card > :first-child { margin-top: 0; }
+
+button, .button {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid var(--forest);
+  border-radius: 6px;
+  background: var(--forest);
+  color: var(--white);
+  font: inherit;
+  line-height: 1.4;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled), .button:hover {
+  background: var(--forest-dark);
+  color: var(--white);
+}
+
+button:disabled { opacity: .55; cursor: default; }
+
+.button.secondary, button.secondary {
+  border-color: #b6ccbf;
+  background: var(--mist);
+  color: var(--forest);
+}
+
+.button.secondary:hover, button.secondary:hover:not(:disabled) {
+  background: #e4f0e8;
+  color: var(--forest-dark);
+}
+
+input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+select, textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid #bfcac3;
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+}
+
+input[type="file"] { padding: 0; }
+input::file-selector-button {
+  margin-right: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-right: 1px solid #bfcac3;
+  background: #e7f0ea;
+  color: var(--forest);
+  font: inherit;
+  cursor: pointer;
+}
+
+input[type="checkbox"], input[type="radio"] { accent-color: var(--forest); }
+textarea { resize: vertical; }
+
+img, audio, video, svg { max-width: 100%; }
+
+.table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--white);
+}
+
+@media (max-width: 720px) {
+  body { margin-top: 16px; padding: 0 14px; }
+  .site-nav nav { order: 1; flex-basis: 100%; }
+  .site-nav .account { margin-left: auto; }
+}

@@ -16,23 +16,29 @@
   <c:set var="activeIdentifyPage" value="${expertQueue ? 'expert' : 'history'}"/>
   <%@ include file="nav.jspf" %>
   <%-- 个人历史和专家的待复核列表共用这张表。 --%>
-  <h1>${expertQueue ? '待复核任务' : '辨识历史'}</h1>
-  <section>
-    <c:url var="mainPath" value="/"/>
-    <c:if test="${expertQueue}">
-      <p><a href="<c:url value='/expert'/>">查看全部待复核观察</a></p>
-    </c:if>
+  <header class="page-heading">
+    <h1>${expertQueue ? '待复核任务' : '辨识历史'}</h1>
+    <c:choose>
+      <c:when test="${expertQueue}">
+        <a class="secondary-link" href="<c:url value='/expert'/>">查看全部待复核观察</a>
+      </c:when>
+      <c:otherwise>
+        <a class="primary-link" href="<c:url value='/identify/upload'/>">新建辨识</a>
+      </c:otherwise>
+    </c:choose>
+  </header>
+  <section class="history-panel">
     <c:if test="${not empty historyMessage}">
       <p class="history-message" role="status"><c:out value="${historyMessage}"/></p>
     </c:if>
     <c:choose>
       <c:when test="${empty tasks}">
-        <p>${expertQueue ? '目前没有分给你的新版待复核任务。' : '还没有辨识记录。'}</p>
+        <p class="empty-state">${expertQueue ? '目前没有分配给你的待复核任务。' : '还没有辨识记录。'}</p>
       </c:when>
       <c:otherwise>
         <form id="identify-history-form" method="post" action="<c:url value='/identify/history/batch-delete'/>">
           <input type="hidden" name="offset" value="${offset}">
-          <div class="table-wrap">
+          <div class="table-wrap" role="region" aria-label="辨识任务列表" tabindex="0">
             <table class="history-table">
               <thead>
                 <tr>
@@ -57,7 +63,7 @@
                       <c:url var="detail" value="/identify/tasks/${task.id}/review"/>
                     </c:when>
                     <c:when test="${task.legacySound}">
-                      <c:set var="detail" value="<c:url value='/observations'/>"/>
+                      <c:url var="detail" value="/observations"/>
                     </c:when>
                   </c:choose>
                   <tr>
@@ -91,7 +97,7 @@
       </c:otherwise>
     </c:choose>
     <c:set var="listPath" value="${expertQueue ? '/identify/expert' : '/identify/history'}"/>
-    <div class="actions">
+    <div class="actions history-pagination">
       <c:if test="${offset > 0}">
         <c:url var="previous" value="${listPath}"><c:param name="offset" value="${previousOffset}"/></c:url>
         <a href="${previous}">上一页</a>

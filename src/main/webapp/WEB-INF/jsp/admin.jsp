@@ -13,7 +13,7 @@
     <a href="${ctx}/community/moderation">内容审核</a>
   </p>
 
-  <form class="form" method="get" action="${ctx}/admin">
+  <form class="form card filter-panel" method="get" action="${ctx}/admin">
     <p class="actions">
       <label style="margin:0">物种类别
         <select name="kind">
@@ -54,12 +54,18 @@
 
   <section class="card">
     <h2>平台数据</h2>
-    <p>物种档案 ${data.species} 种（动物 ${data.animals} · 植物 ${data.plants}），
-      观察记录 ${data.records} 条（待复核 ${data.pending}），
-      注册账号 ${data.accounts} 个，调查任务 ${data.tasks} 个，
-      作业区 ${data.areaCount} 个，计划点 ${data.pointCount} 个，
-      单位 ${data.unitCount} 个，公开分享 ${data.postCount} 篇，
-      专家问题 ${data.questionCount} 条，样本 ${data.sampleCount} 条。</p>
+    <dl class="metrics">
+      <div><dt>物种档案</dt><dd>${data.species} <small>种</small></dd><span class="meta">动物 ${data.animals} · 植物 ${data.plants}</span></div>
+      <div><dt>观察记录</dt><dd>${data.records} <small>条</small></dd><span class="meta">待复核 ${data.pending} 条</span></div>
+      <div><dt>注册账号</dt><dd>${data.accounts}</dd></div>
+      <div><dt>调查任务</dt><dd>${data.tasks}</dd></div>
+      <div><dt>作业区</dt><dd>${data.areaCount}</dd></div>
+      <div><dt>计划点</dt><dd>${data.pointCount}</dd></div>
+      <div><dt>单位</dt><dd>${data.unitCount}</dd></div>
+      <div><dt>公开分享</dt><dd>${data.postCount}</dd></div>
+      <div><dt>专家问题</dt><dd>${data.questionCount}</dd></div>
+      <div><dt>样本</dt><dd>${data.sampleCount}</dd></div>
+    </dl>
     <div class="two-cols">
       <div>
         <h3>物种类别占比（环形图）</h3>
@@ -156,52 +162,56 @@
       <h2>作业区筛选视图：${filterArea.name}</h2>
       <p class="meta">生境：${filterArea.habitat} · 中心 (${filterArea.center_lat}, ${filterArea.center_lng}) ·
         任务 ${empty areaTasks ? 0 : areaTasks.size()} 项 · 计划点 ${areaPointCount} 个 · 采集 ${areaVisitCount} 次</p>
-      <table class="list">
-        <tr><th>任务</th><th>执行方式</th><th>执行人</th><th>状态</th><th>发布时间</th><th></th></tr>
-        <c:forEach var="t" items="${areaTasks}">
-          <tr>
-            <td>${t.title}</td>
-            <td>${t.task_mode == 'DRONE' ? '无人机巡查' : '地面走查'}</td>
-            <td>${t.worker}</td>
-            <td><span class="status">${t.state_code}</span></td>
-            <td>${t.created}</td>
-            <td><a href="${ctx}/field/tasks/${t.id}">进入任务</a></td>
-          </tr>
-        </c:forEach>
-        <c:if test="${empty areaTasks}"><tr><td colspan="6">这个作业区还没有任务。</td></tr></c:if>
-      </table>
+      <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">
+        <table class="list">
+          <tr><th>任务</th><th>执行方式</th><th>执行人</th><th>状态</th><th>发布时间</th><th></th></tr>
+          <c:forEach var="t" items="${areaTasks}">
+            <tr>
+              <td>${t.title}</td>
+              <td>${t.task_mode == 'DRONE' ? '无人机巡查' : '地面走查'}</td>
+              <td>${t.worker}</td>
+              <td><span class="status">${t.state_code}</span></td>
+              <td>${t.created}</td>
+              <td><a href="${ctx}/field/tasks/${t.id}">进入任务</a></td>
+            </tr>
+          </c:forEach>
+          <c:if test="${empty areaTasks}"><tr><td colspan="6">这个作业区还没有任务。</td></tr></c:if>
+        </table>
+      </div>
       <p class="meta"><a href="${ctx}/admin">清除筛选，返回全局概览</a></p>
     </section>
   </c:if>
 
   <section class="card">
     <h2>各物种样本数（点击数字进入带筛选的样本明细）</h2>
-    <table class="list">
-      <tr><th>物种</th><th>类别</th><th>图像样本</th><th>音频样本</th></tr>
-      <c:forEach var="s" items="${data.speciesSamples}">
+    <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">
+      <table class="list">
+        <tr><th>物种</th><th>类别</th><th>图像样本</th><th>音频样本</th></tr>
+        <c:forEach var="s" items="${data.speciesSamples}">
+          <tr>
+            <td><a href="${ctx}/species/${s.id}">${s.cn}</a></td>
+            <td>${s.kind}</td>
+            <td>
+              <c:choose>
+                <c:when test="${s.img == null or s.img == 0}">0</c:when>
+                <c:otherwise><a href="${ctx}/admin/samples?species=${s.id}&media=IMAGE">${s.img}</a></c:otherwise>
+              </c:choose>
+            </td>
+            <td>
+              <c:choose>
+                <c:when test="${s.aud == null or s.aud == 0}">0</c:when>
+                <c:otherwise><a href="${ctx}/admin/samples?species=${s.id}&media=AUDIO">${s.aud}</a></c:otherwise>
+              </c:choose>
+            </td>
+          </tr>
+        </c:forEach>
         <tr>
-          <td><a href="${ctx}/species/${s.id}">${s.cn}</a></td>
-          <td>${s.kind}</td>
-          <td>
-            <c:choose>
-              <c:when test="${s.img == null or s.img == 0}">0</c:when>
-              <c:otherwise><a href="${ctx}/admin/samples?species=${s.id}&media=IMAGE">${s.img}</a></c:otherwise>
-            </c:choose>
-          </td>
-          <td>
-            <c:choose>
-              <c:when test="${s.aud == null or s.aud == 0}">0</c:when>
-              <c:otherwise><a href="${ctx}/admin/samples?species=${s.id}&media=AUDIO">${s.aud}</a></c:otherwise>
-            </c:choose>
-          </td>
+          <td>待鉴定样本（未关联物种，单列）</td>
+          <td>—</td>
+          <td colspan="2"><a href="${ctx}/admin/samples?species=__none__">${data.samplesPending} 份</a></td>
         </tr>
-      </c:forEach>
-      <tr>
-        <td>待鉴定样本（未关联物种，单列）</td>
-        <td>—</td>
-        <td colspan="2"><a href="${ctx}/admin/samples?species=__none__">${data.samplesPending} 份</a></td>
-      </tr>
-    </table>
+      </table>
+    </div>
   </section>
 
   <div class="two-cols">
@@ -222,18 +232,20 @@
 
   <section class="card">
     <h2>最近观察</h2>
-    <table class="list">
-      <tr><th>提交人</th><th>第一候选</th><th>状态</th><th>时间</th><th></th></tr>
-      <c:forEach var="o" items="${data.recent}">
-        <tr>
-          <td>${o.owner_name}</td>
-          <td>${o.first_name}</td>
-          <td><span class="status ${o.state_code == 'PENDING' ? 'warn' : ''}">${o.state_code}</span></td>
-          <td>${o.created}</td>
-          <td><a href="${ctx}/observations/${o.id}">查看</a></td>
-        </tr>
-      </c:forEach>
-    </table>
+    <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">
+      <table class="list">
+        <tr><th>提交人</th><th>第一候选</th><th>状态</th><th>时间</th><th></th></tr>
+        <c:forEach var="o" items="${data.recent}">
+          <tr>
+            <td>${o.owner_name}</td>
+            <td>${o.first_name}</td>
+            <td><span class="status ${o.state_code == 'PENDING' ? 'warn' : ''}">${o.state_code}</span></td>
+            <td>${o.created}</td>
+            <td><a href="${ctx}/observations/${o.id}">查看</a></td>
+          </tr>
+        </c:forEach>
+      </table>
+    </div>
   </section>
 
   <section class="card">
@@ -246,18 +258,20 @@
         <button type="submit">新建单位</button>
       </p>
     </form>
-    <table class="list">
-      <tr><th>代码</th><th>名称</th><th>简介</th><th>成员数</th><th>任务数</th></tr>
-      <c:forEach var="u" items="${units}">
-        <tr>
-          <td>${u.org_code}</td>
-          <td>${u.name}</td>
-          <td>${u.intro}</td>
-          <td>${u.member_count}</td>
-          <td>${u.task_count}</td>
-        </tr>
-      </c:forEach>
-    </table>
+    <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">
+      <table class="list">
+        <tr><th>代码</th><th>名称</th><th>简介</th><th>成员数</th><th>任务数</th></tr>
+        <c:forEach var="u" items="${units}">
+          <tr>
+            <td>${u.org_code}</td>
+            <td>${u.name}</td>
+            <td>${u.intro}</td>
+            <td>${u.member_count}</td>
+            <td>${u.task_count}</td>
+          </tr>
+        </c:forEach>
+      </table>
+    </div>
   </section>
 
   <section class="card">
@@ -312,11 +326,13 @@
 
   <section class="card">
     <h2>最近操作日志</h2>
-    <table class="list">
-      <tr><th>操作人</th><th>动作</th><th>时间</th></tr>
-      <c:forEach var="l" items="${data.logs}">
-        <tr><td>${l.who}</td><td>${l.action_name}</td><td>${l.created}</td></tr>
-      </c:forEach>
-    </table>
+    <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">
+      <table class="list">
+        <tr><th>操作人</th><th>动作</th><th>时间</th></tr>
+        <c:forEach var="l" items="${data.logs}">
+          <tr><td>${l.who}</td><td>${l.action_name}</td><td>${l.created}</td></tr>
+        </c:forEach>
+      </table>
+    </div>
   </section>
 <%@ include file="common/footer.jspf" %>

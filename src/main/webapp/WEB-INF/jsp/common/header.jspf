@@ -21,7 +21,7 @@
 <body>
 <header class="site-nav">
   <a class="site-name" href="${ctx}/">森知自然观察台</a>
-  <nav>
+  <nav aria-label="全站导航">
     <a href="${ctx}/" class="${section == 'home' ? 'current' : ''}">首页</a>
     <a href="${ctx}/species" class="${section == 'species' ? 'current' : ''}">图鉴</a>
     <a href="${ctx}/identify/upload" class="${section == 'identify' ? 'current' : ''}">识图与知音</a>
