@@ -31,6 +31,7 @@ public class SeedData implements ApplicationRunner {
   @Override
   @Transactional
   public void run(ApplicationArguments args) throws Exception {
+    migrate();
     seedAccounts();
     seedSpecies();
     seedTaxon();
@@ -44,6 +45,30 @@ public class SeedData implements ApplicationRunner {
     seedPosts();
     seedQuestions();
     seedSamples();
+  }
+
+  /**
+   * 老库结构升级：schema.sql 只负责新建表（IF NOT EXISTS），
+   * 已存在的老库（含演示数据）在这里做幂等补列，重复启动不报错。
+   */
+  private void migrate() {
+    addColumnIfMissing("field_point", "must_visit",
+        "BOOLEAN NOT NULL DEFAULT TRUE");
+    addColumnIfMissing("field_point", "min_photos",
+        "INT NOT NULL DEFAULT 1");
+  }
+
+  private void addColumnIfMissing(String table, String column, String definition) {
+    int n =
+        db.queryForObject(
+            "select count(*) from information_schema.columns"
+                + " where table_schema=database() and table_name=? and column_name=?",
+            Integer.class,
+            table,
+            column);
+    if (n == 0) {
+      db.execute("alter table " + table + " add column " + column + " " + definition);
+    }
   }
 
   /**
@@ -375,15 +400,23 @@ public class SeedData implements ApplicationRunner {
 
   private void insertPoint(String id, String taskId, int ord, String label, double lat, double lng,
       int radius) {
+    insertPoint(id, taskId, ord, label, lat, lng, radius, true, 1);
+  }
+
+  private void insertPoint(String id, String taskId, int ord, String label, double lat, double lng,
+      int radius, boolean mustVisit, int minPhotos) {
     db.update(
-        "insert into field_point values(?,?,?,?,?,?,?)",
+        "insert into field_point(id,task_id,ord,label,lat,lng,radius,must_visit,min_photos)"
+            + " values(?,?,?,?,?,?,?,?,?)",
         id,
         taskId,
         ord,
         label,
         lat,
         lng,
-        radius);
+        radius,
+        mustVisit,
+        minPhotos);
   }
 
   /** 知识关系图谱：8 个知识实体 + 20 条三元组关系（物种—关系—实体）。 */

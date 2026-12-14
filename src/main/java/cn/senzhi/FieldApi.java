@@ -94,12 +94,15 @@ public class FieldApi {
     return t;
   }
 
-  /** 某任务的计划点列表，左连采集记录（没采的显示空）。 */
+  /** 某任务的计划点列表，左连采集记录（没采的显示空），照片数含归档版本。 */
   private List<Map<String, Object>> points(String id) {
     String sql =
-        "select p.id,p.ord,p.label,p.lat,p.lng,p.radius,v.id as visit_id,v.source_type,"
+        "select p.id,p.ord,p.label,p.lat,p.lng,p.radius,p.must_visit,p.min_photos,"
+            + " v.id as visit_id,v.source_type,"
             + " v.result_code,v.distance_m, v.lat as actual_lat,v.lng as actual_lng,v.accuracy_m,"
-            + " v.note,v.check_note, date_format(v.captured_at,'%Y-%m-%d %H:%i') as captured"
+            + " v.note,v.check_note, date_format(v.captured_at,'%Y-%m-%d %H:%i') as captured,"
+            + " ((select count(*) from visit_archive va where va.point_id=p.id)"
+            + "  + (v.id is not null)) as photo_count"
             + " from field_point p left join field_visit v on v.point_id=p.id"
             + " where p.task_id=? order by p.ord";
     return db.queryForList(sql, id);
@@ -642,6 +645,8 @@ public class FieldApi {
     private Double lat;
     private Double lng;
     private Integer radius;
+    private Boolean mustVisit;
+    private Integer minPhotos;
 
     public String getName() {
       return name;
@@ -657,6 +662,14 @@ public class FieldApi {
 
     public Integer getRadius() {
       return radius;
+    }
+
+    public Boolean getMustVisit() {
+      return mustVisit;
+    }
+
+    public Integer getMinPhotos() {
+      return minPhotos;
     }
   }
 
@@ -789,7 +802,7 @@ public class FieldApi {
     if (!Set.of("高", "中", "低").contains(priority)) {
       priority = "中";
     }
-    // 起止时间（可选）：只做字符串格式校验
+    // 起止时间（可选）：字符串格式 + 先后顺序校验（任务书 7(5)：时间先后正确）
     String startDate = text(plan.getStartDate(), 20);
     String endDate = text(plan.getEndDate(), 20);
     if (!startDate.isBlank() && !startDate.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -797,6 +810,9 @@ public class FieldApi {
     }
     if (!endDate.isBlank() && !endDate.matches("\\d{4}-\\d{2}-\\d{2}")) {
       throw bad("结束日期格式应为 yyyy-MM-dd");
+    }
+    if (!startDate.isBlank() && !endDate.isBlank() && startDate.compareTo(endDate) > 0) {
+      throw bad("结束日期不能早于开始日期");
     }
     String id = UUID.randomUUID().toString();
     String worker =
@@ -834,6 +850,12 @@ public class FieldApi {
       if (radius < 30 || radius > 300) {
         throw bad("到达半径为 30–300 米");
       }
+      // 任务书 7(6)：是否必到 + 最低照片数（默认必到、至少 1 张；可选点可以不要求照片）
+      boolean mustVisit = p.getMustVisit() == null || p.getMustVisit();
+      int minPhotos = p.getMinPhotos() == null ? 1 : p.getMinPhotos();
+      if (minPhotos < 0 || minPhotos > 20 || (mustVisit && minPhotos < 1)) {
+        throw bad("点位「" + p.getName() + "」的最低照片数：可选点为 0–20，必到点至少 1 张");
+      }
       double lat = coord(p.getLat(), -90, 90);
       double lng = coord(p.getLng(), -180, 180);
       // 3. 计划点必须在作业区（或分区）边界内
@@ -845,16 +867,19 @@ public class FieldApi {
         throw bad("计划点「" + p.getName() + "」超出分区边界");
       }
       db.update(
-          "insert into field_point values(?,?,?,?,?,?,?)",
+          "insert into field_point(id,task_id,ord,label,lat,lng,radius,must_visit,min_photos)"
+              + " values(?,?,?,?,?,?,?,?,?)",
           UUID.randomUUID().toString(),
           id,
           ++ord,
           required(p.getName(), 100, "请填写点位名称"),
           lat,
           lng,
-          radius);
+          radius,
+          mustVisit,
+          minPhotos);
     }
-    event(id, a, "发布任务", "已锁定作业区边界、点位与到达半径");
+    event(id, a, "发布任务", "已锁定作业区边界、点位与到达半径（必到点与最低照片数一并生效）");
     return Map.of("id", id);
   }
 
@@ -1032,7 +1057,7 @@ public class FieldApi {
 
   // ==================== 送验与验收 ====================
 
-  /** 队员送验：所有必到点都有照片且定位例外已核验才能提交。 */
+  /** 队员送验：必到点都有照片、照片数达标、定位例外已核验才能提交（任务书 7(6) 完成规则）。 */
   @PostMapping("/tasks/{id}/submit")
   @Transactional
   @Audited("任务送验")
@@ -1046,13 +1071,25 @@ public class FieldApi {
       throw conflict("请按本次退回意见补交点位材料，再提交验收");
     }
     for (Map<String, Object> p : points(id)) {
-      String result = String.valueOf(p.get("result_code"));
-      if (!Set.of("VERIFIED", "APPROVED").contains(result)) {
-        throw conflict("每个必到点都要有照片，定位例外须先由带队人核验");
+      boolean mustVisit = Accounts.truthy(p.get("must_visit"));
+      boolean hasVisit = p.get("visit_id") != null;
+      if (mustVisit && !hasVisit) {
+        throw conflict("必到点「" + p.get("label") + "」还没有提交材料，跳过必到点须先向带队人说明");
+      }
+      if (hasVisit) {
+        String result = String.valueOf(p.get("result_code"));
+        if (!Set.of("VERIFIED", "APPROVED").contains(result)) {
+          throw conflict("点位「" + p.get("label") + "」的定位例外须先由带队人核验");
+        }
+        int need = ((Number) p.get("min_photos")).intValue();
+        int have = ((Number) p.get("photo_count")).intValue();
+        if (have < need) {
+          throw conflict("点位「" + p.get("label") + "」要求至少 " + need + " 张照片，目前 " + have + " 张");
+        }
       }
     }
     db.update("update field_task set state_code='SUBMITTED' where id=?", id);
-    event(id, a, "送交验收", "所有计划点材料已提交");
+    event(id, a, "送交验收", "必到点材料与照片数要求已满足");
     return Map.of("ok", true);
   }
 

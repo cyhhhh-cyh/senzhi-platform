@@ -46,7 +46,8 @@
           <div class="cand" style="align-items:flex-start">
             <span style="flex:1">
               <strong>${p.label}</strong>
-              <small class="meta">计划坐标 ${p.lng}, ${p.lat} · 半径 ${p.radius} 米</small>
+              <small class="meta">计划坐标 ${p.lng}, ${p.lat} · 半径 ${p.radius} 米 ·
+                ${p.must_visit ? '必到' : '可选点'} · 要求 ≥ ${p.min_photos} 张 · 已传 ${p.photo_count} 张</small>
               <c:if test="${p.visit_id != null}">
                 <p class="meta">采集坐标 ${p.actual_lng}, ${p.actual_lat} · ${p.source_type} ·
                   距计划点 ${p.distance_m} 米 ·
@@ -118,7 +119,7 @@
       <c:if test="${ranger and (task.state_code == 'ACTIVE' or task.state_code == 'RETURNED')}">
         <section class="card">
           <h3>送交验收</h3>
-          <p class="meta">每个必到点都要有照片，定位例外须先由带队人核验。</p>
+          <p class="meta">必到点都要有照片且张数达标，定位例外须先由带队人核验。</p>
           <form method="post" action="${ctx}/field/tasks/${task.id}/submit">
             <button type="submit">送交验收</button>
           </form>

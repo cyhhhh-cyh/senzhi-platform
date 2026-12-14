@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS field_task (
 CREATE TABLE IF NOT EXISTS field_point (
   id VARCHAR(50) PRIMARY KEY, task_id VARCHAR(50) NOT NULL,
   ord INT NOT NULL, label VARCHAR(100) NOT NULL, lat DOUBLE NOT NULL, lng DOUBLE NOT NULL, radius INT NOT NULL,
+  must_visit BOOLEAN NOT NULL DEFAULT TRUE, min_photos INT NOT NULL DEFAULT 1,
   UNIQUE KEY uk_field_point (task_id, ord)
 );
 

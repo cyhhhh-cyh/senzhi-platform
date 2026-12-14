@@ -94,6 +94,11 @@ public class FieldController {
     for (Map<String, Object> flight : flights) {
       flight.put("has_image", Accounts.truthy(flight.get("has_image")));
     }
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> pts = (List<Map<String, Object>>) task.get("points");
+    for (Map<String, Object> p : pts) {
+      p.put("must_visit", Accounts.truthy(p.get("must_visit")));
+    }
     model.addAttribute("task", task);
     Accounts.Actor actor = Accounts.current(request);
     model.addAttribute("ranger", "RANGER".equals(actor.getRole()));
@@ -110,7 +115,7 @@ public class FieldController {
     return "field-task";
   }
 
-  /** 发布走查任务：计划点按“名称,纬度,经度,半径米”每行一个。 */
+  /** 发布走查任务：计划点按“名称,纬度,经度,半径米[,必到,最少照片]”每行一个。 */
   @PostMapping("/field/tasks")
   public String create(HttpServletRequest request, @RequestParam String title,
       @RequestParam(defaultValue = "") String area, @RequestParam String taskMode,
@@ -125,7 +130,7 @@ public class FieldController {
     List<Map<String, Object>> planPoints = new ArrayList<>();
     for (String line : points.split("\\R")) {
       String[] parts = line.strip().split(",");
-      if (parts.length != 4) {
+      if (parts.length != 4 && parts.length != 6) {
         continue;
       }
       Map<String, Object> p = new LinkedHashMap<>();
@@ -133,6 +138,10 @@ public class FieldController {
       p.put("lat", Double.parseDouble(parts[1].strip()));
       p.put("lng", Double.parseDouble(parts[2].strip()));
       p.put("radius", Integer.parseInt(parts[3].strip()));
+      if (parts.length == 6) {
+        p.put("mustVisit", !"否".equals(parts[4].strip()));
+        p.put("minPhotos", Integer.parseInt(parts[5].strip()));
+      }
       planPoints.add(p);
     }
     Map<String, Object> plan = new LinkedHashMap<>();

@@ -103,7 +103,7 @@ public class KnowledgeApi {
 
   // ==================== 物种样本 ====================
 
-  /** 样本列表：按物种/介质筛选 + 分页；species 为空显示待鉴定样本。 */
+  /** 样本列表：按物种/介质筛选 + 分页；species=__none__ 只看待鉴定样本。 */
   @GetMapping("/samples")
   public Map<String, Object> samples(
       @RequestParam(defaultValue = "") String species,
@@ -120,7 +120,9 @@ public class KnowledgeApi {
                 + " from species_sample s left join species sp on sp.id=s.species_id"
                 + " where s.deleted=false");
     List<Object> args = new ArrayList<>();
-    if (!sid.isBlank()) {
+    if ("__none__".equals(sid)) {
+      sql.append(" and s.species_id is null");
+    } else if (!sid.isBlank()) {
       sql.append(" and s.species_id=?");
       args.add(sid);
     }

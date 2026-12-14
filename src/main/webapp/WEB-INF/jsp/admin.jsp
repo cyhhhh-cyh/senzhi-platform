@@ -196,6 +196,11 @@
           </td>
         </tr>
       </c:forEach>
+      <tr>
+        <td>待鉴定样本（未关联物种，单列）</td>
+        <td>—</td>
+        <td colspan="2"><a href="${ctx}/admin/samples?species=__none__">${data.samplesPending} 份</a></td>
+      </tr>
     </table>
   </section>
 

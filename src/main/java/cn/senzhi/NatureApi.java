@@ -979,6 +979,11 @@ public class NatureApi {
     out.put(
         "sampleCount",
         db.queryForObject("select count(*) from species_sample where deleted=false", Integer.class));
+    out.put(
+        "samplesPending",
+        db.queryForObject(
+            "select count(*) from species_sample where species_id is null and deleted=false",
+            Integer.class));
     // 任务数（受作业区/单位筛选）
     out.put("tasks", countTasks(areaFilter, orgFilter));
     // 观察状态分布（柱状图，同一套筛选）

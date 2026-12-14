@@ -59,7 +59,8 @@
       <label>任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label>
       <label>计划点（每行一个：名称,纬度,经度,到达半径米，必须在作业区边界内）<textarea name="points" required rows="3">林缘入口,40.00140,116.33840,80
 水岸步道,40.00210,116.33930,80</textarea></label>
-      <p class="meta">发布后自动分派给本单位队员，本次点位与边界版本锁定。默认示例点位在“林地样区”作业区内。</p>
+      <p class="meta">每个点默认“必到、至少 1 张照片”；如需调整，在行尾追加两个数：是否必到（是/否）、最少照片数，
+        例如：备用观测点,40.00180,116.33880,80,否,0。发布后自动分派给本单位队员。默认示例点位在“林地样区”作业区内。</p>
       <button type="submit">发布并分派</button>
     </form>
   </section>

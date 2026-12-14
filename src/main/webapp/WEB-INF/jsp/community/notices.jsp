@@ -22,7 +22,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th scope="col">勾选</th><th scope="col">状态</th><th scope="col">消息</th><th scope="col">时间</th><th scope="col">操作</th></tr>
+              <tr><th scope="col"><input type="checkbox" onclick="toggleAll(this)" aria-label="全选本页"> 勾选</th><th scope="col">状态</th><th scope="col">消息</th><th scope="col">时间</th><th scope="col">操作</th></tr>
             </thead>
             <tbody>
               <c:forEach var="notice" items="${notices}">
