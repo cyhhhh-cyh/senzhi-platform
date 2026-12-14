@@ -13,8 +13,8 @@
 <main>
   <%@ include file="nav.jspf" %>
   <h1><c:out value="${task.typeName}"/></h1>
-  <p><c:out value="${task.fileName}"/> · <c:out value="${task.created}"/></p>
-  <div>
+  <p class="page-meta"><c:out value="${task.fileName}"/> · <c:out value="${task.created}"/></p>
+  <div class="detail-grid">
     <section>
       <h2>${task.sound ? '录音' : '原始图片'}</h2>
       <%@ include file="task-media.jspf" %>
@@ -24,7 +24,7 @@
       </c:if>
     </section>
     <section aria-label="任务结果">
-      <h2>任务状态 <c:out value="${task.statusName}"/></h2>
+      <h2>任务状态 <span class="status-badge" data-state="${task.statusCode}"><c:out value="${task.statusName}"/></span></h2>
       <%-- 成功后按任务类型展示结果，其余状态显示处理进度和可用操作。 --%>
       <c:choose>
         <c:when test="${task.statusCode == 'SUCCEEDED'}">
@@ -44,14 +44,16 @@
             </c:when>
             <c:when test="${task.taskType == 'COUNT'}">
               <p>模拟目标数量 <strong><c:out value="${result.count}"/></strong></p>
-              <table class="identify-table" aria-label="模拟目标框坐标">
-                <thead><tr><th>框</th><th>距左</th><th>距上</th><th>宽</th><th>高</th></tr></thead>
-                <tbody>
-                  <c:forEach var="box" items="${result.boxes}" varStatus="row">
-                    <tr><td>${row.count}</td><td>${box.x}%</td><td>${box.y}%</td><td>${box.width}%</td><td>${box.height}%</td></tr>
-                  </c:forEach>
-                </tbody>
-              </table>
+              <div class="table-wrap">
+                <table class="identify-table" aria-label="模拟目标框坐标">
+                  <thead><tr><th>框</th><th>距左</th><th>距上</th><th>宽</th><th>高</th></tr></thead>
+                  <tbody>
+                    <c:forEach var="box" items="${result.boxes}" varStatus="row">
+                      <tr><td>${row.count}</td><td>${box.x}%</td><td>${box.y}%</td><td>${box.width}%</td><td>${box.height}%</td></tr>
+                    </c:forEach>
+                  </tbody>
+                </table>
+              </div>
             </c:when>
             <c:otherwise>
               <h3>候选物种</h3>
@@ -75,7 +77,7 @@
           <%-- 已保存的任务有观察详情链接，首次保存由上传者提交。 --%>
           <c:choose>
             <c:when test="${not empty task.observationId}">
-              <a href="<c:url value='/identify/tasks/${task.id}/review'/>">查看观察与复核</a>
+              <a class="primary-link" href="<c:url value='/identify/tasks/${task.id}/review'/>">查看观察与复核</a>
             </c:when>
             <c:when test="${owner}">
               <form method="post" action="<c:url value='/identify/tasks/${task.id}/save'/>">

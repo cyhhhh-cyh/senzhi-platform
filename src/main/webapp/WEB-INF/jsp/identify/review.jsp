@@ -12,8 +12,8 @@
 <main>
   <%@ include file="nav.jspf" %>
   <h1>观察与专家复核</h1>
-  <p>观察编号 <c:out value="${task.observationId}"/></p>
-  <div>
+  <p class="page-meta">观察编号 <c:out value="${task.observationId}"/></p>
+  <div class="detail-grid">
     <section>
       <h2>原始材料</h2>
       <%@ include file="task-media.jspf" %>
@@ -24,7 +24,7 @@
       </div>
     </section>
     <section>
-      <h2>复核意见 <c:out value="${task.reviewName}"/></h2>
+      <h2>复核意见 <span class="status-badge" data-state="${task.reviewState}"><c:out value="${task.reviewName}"/></span></h2>
       <c:if test="${not empty observation.conclusion_name}">
         <p>专家确认的物种 <strong><c:out value="${observation.conclusion_name}"/></strong></p>
       </c:if>

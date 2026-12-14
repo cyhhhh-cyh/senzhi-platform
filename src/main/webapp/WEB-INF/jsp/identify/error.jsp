@@ -13,16 +13,18 @@
   <%@ include file="nav.jspf" %>
   <h1>操作未完成</h1>
   <section>
-    <p role="alert"><c:out value="${message}" default="请稍后再试。"/></p>
-    <c:choose>
-      <c:when test="${status == 401}">
-        <a href="<c:url value='/'/>">返回观察台登录</a>
-      </c:when>
-      <c:otherwise>
-        <a href="<c:url value='/identify/upload'/>">返回上传页</a>
-        <a href="<c:url value='/identify/history'/>">查看辨识历史</a>
-      </c:otherwise>
-    </c:choose>
+    <p class="notice" role="alert"><c:out value="${message}" default="请稍后再试。"/></p>
+    <div class="actions">
+      <c:choose>
+        <c:when test="${status == 401}">
+          <a href="<c:url value='/'/>">返回观察台登录</a>
+        </c:when>
+        <c:otherwise>
+          <a href="<c:url value='/identify/upload'/>">返回上传页</a>
+          <a href="<c:url value='/identify/history'/>">查看辨识历史</a>
+        </c:otherwise>
+      </c:choose>
+    </div>
   </section>
 </main>
 </body>

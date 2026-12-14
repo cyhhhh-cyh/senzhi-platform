@@ -13,6 +13,7 @@
 </head>
 <body>
 <main>
+  <c:set var="activeIdentifyPage" value="${expertQueue ? 'expert' : 'history'}"/>
   <%@ include file="nav.jspf" %>
   <%-- 个人历史和专家的待复核列表共用这张表。 --%>
   <h1>${expertQueue ? '待复核任务' : '辨识历史'}</h1>
@@ -69,8 +70,12 @@
                     <td><a href="${detail}"><c:out value="${task.fileName}"/></a></td>
                     <td><c:out value="${task.typeName}"/></td>
                     <td><c:out value="${task.created}"/></td>
-                    <td><c:out value="${task.statusName}"/></td>
-                    <td><c:out value="${task.reviewName}"/></td>
+                    <td><span class="status-badge" data-state="${task.statusCode}"><c:out value="${task.statusName}"/></span></td>
+                    <td>
+                      <c:if test="${not empty task.reviewName}">
+                        <span class="status-badge" data-state="${task.reviewState}"><c:out value="${task.reviewName}"/></span>
+                      </c:if>
+                    </td>
                   </tr>
                 </c:forEach>
               </tbody>
