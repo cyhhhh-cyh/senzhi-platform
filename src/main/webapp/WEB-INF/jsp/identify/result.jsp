@@ -23,14 +23,14 @@
         <p><c:out value="${task.note}"/></p>
       </c:if>
     </section>
-    <section aria-label="任务结果">
+    <section class="result-panel" aria-label="任务结果">
       <h2>任务状态 <span class="status-badge" data-state="${task.statusCode}"><c:out value="${task.statusName}"/></span></h2>
       <%-- 成功后按任务类型展示结果，其余状态显示处理进度和可用操作。 --%>
       <c:choose>
         <c:when test="${task.statusCode == 'SUCCEEDED'}">
-          <p><c:out value="${result.model}"/></p>
+          <p class="page-meta"><c:out value="${result.model}"/></p>
           <c:if test="${result.uncertain}">
-            <p class="notice">这次结果不确定，可以保存后申请专家复核。</p>
+            <p class="notice result-warning">这次结果不确定，可以保存后申请专家复核。</p>
           </c:if>
           <c:if test="${not empty result.explanation}">
             <p><c:out value="${result.explanation}"/></p>
@@ -60,14 +60,28 @@
               <ol class="identify-candidates">
                 <c:forEach var="candidate" items="${result.candidates}">
                   <li>
-                    <c:choose>
-                      <c:when test="${not empty candidate.id}">
-                        <a href="<c:url value='/species/${candidate.id}'/>"><c:out value="${candidate.name}"/></a>
-                      </c:when>
-                      <c:otherwise><strong><c:out value="${candidate.name}"/></strong></c:otherwise>
-                    </c:choose>
-                    <span><c:out value="${candidate.latin}"/> · <fmt:formatNumber value="${candidate.score}" maxFractionDigits="3"/></span>
-                    <c:if test="${not empty candidate.note}"><p><c:out value="${candidate.note}"/></p></c:if>
+                    <div class="candidate-row">
+                      <strong class="candidate-name">
+                        <c:choose>
+                          <c:when test="${not empty candidate.id}">
+                            <a href="<c:url value='/species/${candidate.id}'/>"><c:out value="${candidate.name}"/></a>
+                          </c:when>
+                          <c:otherwise><c:out value="${candidate.name}"/></c:otherwise>
+                        </c:choose>
+                      </strong>
+                      <c:if test="${not empty candidate.score}">
+                        <span class="candidate-score">
+                          ${task.sound ? '匹配分数' : '相似度'}
+                          <fmt:formatNumber value="${candidate.score}" maxFractionDigits="3"/>
+                        </span>
+                      </c:if>
+                    </div>
+                    <c:if test="${not empty candidate.latin}">
+                      <em class="candidate-meta"><c:out value="${candidate.latin}"/></em>
+                    </c:if>
+                    <c:if test="${not empty candidate.note}">
+                      <p class="candidate-meta"><c:out value="${candidate.note}"/></p>
+                    </c:if>
                   </li>
                 </c:forEach>
               </ol>

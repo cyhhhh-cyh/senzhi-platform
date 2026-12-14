@@ -8,6 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>识图与知音 · 森知</title>
   <link rel="stylesheet" href="<c:url value='/identify.css'/>">
+  <script src="<c:url value='/identify-upload.js'/>" defer></script>
 </head>
 <body>
 <main class="identify-upload-page">
@@ -49,6 +50,11 @@
       </c:if>
       <form method="post" enctype="multipart/form-data" action="<c:url value='${imageAction}'/>">
         <label>图片文件<input type="file" name="file" accept="image/jpeg,image/png"></label>
+        <figure class="upload-preview" data-upload-preview hidden>
+          <figcaption role="status"></figcaption>
+          <img alt="所选图片预览">
+          <p class="preview-message" role="status" hidden></p>
+        </figure>
         <div class="upload-options">
           <c:if test="${not visitor}">
             <label>任务类型
@@ -93,6 +99,11 @@
         <form method="post" enctype="multipart/form-data" action="<c:url value='/identify/tasks'/>">
           <input type="hidden" name="taskType" value="SOUND">
           <label>录音文件<input type="file" name="file" accept=".wav,.mp3,.webm,audio/wav,audio/mpeg,audio/webm"></label>
+          <figure class="upload-preview" data-upload-preview hidden>
+            <figcaption role="status"></figcaption>
+            <audio controls preload="metadata" aria-label="所选录音预览"></audio>
+            <p class="preview-message" role="status" hidden></p>
+          </figure>
           <label>声音样例
             <select name="sample">
               <option value="">使用上传文件</option>

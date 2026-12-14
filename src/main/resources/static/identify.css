@@ -82,6 +82,7 @@ section > h2:first-child {
 .upload-forms > section {
   display: flex;
   flex-direction: column;
+  border-top: 3px solid #87ad96;
 }
 
 .upload-forms > section:only-child {
@@ -218,6 +219,51 @@ button:disabled {
   margin-bottom: 14px;
 }
 
+.upload-forms > section, .result-panel {
+  box-shadow: 0 3px 12px #2346380e;
+}
+
+/* 本地图片和录音的预览区。 */
+.upload-preview {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #d7e2da;
+  border-radius: 7px;
+  background: #f3f7f4;
+}
+
+.upload-preview figcaption {
+  margin-bottom: 8px;
+  color: #305847;
+  font-size: .875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.upload-preview img {
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  border-radius: 5px;
+  background: #e8f0ea;
+  object-fit: contain;
+}
+
+.upload-preview audio {
+  display: block;
+  height: 42px;
+}
+
+.upload-preview [hidden] {
+  display: none;
+}
+
+.preview-message {
+  margin: 0;
+  color: #7d3c26;
+  font-size: .875rem;
+}
+
 .actions a {
   display: inline-block;
   padding: 5px 10px;
@@ -276,6 +322,16 @@ button:disabled {
   border-radius: 5px;
 }
 
+.result-warning {
+  border: 1px solid #ebd5a6;
+  background: #fff6e0;
+  color: #77531a;
+}
+
+.result-panel form, .result-panel .primary-link {
+  margin-top: 8px;
+}
+
 .trial-candidates img {
   width: 48px;
   height: 48px;
@@ -293,12 +349,56 @@ button:disabled {
   padding-left: 24px;
 }
 
-.identify-candidates li, .identify-log li {
+.identify-candidates li {
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  border: 1px solid #dfe7e0;
+  border-radius: 7px;
+  background: #fcfdfc;
+}
+
+.identify-candidates li:first-child {
+  border-color: #a8c8b3;
+  background: #eaf4ed;
+}
+
+.candidate-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.candidate-name {
+  color: #244638;
+}
+
+.identify-candidates li:first-child .candidate-name {
+  font-size: 1.1rem;
+}
+
+.candidate-score {
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: #e2efe6;
+  color: #305847;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.candidate-meta {
+  margin: 4px 0 0;
+  color: #505e54;
+  font-size: .875rem;
+}
+
+.identify-log li {
   padding: 8px 4px;
   border-bottom: 1px solid #e3e9e4;
 }
 
-.identify-candidates span, .identify-log span {
+.identify-log span {
   color: #505e54;
   font-size: .875rem;
 }

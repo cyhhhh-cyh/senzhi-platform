@@ -26,11 +26,16 @@ public class BrowserHeaders extends OncePerRequestFilter {
 
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
-    res.setHeader(
-        "Content-Security-Policy",
+    String contentPolicy =
         "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline';"
             + " script-src 'self'; connect-src 'self'; frame-ancestors 'none'; frame-src 'none';"
-            + " base-uri 'self'; form-action 'self'");
+            + " base-uri 'self'; form-action 'self'";
+    String path = req.getServletPath();
+    if ("/identify".equals(path) || "/identify/upload".equals(path) || "/identify/try".equals(path)) {
+      // 上传页的录音预览使用浏览器为本地文件创建的 blob 地址。
+      contentPolicy += "; media-src 'self' blob:";
+    }
+    res.setHeader("Content-Security-Policy", contentPolicy);
 
     // 防 CSRF：跨站提交的请求浏览器会自动带上 Origin 头，这里校验它与本站一致
     String origin = req.getHeader("Origin");
