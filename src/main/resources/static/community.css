@@ -1,62 +1,41 @@
-body {
-  max-width: 960px;
-  margin: auto;
-  padding: 16px;
-  background: white;
-  color: black;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-a { color: inherit; }
-.current { font-weight: bold; }
-h1 { font-size: 1.5em; }
-h2 { font-size: 1.2em; }
-
-/* 导航和操作按钮在窄屏上自动换行 */
-header, nav, .actions {
+/* 导航、卡片、表单和列表沿用主站 main.css。 */
+.community-nav {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
+  gap: 8px 20px;
+  margin-bottom: 18px;
 }
-.account { margin-left: auto; }
-main > nav, main > form { margin: 12px 0; }
+.community-nav a { text-decoration: none; }
+.community-nav a:hover, .community-nav .current { text-decoration: underline; }
+.community-nav .current { font-weight: bold; }
+.heading { margin-top: 0; }
+.heading h1 { margin: 0 auto 0 0; }
 
-/* 表单保留浏览器原生样式 */
-.editor { max-width: 680px; }
-.editor label { display: block; margin: 12px 0; }
-input, select, textarea { max-width: 100%; box-sizing: border-box; }
-.editor input:not([type="checkbox"]), .editor textarea, .editor select {
-  display: block;
-  margin-top: 4px;
-}
-.editor input[name="title"], textarea { width: 100%; }
+main { overflow-wrap: anywhere; }
 .user-text { white-space: pre-wrap; }
-img { max-width: 100%; height: auto; }
-summary { cursor: pointer; }
+img, audio { max-width: 100%; }
+details, form.form { margin-top: 14px; }
+summary { cursor: pointer; color: #305847; }
+#comments article { border-bottom: 1px solid #d7ded7; }
+input, select, textarea { box-sizing: border-box; }
+form.form input[type="checkbox"] { display: inline; width: auto; margin: 0 6px 0 0; }
 
-/* 宽表格可以在容器内横向滚动 */
-.table-wrap { overflow-x: auto; margin: 12px 0; }
-table { width: 100%; border-collapse: collapse; }
-th, td {
-  border: 1px solid #999;
-  padding: 6px 8px;
-  text-align: left;
-  vertical-align: top;
-}
-th, td button, #reports td:nth-child(5) { white-space: nowrap; }
+/* 审核表单和通知操作在窄屏上留在表格内。 */
+.table-wrap { overflow-x: auto; }
+table.list th, td button { white-space: nowrap; }
+table.list td { vertical-align: top; }
+td .actions { margin: 0; gap: 6px; }
+td label input { display: block; margin: 6px 0; width: 100%; }
 #reports th:last-child { width: 30%; }
-td .actions { gap: 6px; }
-td label { display: block; margin-bottom: 6px; }
-td label input { display: block; }
-@media (max-width: 600px) {
-  body { padding: 10px; }
-  th, td { padding: 4px; }
-  header nav { order: 1; width: 100%; }
-  section[id] table { min-width: 600px; }
-  table { font-size: 14px; }
-  main > .table-wrap th:nth-child(2) { width: 3em; }
-  main > .table-wrap th:nth-child(3) { width: 4em; }
-  td .actions { flex-direction: column; align-items: start; }
+#posts th:last-child { width: 34%; }
+#notice-batch + .table-wrap td:last-child { width: 10em; }
+#notice-batch + .table-wrap td:last-child .actions { flex-wrap: nowrap; }
+
+@media (max-width: 680px) {
+  .community-nav { gap: 6px 14px; font-size: .92rem; }
+  section.card { padding: 12px; }
+  table.list th, table.list td { padding: 6px; font-size: .88rem; }
+  input, textarea, select { font-size: 16px; }
+  section[id] table { min-width: 620px; }
+  #notice-batch + .table-wrap table { min-width: 510px; }
 }

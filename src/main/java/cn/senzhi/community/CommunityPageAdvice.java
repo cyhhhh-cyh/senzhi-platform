@@ -1,6 +1,7 @@
 package cn.senzhi.community;
 
 import cn.senzhi.Accounts;
+import cn.senzhi.site.SitePageAdvice;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
@@ -19,6 +20,7 @@ public class CommunityPageAdvice {
   @ModelAttribute
   public void pageInfo(HttpServletRequest request, Model model) {
     model.addAttribute("actor", Accounts.current(request));
+    model.addAttribute("roleName", SitePageAdvice.ROLE_NAMES);
     model.addAttribute("categories", Map.of("NOTE", "观察笔记", "SCIENCE", "科普分享", "IDENTIFY", "求鉴定"));
     model.addAttribute("postStates", Map.of("DRAFT", "草稿", "PENDING", "待审核", "PUBLISHED", "已发布",
         "REJECTED", "已退回", "REMOVED", "已下架"));
@@ -32,6 +34,7 @@ public class CommunityPageAdvice {
     int status = exception.getStatusCode().value();
     response.setStatus(status);
     model.addAttribute("actor", Accounts.current(request));
+    model.addAttribute("roleName", SitePageAdvice.ROLE_NAMES);
     model.addAttribute("status", status);
     model.addAttribute("errorMessage", exception.getReason());
     return "community/error";

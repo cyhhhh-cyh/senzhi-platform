@@ -1,20 +1,20 @@
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <c:set var="pageTitle" value="社区审核"/>
-<c:set var="section" value="moderation"/>
+<c:set var="communitySection" value="moderation"/>
 <%@ include file="header.jspf" %>
-  <div class="actions">
+  <div class="actions heading">
     <h1>社区审核</h1>
     <a href="<c:url value='/admin'/>">返回系统概览</a>
   </div>
-  <nav aria-label="审核栏目">
+  <nav class="pager" aria-label="审核栏目">
     <a href="#posts">待审帖子</a><a href="#comments">评论管理</a>
     <a href="#reports">举报处理</a><a href="#questions">问题分派</a>
   </nav>
-  <section id="posts">
+  <section class="card" id="posts">
     <h2>待审帖子</h2>
     <div class="table-wrap">
-      <table>
+      <table class="list">
         <thead>
           <tr><th>帖子标题</th><th>作者</th><th>时间</th><th>审核</th></tr>
         </thead>
@@ -30,8 +30,8 @@
                   <label>审核意见（选填）<input name="note" maxlength="400"></label>
                   <div class="actions">
                     <button name="action" value="APPROVED" type="submit">通过</button>
-                    <button name="action" value="REJECTED" type="submit">退回</button>
-                    <button name="action" value="REMOVE" type="submit">下架</button>
+                    <button class="secondary" name="action" value="REJECTED" type="submit">退回</button>
+                    <button class="danger" name="action" value="REMOVE" type="submit">下架</button>
                   </div>
                 </form>
               </td>
@@ -42,10 +42,10 @@
     </div>
   </section>
 
-  <section id="comments">
+  <section class="card" id="comments">
     <h2>评论管理</h2>
     <div class="table-wrap">
-      <table>
+      <table class="list">
         <thead>
           <tr><th>帖子标题</th><th>评论人</th><th>评论内容</th><th>时间</th><th>操作</th></tr>
         </thead>
@@ -59,7 +59,7 @@
               <td><c:out value="${comment.created}"/></td>
               <td>
                 <form method="post" action="<c:url value='/community/moderation/comments/${comment.id}/hide'/>">
-                  <button type="submit">隐藏评论</button>
+                  <button class="danger" type="submit">隐藏评论</button>
                 </form>
               </td>
             </tr>
@@ -69,10 +69,10 @@
     </div>
   </section>
 
-  <section id="reports">
+  <section class="card" id="reports">
     <h2>举报处理</h2>
     <div class="table-wrap">
-      <table>
+      <table class="list">
         <thead>
           <tr><th>帖子标题</th><th>举报人</th><th>举报原因</th><th>时间</th><th>状态</th><th>处理</th></tr>
         </thead>
@@ -92,7 +92,7 @@
                       <label>处理意见（选填）<input name="note" maxlength="400"></label>
                       <div class="actions">
                         <button name="action" value="KEEP" type="submit">保留帖子</button>
-                        <button name="action" value="REMOVE" type="submit">下架帖子</button>
+                        <button class="danger" name="action" value="REMOVE" type="submit">下架帖子</button>
                       </div>
                     </form>
                   </c:when>
@@ -106,10 +106,10 @@
     </div>
   </section>
 
-  <section id="questions">
+  <section class="card" id="questions">
     <h2>问题分派</h2>
     <div class="table-wrap">
-      <table>
+      <table class="list">
         <thead>
           <tr><th>问题标题</th><th>提问人</th><th>状态</th><th>受理专家</th></tr>
         </thead>
@@ -119,7 +119,7 @@
             <tr>
               <td><a href="<c:url value='/community/questions/${question.id}'/>"><c:out value="${question.title}"/></a></td>
               <td><c:out value="${question.asker}"/></td>
-              <td><c:out value="${questionStates[question.state_code]}"/></td>
+              <td><span class="status"><c:out value="${questionStates[question.state_code]}"/></span></td>
               <td><c:out value="${empty question.expert ? '未分派' : question.expert}"/></td>
             </tr>
           </c:forEach>
@@ -127,6 +127,4 @@
       </table>
     </div>
   </section>
-</main>
-</body>
-</html>
+<%@ include file="../common/footer.jspf" %>
