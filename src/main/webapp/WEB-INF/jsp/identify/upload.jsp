@@ -79,7 +79,6 @@
       </form>
     </section>
     <c:if test="${not visitor}">
-      <hr>
       <section id="sound">
         <h2>知音</h2>
         <p>上传一段 WAV、MP3 或 WebM（最多 10 MB），也可以选一段演示录音。</p>
