@@ -76,6 +76,9 @@ public class HomeController {
             Map.of("username", "expert", "label", "专家 expert"),
             Map.of("username", "ranger", "label", "队员 ranger"),
             Map.of("username", "manager", "label", "带队人 manager"),
+            // 湿地单位账号：演示"两个单位数据互相看不到"时用来切换对比
+            Map.of("username", "ranger2", "label", "湿地队员 ranger2"),
+            Map.of("username", "manager2", "label", "湿地带队人 manager2"),
             Map.of("username", "sysadmin", "label", "系统管理员 sysadmin"),
             Map.of("username", "admin", "label", "超级管理员 admin")));
     return "login";

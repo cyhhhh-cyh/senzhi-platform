@@ -31,11 +31,11 @@
     <section class="card">
       <h2>最近问答记录</h2>
       <form method="post" action="${ctx}/qa/history/batch-delete"
-            onsubmit="return confirm('确认删除已勾选的问答历史？')">
+            data-site-confirm="确认删除已勾选的问答历史？">
         <c:if test="${not empty history}">
           <p class="actions">
             <button class="danger" type="submit">批量删除</button>
-            <label style="margin:0"><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+            <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
           </p>
         </c:if>
         <c:forEach var="item" items="${history}">

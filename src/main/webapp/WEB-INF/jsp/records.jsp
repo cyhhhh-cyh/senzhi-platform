@@ -8,7 +8,7 @@
   <p class="actions">
     <form class="inline" method="get" action="${ctx}/observations">
       <label style="margin:0">每页条数
-        <select name="limit" onchange="this.form.submit()">
+        <select name="limit" data-submit-on-change>
           <option value="10" ${limit == 10 ? 'selected' : ''}>10</option>
           <option value="20" ${limit == 20 ? 'selected' : ''}>20</option>
           <option value="50" ${limit == 50 ? 'selected' : ''}>50</option>
@@ -17,11 +17,11 @@
     </form>
   </p>
   <form method="post" action="${ctx}/observations/batch-delete"
-        onsubmit="return confirm('确认删除已勾选的观察记录？删除后不再显示，历史复核事件与证据保留。')">
+        data-site-confirm="确认删除已勾选的观察记录？删除后不再显示，历史复核事件与证据保留。">
     <c:if test="${not empty items}">
       <p class="actions">
         <button class="danger" type="submit">批量删除</button>
-        <label style="margin:0"><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+        <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
       </p>
     </c:if>
     <section class="card">

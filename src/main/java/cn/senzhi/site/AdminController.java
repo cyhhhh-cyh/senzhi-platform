@@ -270,7 +270,7 @@ public class AdminController {
   @PostMapping("/admin/accounts/{id}/toggle")
   public String toggle(HttpServletRequest request, @PathVariable String id,
       @RequestParam boolean disable, RedirectAttributes redirect) {
-    nature.toggleAccount(request, id, Map.of("disable", disable));
+    nature.toggleAccount(request, id, Map.of("disabled", disable));
     redirect.addFlashAttribute("flash", disable ? "账号已停用。" : "账号已恢复。");
     return "redirect:/admin/accounts";
   }
@@ -442,7 +442,7 @@ public class AdminController {
     return "redirect:/admin";
   }
 
-  /** 日志列表：按操作人 / 业务类型筛选（任务书 8(2)）。 */
+  /** 日志列表：按操作人 / 业务类型筛选（任务书 8(2)）。 操作日志页*/
   @GetMapping("/admin/logs")
   public String logs(HttpServletRequest request,
       @RequestParam(defaultValue = "") String who, @RequestParam(defaultValue = "") String action,
@@ -474,13 +474,14 @@ public class AdminController {
     return "admin-logs";
   }
 
-  /** 数据库浏览。 */
+  /** 数据库浏览（每页 50 行，可翻页看全表）。 */
   @GetMapping("/admin/db")
   public String db(HttpServletRequest request,
-      @RequestParam(defaultValue = "account") String table, Model model) {
+      @RequestParam(defaultValue = "account") String table,
+      @RequestParam(defaultValue = "0") int offset, Model model) {
     Accounts.require(request, "ADMIN");
     model.addAttribute("section", "admin");
-    model.addAttribute("data", nature.dbView(request, table));
+    model.addAttribute("data", nature.dbView(request, table, offset));
     return "admin-db";
   }
 }

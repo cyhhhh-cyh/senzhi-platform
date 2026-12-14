@@ -313,7 +313,7 @@
             <button type="submit">采纳</button>
           </form>
           <form class="inline" method="post" action="${ctx}/admin/suggestions/${g.id}/review"
-                onsubmit="var n=prompt('退回原因（可空）：');if(n===null)return false;this.querySelector('input[name=note]').value=n">
+                data-prompt-field="note" data-prompt-message="退回原因（可空）：">
             <input type="hidden" name="approve" value="false">
             <input type="hidden" name="note" value="">
             <button class="secondary" type="submit">退回</button>

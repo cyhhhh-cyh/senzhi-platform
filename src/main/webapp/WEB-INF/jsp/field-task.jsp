@@ -3,29 +3,7 @@
 <c:set var="pageTitle" value="${task.title}"/>
 <c:set var="section" value="field"/>
 <%@ include file="common/header.jspf" %>
-  <script>
-    // 移动端 App 的 WebView 提供原生定位桥接（window.SenzhiDevice），桌面演示没有时提示改用教学坐标
-    function gpsFill(form) {
-      var device = window.SenzhiDevice;
-      if (device && device.requestLocation) {
-        window.senzhiLocationResult = function (data) {
-          if (data.error) { alert("定位失败：" + data.error); return; }
-          form.elements.lat.value = data.lat;
-          form.elements.lng.value = data.lng;
-          form.elements.accuracy.value = data.accuracy || "";
-          form.elements.source.value = "GPS";
-        };
-        device.requestLocation();
-      } else {
-        alert("当前环境没有设备定位，可在电脑上使用「教学坐标」模拟采集");
-      }
-    }
-    function demoFill(form) {
-      form.elements.lat.value = "40.0014";
-      form.elements.lng.value = "116.3384";
-      form.elements.source.value = "DEMO";
-    }
-  </script>
+  <script defer src="${ctx}/field-task.js"></script>
   <h1>${task.title}</h1>
   <p class="meta">
     <span class="status ${task.state_code == 'RETURNED' ? 'warn' : ''}">${states[task.state_code]}</span>
@@ -69,8 +47,8 @@
                   <select name="source"><option value="GPS">设备定位</option><option value="MANUAL">手工补位</option><option value="DEMO">教学模拟</option></select>
                 </label>
                 <p class="actions" style="margin:0 0 10px">
-                  <button type="button" class="secondary" onclick="gpsFill(this.form)">获取设备位置</button>
-                  <button type="button" class="secondary" onclick="demoFill(this.form)">使用教学坐标</button>
+                  <button type="button" class="secondary" data-fill-gps>获取设备位置</button>
+                  <button type="button" class="secondary" data-fill-demo>使用教学坐标</button>
                 </p>
                 <p class="actions" style="margin:0">
                   <label>纬度<input name="lat" type="number" step="any" required></label>

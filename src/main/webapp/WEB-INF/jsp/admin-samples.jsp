@@ -19,10 +19,10 @@
     </p>
   </form>
   <form method="post" action="${ctx}/admin/samples/batch-delete"
-        onsubmit="return confirm('确认删除已勾选的样本？删除后样本不再显示，历史引用保留。')">
+        data-site-confirm="确认删除已勾选的样本？删除后样本不再显示，历史引用保留。">
     <p class="actions">
       <button class="danger" type="submit">批量删除</button>
-      <label style="margin:0"><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+      <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
     </p>
     <section class="card">
       <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">

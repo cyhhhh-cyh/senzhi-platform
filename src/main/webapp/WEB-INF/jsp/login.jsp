@@ -7,7 +7,7 @@
     <section class="card">
       <h2>登录</h2>
       <form class="form" method="post" action="${ctx}/login">
-        <label>账号<input name="username" required placeholder="observer / expert / manager / admin"></label>
+        <label>账号<input name="username" required placeholder="observer / expert / ranger / manager / admin"></label>
         <label>密码<input name="password" type="password" required placeholder="SenZhi2026!"></label>
         <button type="submit">登录</button>
         <p class="meta" style="margin-top:10px"><a href="${ctx}/forgot-password">忘记密码？（密保问题找回）</a></p>

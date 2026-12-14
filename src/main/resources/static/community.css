@@ -1,92 +1,48 @@
-@import url("./theme.css");
-
-.community-page h2 { font-size: 1.24rem; }
-.community-page h3 { font-size: 1.04rem; }
-
-.community-page main > article,
-.community-page main > section,
-.community-page main > .editor {
-  min-width: 0;
-  margin: 0 0 16px;
-  padding: var(--card-padding);
-  border: 1px solid var(--line);
-  border-radius: var(--card-radius);
-  background: var(--white);
-  box-shadow: var(--card-shadow);
-}
-
-.community-page article > :first-child,
-.community-page section > :first-child { margin-top: 0; }
-
-.community-page article article {
-  margin: 10px 0;
-  padding: 12px 14px;
-  border-left: 3px solid #97b6a3;
-  border-radius: 6px;
-  background: var(--mist);
-}
-
-.community-page main > [role="status"] {
-  padding: 10px 14px;
-  border: 1px solid #c4dccf;
-  border-radius: 8px;
-  background: #eaf3ee;
-}
-
-.community-page main > nav, .actions {
+/* 导航、卡片、表单和列表沿用主站 main.css。 */
+.community-nav {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 12px 0;
+  gap: 8px 20px;
+  margin-bottom: 18px;
 }
-
-.community-page .actions h1 { margin-right: auto; }
-.community-page .table-wrap tbody a { font-weight: 600; text-underline-offset: 3px; }
-.community-page main > nav a {
+.community-nav a {
   padding: 5px 9px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--white);
   text-decoration: none;
 }
-.community-page main > nav a:hover { background: #e4f0e8; }
+.community-nav a:hover, .community-nav .current { background: #e4f0e8; }
+.community-nav .current { font-weight: 600; }
+.table-wrap tbody a { font-weight: 600; text-underline-offset: 3px; }
+.heading { margin-top: 0; }
+.heading h1 { margin: 0 auto 0 0; }
 
-.community-page main > form[method="get"] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--white);
-}
-
-.editor { max-width: 720px; }
-.editor label { display: block; margin: 12px 0; font-size: .92rem; font-weight: 600; }
-.editor input:not([type="checkbox"], [type="radio"], [type="hidden"]), .editor textarea, .editor select {
-  display: block;
-  margin-top: 5px;
-}
-.editor input[name="title"], textarea { width: 100%; }
+main { overflow-wrap: anywhere; }
 .user-text { white-space: pre-wrap; }
-.meta, small { color: var(--muted); }
-.community-page img { height: auto; border-radius: 8px; }
-summary { cursor: pointer; }
+img, audio { max-width: 100%; }
+details, form.form { margin-top: 14px; }
+summary { cursor: pointer; color: #305847; }
+#comments article { border-bottom: 1px solid #d7ded7; }
+input, select, textarea { box-sizing: border-box; }
+form.form input[type="checkbox"] { display: inline; width: auto; margin: 0 6px 0 0; }
 
-.table-wrap { margin: 12px 0; }
-table { width: 100%; min-width: 480px; border-collapse: collapse; }
-th, td { padding: 10px 11px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); font-size: .9rem; }
-th { background: #e9f2ec; color: var(--forest-dark); }
-tr:last-child td { border-bottom: 0; }
-tbody tr:hover { background: var(--mist); }
-th, td button, #reports td:nth-child(5) { white-space: nowrap; }
+/* 审核表单和通知操作在窄屏上留在表格内。 */
+.table-wrap { overflow-x: auto; }
+table.list th, td button { white-space: nowrap; }
+table.list td { vertical-align: top; }
+td .actions { margin: 0; gap: 6px; }
+td label input { display: block; margin: 6px 0; width: 100%; }
 #reports th:last-child { width: 30%; }
-td .actions { gap: 6px; margin: 0; }
-td label { display: block; margin-bottom: 6px; }
-td label input { display: block; }
-@media (max-width: 600px) {
-  section[id] table { min-width: 600px; }
-  td .actions { flex-direction: column; align-items: start; }
+#posts th:last-child { width: 34%; }
+#notice-batch + .table-wrap td:last-child { width: 10em; }
+#notice-batch + .table-wrap td:last-child .actions { flex-wrap: nowrap; }
+
+@media (max-width: 680px) {
+  .community-nav { gap: 6px 14px; font-size: .92rem; }
+  section.card { padding: 12px; }
+  table.list th, table.list td { padding: 6px; font-size: .88rem; }
+  input, textarea, select { font-size: 16px; }
+  section[id] table { min-width: 620px; }
+  #notice-batch + .table-wrap table { min-width: 510px; }
 }

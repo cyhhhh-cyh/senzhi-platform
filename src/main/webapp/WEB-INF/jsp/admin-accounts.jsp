@@ -10,19 +10,20 @@
       <button type="submit">搜索</button>
     </p>
   </form>
-  <form method="post" action="${ctx}/admin/accounts/batch-delete"
-        onsubmit="return confirm('确认删除已勾选的账号？删除后账号无法登录，其历史记录保留。')">
+  <form id="acc-batch" method="post" action="${ctx}/admin/accounts/batch-delete"
+        data-site-confirm="确认删除已勾选的账号？删除后账号无法登录，其历史记录保留。">
     <p class="actions">
       <button class="danger" type="submit">批量删除</button>
-      <label style="margin:0"><input type="checkbox" onclick="toggleAll(this)"> 全选本页</label>
+      <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
     </p>
+  </form>
     <section class="card">
-      <div class="table-wrap" role="region" aria-label="明细表格" tabindex="0">
+      <div class="table-wrap" role="region" aria-label="账号明细" tabindex="0">
         <table class="list">
           <tr><th></th><th>账号</th><th>姓名</th><th>角色</th><th>单位</th><th>状态</th><th>操作</th></tr>
           <c:forEach var="a" items="${acc.items}">
             <tr>
-              <td><input type="checkbox" name="ids" value="${a.id}"></td>
+              <td><input type="checkbox" name="ids" form="acc-batch" value="${a.id}"></td>
               <td>${a.username}</td>
               <td>${a.display_name}</td>
               <td>${roleName[a.role_code]}</td>
@@ -35,7 +36,7 @@
               <td>
                 <c:if test="${not a.deleted}">
                   <form class="inline" method="post" action="${ctx}/admin/accounts/${a.id}/role">
-                    <select name="roleCode" onchange="this.form.submit()" title="角色授权">
+                    <select name="roleCode" data-submit-on-change title="角色授权">
                       <option value="OBSERVER" ${a.role_code == 'OBSERVER' ? 'selected' : ''}>观察者</option>
                       <option value="EXPERT" ${a.role_code == 'EXPERT' ? 'selected' : ''}>鉴定专家</option>
                       <option value="RANGER" ${a.role_code == 'RANGER' ? 'selected' : ''}>调查队员</option>
@@ -48,7 +49,7 @@
                     <button class="logout" type="submit">${a.disabled ? '恢复' : '停用'}</button>
                   </form>
                   <form class="inline" method="post" action="${ctx}/admin/accounts/${a.id}/reset"
-                        onsubmit="var p=prompt('新密码：');if(!p)return false;this.querySelector('input[name=password]').value=p">
+                        data-prompt-field="password" data-prompt-message="新密码：" data-prompt-required>
                     <input type="hidden" name="password" value="">
                     <button class="logout" type="submit">重置密码</button>
                   </form>
@@ -59,7 +60,6 @@
         </table>
       </div>
     </section>
-  </form>
   <p class="pager">
     <c:if test="${offset > 0}"><a href="${ctx}/admin/accounts?q=${q}&offset=${offset - 20}">上一页</a></c:if>
     <c:if test="${acc.total > offset + 20}"><a href="${ctx}/admin/accounts?q=${q}&offset=${offset + 20}">下一页</a></c:if>
