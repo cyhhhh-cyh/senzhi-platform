@@ -7,6 +7,7 @@ import static cn.senzhi.Accounts.required;
 import static cn.senzhi.Accounts.text;
 
 import cn.senzhi.identify.SoundRecognitionService;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,34 +45,36 @@ public class CommunityService {
 
   /** 帖子列表：只显示已发布的；支持分类与分页；带作者、点赞数、评论数。 */
   public Map<String, Object> posts(String category, int offset) {
+    return posts(category, "", offset);
+  }
+
+  public Map<String, Object> posts(String category, String keyword, int offset) {
     String cat = text(category, 20);
+    String q = text(keyword, 100);
     int start = Math.max(0, offset);
-    String base =
+    // 列表和总数共用查询条件，搜索结果按相同条件分页。
+    String from = " from post p join account a on a.id=p.author_id"
+        + " where p.state_code='PUBLISHED' and p.deleted=false";
+    List<Object> args = new ArrayList<>();
+    if (!cat.isBlank()) {
+      from += " and p.category=?";
+      args.add(cat);
+    }
+    if (!q.isBlank()) {
+      from += " and (locate(?,p.title)>0 or locate(?,p.body)>0)";
+      args.add(q);
+      args.add(q);
+    }
+    int total = db.queryForObject("select count(*)" + from, Integer.class, args.toArray());
+    String fields =
         "select p.id,p.category,p.title,p.body,p.image_data is not null as has_image,p.state_code,"
             + " a.display_name as author,"
             + " (select count(*) from post_like l where l.post_id=p.id) as likes,"
             + " (select count(*) from post_comment c where c.post_id=p.id and c.hidden=false) as comments,"
-            + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
-            + " from post p join account a on a.id=p.author_id"
-            + " where p.state_code='PUBLISHED' and p.deleted=false";
-    List<Map<String, Object>> items;
-    int total;
-    if (cat.isBlank()) {
-      items = db.queryForList(base + " order by p.created_at desc,p.id limit 10 offset ?", start);
-      total =
-          db.queryForObject(
-              "select count(*) from post where state_code='PUBLISHED' and deleted=false",
-              Integer.class);
-    } else {
-      items =
-          db.queryForList(
-              base + " and p.category=? order by p.created_at desc,p.id limit 10 offset ?", cat, start);
-      total =
-          db.queryForObject(
-              "select count(*) from post where state_code='PUBLISHED' and deleted=false and category=?",
-              Integer.class,
-              cat);
-    }
+            + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created";
+    args.add(start);
+    List<Map<String, Object>> items = db.queryForList(
+        fields + from + " order by p.created_at desc,p.id limit 10 offset ?", args.toArray());
     Map<String, Object> out = new LinkedHashMap<>();
     for (Map<String, Object> item : items) {
       item.put("has_image", Accounts.truthy(item.get("has_image")));

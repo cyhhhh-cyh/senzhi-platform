@@ -16,17 +16,14 @@ import org.springframework.web.server.ResponseStatusException;
 @ControllerAdvice(basePackages = "cn.senzhi.site")
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class SitePageAdvice {
+  public static final Map<String, String> ROLE_NAMES = Map.of(
+      "OBSERVER", "观察者", "EXPERT", "鉴定专家", "RANGER", "调查队员",
+      "MANAGER", "带队人", "ADMIN", "管理员");
+
   @ModelAttribute
   public void pageInfo(HttpServletRequest request, Model model) {
     model.addAttribute("actor", Accounts.current(request));
-    model.addAttribute(
-        "roleName",
-        Map.of(
-            "OBSERVER", "观察者",
-            "EXPERT", "鉴定专家",
-            "RANGER", "调查队员",
-            "MANAGER", "带队人",
-            "ADMIN", "管理员"));
+    model.addAttribute("roleName", ROLE_NAMES);
   }
 
   @ExceptionHandler(ResponseStatusException.class)

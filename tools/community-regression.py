@@ -48,6 +48,7 @@ r = observer.post(base + "/community/posts",
     allow_redirects=True)
 assert r.status_code == 200 and "待审核" in r.text
 print("draft edit -> pending: OK")
+assert post_id not in get(other, "/community?q=改版测试帖").text
 
 # 2. 管理员审核通过
 r = admin.post(base + f"/community/moderation/posts/{post_id}", data={"action": "APPROVED"}, allow_redirects=True)
@@ -55,6 +56,13 @@ assert r.status_code == 200
 r = other.get(base + f"/community/posts/{post_id}")
 assert r.status_code == 200 and "改版测试帖" in r.text
 print("approve -> public: OK")
+
+# 公开列表可以按标题、正文搜索，切换分类时仍按关键词筛选。
+get(other, "/community?q=改版测试帖", post_id)
+get(other, "/community?category=NOTE&q=草稿提交审核", post_id)
+assert post_id not in get(other, "/community?category=SCIENCE&q=草稿提交审核").text
+assert post_id not in get(other, "/community?category=NOTE&q=无关关键词").text
+print("published post search + category: OK")
 
 # 3. 评论 + 管理员隐藏评论
 r = observer.post(base + f"/community/posts/{post_id}/comments", data={"body": "改版评论测试"}, allow_redirects=True)
