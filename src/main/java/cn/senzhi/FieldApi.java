@@ -1435,7 +1435,6 @@ public class FieldApi {
   /**
    * 导出任务成果 CSV。
    *
-   * 两个技术点，答辩必讲：
    *   1) 开头写 ﻿（UTF-8 BOM）
    *      Excel 在中文 Windows 上默认按 GBK 打开 CSV，不加 BOM 中文全是乱码。
    *      加了 BOM 等于告诉 Excel「这是 UTF-8」。

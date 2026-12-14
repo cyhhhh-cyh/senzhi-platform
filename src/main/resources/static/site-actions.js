@@ -1,5 +1,36 @@
+// ============================================================
+// 全站通用表单交互（site-actions.js）
+// ============================================================
+// 这个文件取代了以前散落在各个 JSP 里的 onsubmit="return confirm(...)"、
+// onclick="toggleAll(this)" 这类内联事件。
+//
+// 为什么要改：
+//   项目启用了 CSP（内容安全策略），内联脚本和内联事件属性会被浏览器拦截。
+//   以前批量归档的「确认框」、全选复选框都因此失效过。
+//   改成：JSP 只写 data-* 标记属性，行为由这个外部脚本统一绑定。
+//   这样 CSP 只需放行同源脚本，页面也更好维护（改一处全站生效）。
+//
+// 这个文件通过 4 个 data-* 属性提供 4 种通用交互：
+//   data-select-page      —— 全选本页复选框
+//   data-submit-on-change —— 下拉框选完立即提交表单
+//   data-site-confirm     —— 提交前弹确认框
+//   data-prompt-field     —— 提交前弹输入框，把输入值塞进隐藏字段
+//
+// 因为它和具体的业务模块无关，所以任何页面只要写上对应的 data-* 属性
+// 就能获得这些行为，不需要再写 JS。
+
+// ------------------------------------------------------------
+// 1) 全选本页（data-select-page）
+// ------------------------------------------------------------
+// 用法：在页头放一个 <input type="checkbox" data-select-page>，
+// 表单里每个列表项放一个 name="ids" 的复选框。
+// 勾上页头那个，把表单内所有 name="ids" 的复选框设成同样的勾选状态。
+//
+// 为什么限定 name === "ids"：一个表单里可能还有别的复选框
+// （比如筛选条件），不能一起勾。
 for (const selectAll of document.querySelectorAll("[data-select-page]")) {
   selectAll.addEventListener("change", function () {
+    // selectAll.form 直接拿到它所属的表单，不用按 id 查找
     for (const field of selectAll.form.elements) {
       if (field.name === "ids" && field.type === "checkbox") {
         field.checked = selectAll.checked;
@@ -8,23 +39,52 @@ for (const selectAll of document.querySelectorAll("[data-select-page]")) {
   });
 }
 
+// ------------------------------------------------------------
+// 2) 下拉即提交（data-submit-on-change）
+// ------------------------------------------------------------
+// 用法：<select data-submit-on-change>。选完立刻提交所在表单，
+// 常用于筛选条件（选完直接刷新结果，不用再点「确定」）。
 for (const select of document.querySelectorAll("[data-submit-on-change]")) {
   select.addEventListener("change", function () {
     select.form.submit();
   });
 }
 
+// ------------------------------------------------------------
+// 3) 提交前确认（data-site-confirm）
+// ------------------------------------------------------------
+// 用法：<form data-site-confirm="确认归档已勾选的任务？">
+// 提交时先弹确认框，点「取消」就阻止提交。
+//
+// 它取代的是 onsubmit="return confirm('...')"。
+// 注意必须用 event.preventDefault() 来阻止提交，
+// 而不是 return false——在 addEventListener 里 return false 不生效。
 for (const form of document.querySelectorAll("form[data-site-confirm]")) {
   form.addEventListener("submit", function (event) {
+    // form.dataset.siteConfirm 读的就是 data-site-confirm 的值
     if (!window.confirm(form.dataset.siteConfirm)) {
       event.preventDefault();
     }
   });
 }
 
+// ------------------------------------------------------------
+// 4) 提交前弹输入框（data-prompt-field）
+// ------------------------------------------------------------
+// 用法：
+//   <form data-prompt-field="reason" data-prompt-message="请填写退回原因" data-prompt-required>
+// 提交时弹一个输入框，把输入的文字写进 name="reason" 的表单字段，
+// 然后照常提交。用在「退回补正」「取消任务」这类必须填原因的操作上。
+//
+// 注意三个细节：
+//   a) value === null 表示用户点了「取消」，这时要阻止提交
+//   b) data-prompt-required 存在时，空输入也不允许提交
+//   c) 输入值要写到 form.elements.namedItem(字段名)，即真正随表单提交的控件，
+//      不能只存局部变量，否则服务端收不到
 for (const form of document.querySelectorAll("form[data-prompt-field]")) {
   form.addEventListener("submit", function (event) {
     const value = window.prompt(form.dataset.promptMessage);
+    // 用户取消（null）或必填但为空时，拦住提交
     if (value === null || (form.hasAttribute("data-prompt-required") && !value)) {
       event.preventDefault();
       return;
