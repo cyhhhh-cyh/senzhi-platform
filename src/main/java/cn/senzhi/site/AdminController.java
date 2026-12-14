@@ -474,13 +474,14 @@ public class AdminController {
     return "admin-logs";
   }
 
-  /** 数据库浏览。 */
+  /** 数据库浏览（每页 50 行，可翻页看全表）。 */
   @GetMapping("/admin/db")
   public String db(HttpServletRequest request,
-      @RequestParam(defaultValue = "account") String table, Model model) {
+      @RequestParam(defaultValue = "account") String table,
+      @RequestParam(defaultValue = "0") int offset, Model model) {
     Accounts.require(request, "ADMIN");
     model.addAttribute("section", "admin");
-    model.addAttribute("data", nature.dbView(request, table));
+    model.addAttribute("data", nature.dbView(request, table, offset));
     return "admin-db";
   }
 }

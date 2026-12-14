@@ -17,6 +17,7 @@
       <button type="submit">查看</button>
     </p>
   </form>
+  <p class="meta">表 <b>${data.name}</b> 共 <b>${data.total}</b> 行，每页 50 行（BLOB 显示字节数，请用 IDEA 数据库工具/命令行查看二进制）。</p>
   <section class="card" style="overflow:auto">
     <table class="list">
       <tr>
@@ -28,4 +29,12 @@
       <c:if test="${empty data.rows}"><tr><td>表是空的。</td></tr></c:if>
     </table>
   </section>
+  <p class="pager">
+    <c:if test="${data.offset > 0}">
+      <a href="${ctx}/admin/db?table=${data.name}&offset=${data.offset - 50}">上一页</a>
+    </c:if>
+    <c:if test="${data.total > data.offset + 50}">
+      <a href="${ctx}/admin/db?table=${data.name}&offset=${data.offset + 50}">下一页</a>
+    </c:if>
+  </p>
 <%@ include file="common/footer.jspf" %>

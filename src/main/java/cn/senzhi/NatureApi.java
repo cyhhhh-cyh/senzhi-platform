@@ -883,10 +883,11 @@ public class NatureApi {
 
   // ==================== 10. 数据库浏览与概览（蔡元涵） ====================
 
-  /** 数据库浏览：管理员实时查看任意表前 100 行（BLOB 只显示字节数）。 */
+  /** 数据库浏览：管理员实时查看任意表（每页 50 行，可翻页看全表；BLOB 只显示字节数）。 */
   @GetMapping("/admin/db")
   public Map<String, Object> dbView(
-      HttpServletRequest r, @RequestParam(defaultValue = "account") String table) {
+      HttpServletRequest r, @RequestParam(defaultValue = "account") String table,
+      @RequestParam(defaultValue = "0") int offset) {
     require(r, "ADMIN");
     List<String> tables = new ArrayList<>();
     for (Map<String, Object> t : db.queryForList("show tables")) {
@@ -896,7 +897,10 @@ public class NatureApi {
     if (name.isBlank() || !tables.contains(name)) {
       name = "account"; // 表名不合法时退回默认表，防止 SQL 注入
     }
-    List<Map<String, Object>> rows = db.queryForList("select * from " + name + " limit 100");
+    int start = Math.max(0, offset);
+    int total = db.queryForObject("select count(*) from " + name, Integer.class);
+    List<Map<String, Object>> rows =
+        db.queryForList("select * from " + name + " limit ? offset ?", 50, start);
     for (Map<String, Object> row : rows) {
       for (Map.Entry<String, Object> entry : row.entrySet()) {
         if (entry.getValue() instanceof byte[]) {
@@ -909,6 +913,8 @@ public class NatureApi {
     out.put("tables", tables);
     out.put("name", name);
     out.put("rows", rows);
+    out.put("total", total);
+    out.put("offset", start);
     out.put(
         "time",
         db.queryForObject(
