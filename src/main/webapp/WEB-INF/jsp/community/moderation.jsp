@@ -27,7 +27,7 @@
               <td><c:out value="${post.created}"/></td>
               <td>
                 <form method="post" action="<c:url value='/community/moderation/posts/${post.id}'/>">
-                  <label>审核意见（选填）<input name="note" maxlength="400"></label>
+                  <label>审核意见（退回或下架必填）<input name="note" maxlength="400"></label>
                   <div class="actions">
                     <button name="action" value="APPROVED" type="submit">通过</button>
                     <button name="action" value="REJECTED" type="submit">退回</button>
@@ -53,7 +53,7 @@
           <c:if test="${empty comments}"><tr><td colspan="5">没有需要查看的公开评论。</td></tr></c:if>
           <c:forEach var="comment" items="${comments}">
             <tr>
-              <td><a href="<c:url value='/community/posts/${comment.post_id}'/>#comments"><c:out value="${comment.title}"/></a></td>
+              <td><a href="<c:url value='/community/posts/${comment.post_id}'/>?published=true#comments"><c:out value="${comment.title}"/></a></td>
               <td><c:out value="${comment.author}"/></td>
               <td class="user-text"><c:out value="${comment.body}"/></td>
               <td><c:out value="${comment.created}"/></td>
@@ -80,7 +80,7 @@
           <c:if test="${empty reports}"><tr><td colspan="6">没有举报记录。</td></tr></c:if>
           <c:forEach var="report" items="${reports}">
             <tr>
-              <td><a href="<c:url value='/community/posts/${report.post_id}'/>"><c:out value="${report.title}"/></a></td>
+              <td><a href="<c:url value='/community/posts/${report.post_id}'/>?published=true"><c:out value="${report.title}"/></a></td>
               <td><c:out value="${report.reporter}"/></td>
               <td class="user-text"><c:out value="${report.reason}"/></td>
               <td><c:out value="${report.created}"/></td>

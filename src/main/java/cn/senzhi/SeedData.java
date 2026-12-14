@@ -52,6 +52,13 @@ public class SeedData implements ApplicationRunner {
    * 已存在的老库（含演示数据）在这里做幂等补列，重复启动不报错。
    */
   private void migrate() {
+    addColumnIfMissing("expert_question", "preferred_expert_id", "VARCHAR(50)");
+    addColumnIfMissing("expert_question", "direction", "VARCHAR(60)");
+    addColumnIfMissing("expert_question", "attachment_data", "LONGBLOB");
+    addColumnIfMissing("expert_question", "attachment_mime", "VARCHAR(30)");
+    addColumnIfMissing("expert_question", "observation_id", "VARCHAR(50)");
+    addColumnIfMissing("expert_reply", "attachment_data", "LONGBLOB");
+    addColumnIfMissing("expert_reply", "attachment_mime", "VARCHAR(30)");
     addColumnIfMissing("field_point", "must_visit",
         "BOOLEAN NOT NULL DEFAULT TRUE");
     addColumnIfMissing("field_point", "min_photos",

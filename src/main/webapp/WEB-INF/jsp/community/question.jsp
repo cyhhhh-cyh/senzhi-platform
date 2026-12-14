@@ -10,8 +10,16 @@
     </p>
     <h1><c:out value="${question.title}"/></h1>
     <p class="user-text"><c:out value="${question.body}"/></p>
+    <c:if test="${not empty question.direction}"><p>咨询方向　<c:out value="${question.direction}"/></p></c:if>
+    <c:if test="${not empty question.preferred_expert}"><p>意向专家　<c:out value="${question.preferred_expert}"/></p></c:if>
     <c:if test="${question.has_attachment}">
-      <img src="<c:url value='/community/questions/${question.id}/attachment'/>" alt="问题附件" style="max-width:100%;max-height:320px">
+      <c:url var="attachment" value="/community/questions/${question.id}/attachment"/>
+      <c:choose>
+        <c:when test="${not empty question.attachment_mime and question.attachment_mime.startsWith('audio/')}">
+          <audio controls preload="none" src="${attachment}" aria-label="问题录音"></audio>
+        </c:when>
+        <c:otherwise><img src="${attachment}" alt="问题附件"></c:otherwise>
+      </c:choose>
     </c:if>
     <c:if test="${not empty question.observation_id}">
       <p><a href="<c:url value='/observations/${question.observation_id}'/>">关联的观察记录</a>
@@ -29,6 +37,15 @@
           <li>
             <p><strong><c:out value="${answer.author}"/></strong> · <c:out value="${answer.created}"/></p>
             <p class="user-text"><c:out value="${answer.body}"/></p>
+            <c:if test="${not empty answer.attachment_mime}">
+              <c:url var="material" value="/community/questions/${question.id}/replies/${answer.id}/attachment"/>
+              <c:choose>
+                <c:when test="${answer.attachment_mime.startsWith('audio/')}">
+                  <audio controls preload="none" src="${material}" aria-label="补充录音"></audio>
+                </c:when>
+                <c:otherwise><img src="${material}" alt="补充图片"></c:otherwise>
+              </c:choose>
+            </c:if>
           </li>
         </c:forEach>
       </ol>
@@ -45,6 +62,8 @@
                 <c:forEach var="expert" items="${experts}">
                   <option value="<c:out value='${expert.id}'/>" ${expert.id == question.expert_id ? 'selected' : ''}>
                     <c:out value="${expert.display_name}"/>
+                    <c:if test="${not empty expert.direction}">（<c:out value="${expert.direction}"/>）</c:if>
+                    <c:if test="${expert.id == question.preferred_expert_id}">（提问人意向）</c:if>
                   </option>
                 </c:forEach>
               </select>
@@ -76,14 +95,16 @@
       </form>
     </c:if>
     <c:if test="${not empty actor and actor.id == question.asker_id and question.state_code == 'WAIT_SUPP'}">
-      <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/supplement'/>">
-        <label>补充内容（照片可先以文字描述，附件由扩展功能支持）<textarea name="body" rows="3" maxlength="2000" required></textarea></label>
+      <form class="editor" method="post" enctype="multipart/form-data"
+            action="<c:url value='/community/questions/${question.id}/supplement'/>">
+        <label>补充内容（文字和附件至少填写一项）<textarea name="body" rows="3" maxlength="2000"></textarea></label>
+        <%@ include file="attachment.jspf" %>
         <button type="submit">提交补充</button>
       </form>
     </c:if>
     <c:if test="${not empty actor and actor.id == question.asker_id and question.state_code == 'REPLIED'}">
       <form class="editor" method="post" action="<c:url value='/community/questions/${question.id}/close'/>">
-        <label><input type="checkbox" name="publicFlag" value="true">公开这条问答</label>
+        <label><input type="checkbox" name="publicFlag" value="true">公开这条问答及其附件</label>
         <button type="submit">确认解决并关闭</button>
       </form>
     </c:if>

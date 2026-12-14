@@ -34,6 +34,8 @@ input, select, textarea { max-width: 100%; box-sizing: border-box; }
 .editor input[name="title"], textarea { width: 100%; }
 .user-text { white-space: pre-wrap; }
 img { max-width: 100%; height: auto; }
+audio { max-width: 100%; }
+.editor input[name="direction"] { width: 100%; }
 summary { cursor: pointer; }
 
 /* 宽表格可以在容器内横向滚动 */
@@ -52,6 +54,9 @@ td label { display: block; margin-bottom: 6px; }
 td label input { display: block; }
 @media (max-width: 600px) {
   body { padding: 10px; }
+  .editor button, .editor select, .editor input:not([type="checkbox"]) { min-height: 36px; }
+  .editor input, .editor textarea, .editor select { font-size: 16px; }
+  ol { padding-left: 1.5em; }
   th, td { padding: 4px; }
   header nav { order: 1; width: 100%; }
   section[id] table { min-width: 600px; }

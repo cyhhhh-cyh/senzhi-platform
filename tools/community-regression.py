@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """社区/问答/举报/草稿/转专家 全流程回归（针对社区页面简化改版）。"""
-import os
+from pathlib import Path
 import requests, re, sys
 
 base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:18762"
@@ -126,5 +126,74 @@ print("qa-to-expert + new state machine: OK")
 # 8. 管理员概览（含新地图/图表）
 r = get(admin, "/admin", "走查地图")
 print("admin dashboard with map/charts: OK")
+
+# 9. 修改稿通过前，游客看原文和原图，作者和管理员看修改稿。
+static = Path(__file__).resolve().parents[1] / "src/main/resources/static"
+photo = ("leaf.jpg", (static / "photos/ginkgo.jpg").read_bytes(), "image/jpeg")
+audio = ("bird.wav", (static / "audio/bird-1.wav").read_bytes(), "audio/wav")
+visitor = S()
+post = f"/community/posts/{post_id}"
+review = base + f"/community/moderation/posts/{post_id}"
+edit = {"id": post_id, "category": "NOTE", "title": "修订版", "body": "修订后的记录"}
+r = observer.post(base + "/community/posts", data=edit, files={"file": photo})
+assert r.status_code == 200 and "修改稿" in r.text
+get(visitor, post, "草稿提交审核。")
+get(admin, post, "修订后的记录")
+get(admin, post + "?published=true", "草稿提交审核。")
+image = base + f"/api/posts/{post_id}/image"
+assert visitor.get(image).status_code == 404
+assert admin.get(image).status_code == 200
+assert admin.get(image + "?published=true").status_code == 404
+assert admin.post(review, data={"action": "REJECTED", "note": "需要补充日期"}).ok
+get(observer, post, "需要补充日期")
+get(visitor, post, "草稿提交审核。")
+edit["body"] = "12月14日的记录"
+assert observer.post(base + "/community/posts", data=edit).ok
+assert admin.post(review, data={"action": "APPROVED"}).ok
+assert visitor.get(image).status_code == 200
+assert "需要补充日期" not in get(visitor, post, edit["body"]).text
+get(observer, post, "需要补充日期")
+reports = get(admin, "/api/admin/reports").json()
+assert any(str(item["id"]) == report_id and item["handle_note"] == "保留帖子" for item in reports)
+assert other.post(base + post + "/report", data={"reason": "下架测试"}).ok
+reports = get(admin, "/api/admin/reports").json()
+pending = next(r for r in reports if r["post_id"] == post_id and r["state_code"] == "PENDING")
+handle = base + "/community/moderation/reports/" + str(pending["id"])
+assert admin.post(handle, data={"action": "REMOVE"}).ok
+assert visitor.get(base + post).status_code == 403
+get(observer, post, "下架帖子")
+print("revision + review history + default report notes: OK")
+
+# 10. 意向专家尚未分派时不能看附件。拒收后回列表，重新分派后可补充图片。
+get(observer, "/community/questions/new", "意向专家")
+question = {"title": "这是什么鸟？", "body": "听录音", "preferredExpertId": "expert",
+            "direction": "鸟类"}
+invalid = ("bad.wav", b"invalid", "audio/wav")
+assert observer.post(base + "/community/questions", data=question, files={"file": invalid}).status_code == 400
+r = observer.post(base + "/community/questions", data=question, files={"file": audio})
+assert r.ok and "<audio" in r.text
+path = r.url.removeprefix(base)
+url = base + path
+get(admin, path, "提问人意向")
+assert expert.get(url + "/attachment").status_code == 403
+assert admin.post(url + "/assign", data={"expertId": "expert"}).ok
+assert expert.get(url + "/attachment").content == audio[1]
+r = expert.post(url + "/reject", data={"note": "请转交其他专家"})
+assert r.ok and r.url == base + "/community/questions" and "已拒收" in r.text
+assert expert.get(url + "/attachment").status_code == 403
+expert2 = login("expert2")
+assert admin.post(url + "/assign", data={"expertId": "expert2"}).ok
+assert expert2.post(url + "/accept").ok
+assert expert2.post(url + "/more", data={"body": "请补充现场照片"}).ok
+assert observer.post(url + "/supplement", data={"body": ""}).status_code == 400
+r = observer.post(url + "/supplement", files={"file": photo})
+assert r.ok and "处理中" in r.text
+material = re.search(r'src="([^"]+/replies/\d+/attachment)"', r.text).group(1)
+assert get(expert2, material).headers["Content-Type"].startswith("image/jpeg")
+assert other.get(base + material).status_code == 403
+assert expert2.post(url + "/reply", data={"body": "白头鹎"}).ok
+assert observer.post(url + "/close", data={"publicFlag": "true"}).ok
+get(visitor, material)
+print("expert preference + audio + reject + photo supplement: OK")
 
 print("ALL COMMUNITY REGRESSION TESTS PASSED")

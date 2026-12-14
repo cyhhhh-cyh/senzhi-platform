@@ -78,8 +78,9 @@ public class CommunityController {
   }
 
   @GetMapping("/posts/{id}")
-  public String post(HttpServletRequest request, @PathVariable String id, Model model) {
-    model.addAttribute("post", community.postDetail(current(request), id));
+  public String post(HttpServletRequest request, @PathVariable String id,
+      @RequestParam(defaultValue = "false") boolean published, Model model) {
+    model.addAttribute("post", community.postDetail(current(request), id, published));
     return "community/post";
   }
 
@@ -119,8 +120,7 @@ public class CommunityController {
   public String reviewPost(HttpServletRequest request, @PathVariable String id,
       @RequestParam String action, @RequestParam(defaultValue = "") String note,
       RedirectAttributes redirect) {
-    require(request, "ADMIN");
-    community.reviewPost(id, Map.of("action", action, "note", note));
+    community.reviewPost(require(request, "ADMIN"), id, Map.of("action", action, "note", note));
     redirect.addFlashAttribute("message", "帖子审核已完成。");
     return "redirect:/community/moderation#posts";
   }
@@ -138,8 +138,7 @@ public class CommunityController {
   public String handleReport(HttpServletRequest request, @PathVariable long id,
       @RequestParam String action, @RequestParam(defaultValue = "") String note,
       RedirectAttributes redirect) {
-    require(request, "ADMIN");
-    community.handleReport(id, Map.of("action", action, "note", note));
+    community.handleReport(require(request, "ADMIN"), id, Map.of("action", action, "note", note));
     redirect.addFlashAttribute("message", "举报已处理。");
     return "redirect:/community/moderation#reports";
   }

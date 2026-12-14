@@ -6,6 +6,7 @@ import static cn.senzhi.Accounts.missing;
 import static cn.senzhi.Accounts.required;
 import static cn.senzhi.Accounts.text;
 
+import cn.senzhi.identify.SoundRecognitionService;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,15 +23,21 @@ public class CommunityService {
 
   private final JdbcTemplate db;
   private final PhotoService photos;
+  private final SoundRecognitionService sounds;
 
-  public CommunityService(JdbcTemplate db, PhotoService photos) {
+  public CommunityService(JdbcTemplate db, PhotoService photos, SoundRecognitionService sounds) {
     this.db = db;
     this.photos = photos;
+    this.sounds = sounds;
   }
 
   /** 发站内通知（复用 notice 表）。 */
   private void notify(String who, String target, String msg) {
-    db.update("insert into notice(recipient,target_id,body) values(?,?,?)", who, target, text(msg, 250));
+    if (msg.length() > 250) {
+      int end = Character.isHighSurrogate(msg.charAt(248)) ? 248 : 249;
+      msg = msg.substring(0, end) + "…";
+    }
+    db.update("insert into notice(recipient,target_id,body) values(?,?,?)", who, target, msg);
   }
 
   // ==================== 社区帖子 ====================
@@ -77,6 +84,10 @@ public class CommunityService {
 
   /** 帖子详情 + 评论列表 + 我是否已点赞。 */
   public Map<String, Object> postDetail(Accounts.Actor actor, String id) {
+    return postDetail(actor, id, false);
+  }
+
+  public Map<String, Object> postDetail(Accounts.Actor actor, String id, boolean published) {
     List<Map<String, Object>> rows =
         db.queryForList(
             "select p.id,p.author_id,p.category,p.title,p.body,p.review_note,"
@@ -97,10 +108,31 @@ public class CommunityService {
       throw denied(); // 游客和非作者只能看已发布
     }
     Map<String, Object> out = new LinkedHashMap<>(row);
-    out.put("has_image", Accounts.truthy(row.get("has_image")));
-    if (!mine && !admin) {
+    if (mine || admin) {
+      // 只有作者和管理员看到修改稿，其他人始终读取已经审核通过的正文。
+      if (visible) {
+        List<Map<String, Object>> revisions = db.queryForList(
+            "select category,title,body,state_code,review_note,image_data is not null as has_image"
+                + " from post_revision where post_id=?", id);
+        if (!revisions.isEmpty()) {
+          if (published) {
+            out.put("original", true);
+          } else {
+            out.putAll(revisions.get(0));
+            out.put("revision", true);
+          }
+        }
+      }
+      out.put("history", db.queryForList("""
+          select h.action_name,h.old_state,h.new_state,h.reason,h.actor_role,a.display_name as actor,
+                 date_format(h.created_at,'%Y-%m-%d %H:%i:%s') as created
+          from post_history h join account a on a.id=h.actor_id
+          where h.post_id=? order by h.id desc
+          """, id));
+    } else {
       out.remove("review_note");
     }
+    out.put("has_image", Accounts.truthy(out.get("has_image")));
     out.put(
         "comments",
         db.queryForList(
@@ -119,6 +151,13 @@ public class CommunityService {
                 == 1;
     out.put("liked", liked);
     return out;
+  }
+
+  private void recordPost(Accounts.Actor actor, String id, String action, String from,
+      String to, String reason) {
+    db.update("insert into post_history(post_id,actor_id,actor_role,action_name,old_state,new_state,reason)"
+            + " values(?,?,?,?,?,?,?)",
+        id, actor.getId(), actor.getRole(), action, from, to, reason);
   }
 
   private String authorId(String postId) {
@@ -152,26 +191,58 @@ public class CommunityService {
           "insert into post(id,author_id,category,title,body,image_data,state_code)"
               + " values(?,?,?,?,?,?,?)",
           newId, actor.getId(), cat, t, b, image, state);
+      recordPost(actor, newId, draft ? "保存草稿" : "提交审核", null, state, "");
       return newId;
     }
-    int updated =
-        db.update(
-            "update post set category=?,title=?,body=?,image_data=coalesce(?,image_data),"
-                + " state_code=?,review_note=null"
-                + " where id=? and author_id=? and state_code in ('DRAFT','REJECTED','PUBLISHED') and deleted=false",
-            cat, t, b, image, state, id, actor.getId());
-    if (updated != 1) {
-      throw Accounts.conflict("只能修改自己的草稿、被退回或已发布的内容，或状态已变化，请刷新");
+    // 同一篇帖子的提交和审核都先锁定主记录，避免重复提交。
+    List<String> states = db.queryForList(
+        "select state_code from post where id=? and author_id=? and deleted=false for update",
+        String.class, id, actor.getId());
+    if (states.isEmpty()) {
+      throw denied();
     }
+    String old = states.get(0);
+    if ("PUBLISHED".equals(old)) {
+      if (draft) {
+        throw bad("修改已发布帖子需要重新提交审核");
+      }
+      int changed = db.update("""
+          update post_revision set category=?,title=?,body=?,image_data=coalesce(?,image_data),
+            state_code='PENDING',review_note=null,submitted_at=current_timestamp
+          where post_id=? and state_code='REJECTED'
+          """, cat, t, b, image, id);
+      if (changed == 0) {
+        try {
+          db.update("""
+              insert into post_revision(post_id,category,title,body,image_data,state_code)
+              select id,?,?,?,coalesce(?,image_data),'PENDING' from post where id=?
+              """, cat, t, b, image, id);
+        } catch (DuplicateKeyException e) {
+          throw Accounts.conflict("修改稿已提交，请等待审核");
+        }
+      }
+      recordPost(actor, id, "提交修改稿", changed == 0 ? old : "REJECTED", state, "");
+      return id;
+    }
+    if (!"DRAFT".equals(old) && !("REJECTED".equals(old) && !draft)) {
+      throw Accounts.conflict("当前状态不能编辑，请刷新");
+    }
+    db.update("update post set category=?,title=?,body=?,image_data=coalesce(?,image_data),"
+        + " state_code=?,review_note=null where id=?", cat, t, b, image, state, id);
+    recordPost(actor, id, draft ? "保存草稿" : "提交审核", old, state, "");
     return id;
   }
 
   /** 我的帖子（含草稿/待审核/被退回的）。 */
   public List<Map<String, Object>> myPosts(Accounts.Actor actor) {
     return db.queryForList(
-        "select id,category,title,state_code,review_note,"
-            + " date_format(created_at,'%Y-%m-%d %H:%i') as created"
-            + " from post where author_id=? and deleted=false order by created_at desc",
+        """
+        select p.id,coalesce(r.category,p.category) as category,coalesce(r.title,p.title) as title,
+          coalesce(r.state_code,p.state_code) as state_code,coalesce(r.review_note,p.review_note) as review_note,
+          date_format(p.created_at,'%Y-%m-%d %H:%i') as created
+        from post p left join post_revision r on r.post_id=p.id
+        where p.author_id=? and p.deleted=false order by p.created_at desc
+        """,
         actor.getId());
   }
 
@@ -217,7 +288,9 @@ public class CommunityService {
   public void report(
       Accounts.Actor actor, String id, Map<String, Object> b) {
     String reason = required(b.get("reason"), 400, "请填写举报原因");
-    publishedAuthor(id);
+    if (publishedAuthor(id).equals(actor.getId())) {
+      throw bad("不能举报自己的帖子");
+    }
     db.update(
         "insert into post_report(post_id,reporter_id,reason,state_code) values(?,?,?,'PENDING')",
         id,
@@ -256,46 +329,82 @@ public class CommunityService {
 
   /** 管理员：待审核帖子列表（含举报列表的入口在概览页单独调）。 */
   public List<Map<String, Object>> adminPosts(String state) {
-    String st = text(state, 20);
-    return db.queryForList(
-        "select p.id,p.category,p.title,p.state_code,p.review_note,"
-            + " a.display_name as author,"
-            + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
-            + " from post p join account a on a.id=p.author_id"
-            + " where p.deleted=false and p.state_code=? and p.state_code<>'DRAFT' order by p.created_at desc limit 50",
-        st);
+    return db.queryForList("""
+        select p.id,coalesce(r.category,p.category) as category,coalesce(r.title,p.title) as title,
+          coalesce(r.state_code,p.state_code) as state_code,coalesce(r.review_note,p.review_note) as review_note,
+          a.display_name as author,date_format(coalesce(r.submitted_at,p.created_at),'%Y-%m-%d %H:%i') as created
+        from post p join account a on a.id=p.author_id left join post_revision r on r.post_id=p.id
+        where p.deleted=false and p.state_code<>'DRAFT' and coalesce(r.state_code,p.state_code)=?
+        order by coalesce(r.submitted_at,p.created_at) desc limit 50
+        """, text(state, 20));
   }
 
   /** 管理员审核：APPROVED 发布 / REJECTED 退回修改（带原因）/ REMOVE 下架。 */
   @Transactional
   @Audited("审核社区帖子")
-  public void reviewPost(String id, Map<String, Object> b) {
+  public void reviewPost(Accounts.Actor admin, String id, Map<String, Object> b) {
     String action = text(b.get("action"), 20);
     String note = text(b.get("note"), 400);
-    String newState;
+    String state;
+    String result;
     if ("APPROVED".equals(action)) {
-      newState = "PUBLISHED";
+      state = "PUBLISHED";
+      result = "审核通过";
     } else if ("REJECTED".equals(action)) {
-      newState = "REJECTED";
+      state = "REJECTED";
+      result = "退回修改";
+      if (note.isBlank()) {
+        throw bad("请填写退回原因，方便作者修改");
+      }
     } else if ("REMOVE".equals(action)) {
-      newState = "REMOVED";
+      state = "REMOVED";
+      result = "下架";
+      if (note.isBlank()) {
+        throw bad("请填写下架原因");
+      }
     } else {
       throw bad("未知的审核结论");
     }
-    int n =
-        db.update(
-            "update post set state_code=?,review_note=? where id=? and state_code='PENDING' and deleted=false",
-            newState,
-            note,
-            id);
-    if (n != 1) {
+
+    String old = lockPost(id);
+    boolean revision = "PUBLISHED".equals(old);
+    if (revision) {
+      int n = db.update("update post_revision set state_code=?,review_note=?"
+          + " where post_id=? and state_code='PENDING'", state, note, id);
+      if (n == 0) {
+        throw Accounts.conflict("没有待审核的修改稿");
+      }
+      // 只有审核通过才替换公开内容。退回时保留修改稿，作者还能继续编辑。
+      if ("APPROVED".equals(action)) {
+        db.update("""
+            update post p join post_revision r on r.post_id=p.id
+            set p.title=r.title,p.body=r.body,p.category=r.category,p.image_data=r.image_data,
+                p.review_note=r.review_note where p.id=?
+            """, id);
+      } else if ("REMOVE".equals(action)) {
+        db.update("update post set state_code='REMOVED',review_note=? where id=?", note, id);
+      }
+      if (!"REJECTED".equals(action)) {
+        db.update("delete from post_revision where post_id=?", id);
+      }
+    } else if ("PENDING".equals(old)) {
+      db.update("update post set state_code=?,review_note=? where id=?", state, note, id);
+    } else {
       throw Accounts.conflict("帖子状态已变化，请刷新");
     }
-    String msg =
-        "APPROVED".equals(action)
-            ? "你的帖子《" + titleOf(id) + "》已通过审核并公开"
-            : "你的帖子《" + titleOf(id) + "》被处理：" + (note.isBlank() ? "请查看原因" : note);
-    notify(authorId(id), id, msg);
+    String label = revision ? "修改稿" + result : result;
+    recordPost(admin, id, label, "PENDING", state, note.isBlank() ? result : note);
+    notify(authorId(id), id, "你的帖子《" + titleOf(id) + "》" + label
+        + (note.isBlank() ? "" : "：" + note));
+  }
+
+  private String lockPost(String id) {
+    List<String> states = db.queryForList(
+        "select state_code from post where id=? and deleted=false for update", String.class, id);
+    if (states.isEmpty()) {
+      throw missing();
+    }
+    return states.get(0);
   }
 
   private String titleOf(String postId) {
@@ -315,42 +424,82 @@ public class CommunityService {
   /** 管理员处理举报：REMOVE 下架帖子并留处理意见。 */
   @Transactional
   @Audited("处理举报")
-  public void handleReport(long id, Map<String, Object> b) {
+  public void handleReport(Accounts.Actor admin, long id, Map<String, Object> b) {
     String note = text(b.get("note"), 400);
     String action = text(b.get("action"), 20);
-    int n =
-        db.update(
-            "update post_report set state_code='HANDLED',handle_note=? where id=? and state_code='PENDING'",
-            note,
-            id);
-    if (n != 1) {
+    if (!"KEEP".equals(action) && !"REMOVE".equals(action)) {
+      throw bad("请选择保留或下架");
+    }
+    boolean remove = "REMOVE".equals(action);
+    String result = remove ? "下架帖子" : "保留帖子";
+    List<String> posts = db.queryForList(
+        "select post_id from post_report where id=? and state_code='PENDING' for update", String.class, id);
+    if (posts.isEmpty()) {
       throw Accounts.conflict("该举报已处理");
     }
-    if ("REMOVE".equals(action)) {
-      String postId = db.queryForObject("select post_id from post_report where id=?", String.class, id);
-      db.update("update post set state_code='REMOVED' where id=?", postId);
+    String postId = posts.get(0);
+    String old = lockPost(postId);
+    if ("REMOVED".equals(old)) {
+      result = "帖子已下架";
     }
+    // 不强制管理员填写意见，缺省时按处理结果留档。
+    if (note.isBlank()) {
+      note = result;
+    }
+    db.update("update post_report set state_code='HANDLED',handle_note=? where id=?", note, id);
+    if (remove && !"REMOVED".equals(old)) {
+      db.update("update post set state_code='REMOVED',review_note=? where id=?", note, postId);
+      db.update("delete from post_revision where post_id=?", postId);
+      notify(authorId(postId), postId, "你的帖子已下架：" + note);
+    }
+    recordPost(admin, postId, "举报 #" + id + "：" + result, old, remove ? "REMOVED" : old, note);
   }
 
-  /** 帖子图片。 */
-  public byte[] postImage(Accounts.Actor actor, String id) {
-    postDetail(actor, id);
-    byte[] image = db.queryForObject("select image_data from post where id=?", byte[].class, id);
-    if (image == null) {
+  /** 正文和图片共用可见性判断，不能通过图片地址提前看到修改稿。 */
+  public byte[] postImage(Accounts.Actor actor, String id, boolean published) {
+    Map<String, Object> post = postDetail(actor, id, published);
+    String sql = Boolean.TRUE.equals(post.get("revision"))
+        ? "select image_data from post_revision where post_id=?"
+        : "select image_data from post where id=?";
+    List<byte[]> images = db.queryForList(sql, byte[].class, id);
+    if (images.isEmpty() || images.get(0) == null) {
       throw missing();
     }
-    return image;
+    return images.get(0);
   }
 
   // ==================== 专家问答 ====================
 
-  /** 提问：进 OPEN 待分配。可带图片附件或关联一条自己的观察记录（任务书要求）。 */
+  /** 提问和补充材料使用同一套文件检查，复用项目已有的图片、录音读取逻辑。 */
+  public record Attachment(byte[] data, String mime) {}
+
+  private Attachment readAttachment(MultipartFile file) {
+    if (file == null || file.isEmpty()) {
+      return new Attachment(null, null);
+    }
+    String name = text(file.getOriginalFilename(), 200).toLowerCase(java.util.Locale.ROOT);
+    if (name.endsWith(".wav") || name.endsWith(".mp3") || name.endsWith(".webm")) {
+      SoundRecognitionService.Audio audio = sounds.read(file, null);
+      return new Attachment(audio.data(), audio.mime());
+    }
+    if (!name.endsWith(".jpg") && !name.endsWith(".jpeg") && !name.endsWith(".png")) {
+      throw bad("附件支持 JPG、PNG 图片或 WAV、MP3、WebM 录音");
+    }
+    return new Attachment(photos.read(file, null).getJpeg(), "image/jpeg");
+  }
+
+  /** 意向专家只供管理员参考，正式分派前不能访问未公开的问题。 */
+  @Transactional
   @Audited("提交专家问题")
-  public String ask(Accounts.Actor actor, Map<String, Object> b) {
+  public String ask(Accounts.Actor actor, Map<String, Object> b, MultipartFile file) {
     String title = required(b.get("title"), 200, "请填写问题标题");
     String body = required(b.get("body"), 2000, "请填写问题背景");
-    byte[] attachment = (byte[]) b.get("attachment");
-    String attachmentMime = text((String) b.get("attachmentMime"), 30);
+    String preferred = text(b.get("preferredExpertId"), 50);
+    String direction = text(b.get("direction"), 60);
+    if (!preferred.isBlank()) {
+      checkExpert(preferred);
+    }
+    Attachment attachment = readAttachment(file);
     String observationId = text(b.get("observationId"), 50);
     // 关联观察记录必须是自己且未删除的
     if (!observationId.isBlank()) {
@@ -366,15 +515,12 @@ public class CommunityService {
     }
     String id = UUID.randomUUID().toString();
     db.update(
-        "insert into expert_question(id,asker_id,title,body,state_code,attachment_data,attachment_mime,observation_id)"
-            + " values(?,?,?,?,'OPEN',?,?,?)",
-        id,
-        actor.getId(),
-        title,
-        body,
-        attachment,
-        attachmentMime.isBlank() ? null : attachmentMime,
-        observationId.isBlank() ? null : observationId);
+        """
+        insert into expert_question(id,asker_id,title,body,state_code,attachment_data,attachment_mime,
+          observation_id,preferred_expert_id,direction)
+        values(?,?,?,?,'OPEN',?,?,?,?,?)
+        """, id, actor.getId(), title, body, attachment.data(), attachment.mime(),
+        observationId.isBlank() ? null : observationId, preferred.isBlank() ? null : preferred, direction);
     return id;
   }
 
@@ -427,27 +573,30 @@ public class CommunityService {
     List<Map<String, Object>> rows =
         db.queryForList(
             "select q.id,q.title,q.body,q.state_code,q.public_flag,q.asker_id,q.expert_id,"
-                + " q.attachment_data is not null as has_attachment,q.observation_id,"
+                + " q.attachment_data is not null as has_attachment,q.attachment_mime,q.observation_id,"
+                + " q.direction,q.preferred_expert_id,pe.display_name as preferred_expert,"
                 + " a.display_name as asker, ea.display_name as expert,"
                 + " date_format(q.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from expert_question q join account a on a.id=q.asker_id"
-                + " left join account ea on ea.id=q.expert_id where q.id=? and q.deleted=false",
+                + " left join account ea on ea.id=q.expert_id"
+                + " left join account pe on pe.id=q.preferred_expert_id where q.id=? and q.deleted=false",
             id);
     if (rows.isEmpty()) {
       throw missing();
     }
     Map<String, Object> row = rows.get(0);
-    boolean canSee =
-        Boolean.TRUE.equals(row.get("public_flag"))
-            || (actor != null
-                && (actor.getId().equals(row.get("asker_id"))
-                    || actor.getId().equals(row.get("expert_id"))
-                    || "ADMIN".equals(actor.getRole())));
-    if (!canSee) {
+    boolean participant = actor != null && (actor.getId().equals(row.get("asker_id"))
+        || actor.getId().equals(row.get("expert_id")) || "ADMIN".equals(actor.getRole()));
+    if (!participant && !Accounts.truthy(row.get("public_flag"))) {
       throw denied();
     }
     Map<String, Object> out = new LinkedHashMap<>(row);
     out.put("has_attachment", Accounts.truthy(row.get("has_attachment")));
+    if (!participant) {
+      out.remove("observation_id");
+      out.remove("preferred_expert_id");
+      out.remove("preferred_expert");
+    }
     if (out.get("observation_id") != null) {
       List<Map<String, Object>> linked =
           db.queryForList(
@@ -462,7 +611,7 @@ public class CommunityService {
         db.queryForList(
             "select r.id,r.body,a.display_name as author,"
                 + " date_format(r.created_at,'%Y-%m-%d %H:%i') as created"
-                + " from expert_reply r join account a on a.id=r.author_id"
+                + ",r.attachment_mime from expert_reply r join account a on a.id=r.author_id"
                 + " where r.question_id=? order by r.id",
             id));
     return out;
@@ -481,10 +630,21 @@ public class CommunityService {
   /** 可以受理问答的专家列表。 */
   public List<Map<String, Object>> experts() {
     return db.queryForList("""
-        select id,display_name from account
-        where role_code='EXPERT' and disabled=false and deleted=false
-        order by display_name,id
+        select a.id,a.display_name,
+          (select direction from expert_apply where user_id=a.id and state_code='APPROVED'
+           order by id desc limit 1) as direction
+        from account a where a.role_code='EXPERT' and a.disabled=false and a.deleted=false
+        order by a.display_name,a.id
         """);
+  }
+
+  private void checkExpert(String expertId) {
+    int activeExperts = db.queryForObject(
+        "select count(*) from account where id=? and role_code='EXPERT' and disabled=false and deleted=false",
+        Integer.class, expertId);
+    if (activeExperts != 1) {
+      throw bad("请选择有效的受理专家");
+    }
   }
 
   /** 管理员分派：OPEN/ASSIGNED → 指定专家（进入“待接收”）。 */
@@ -492,12 +652,7 @@ public class CommunityService {
   @Audited("分派专家问题")
   public void assign(String id, Map<String, Object> b) {
     String expertId = required(b.get("expertId"), 50, "请选择受理专家");
-    int activeExperts = db.queryForObject(
-        "select count(*) from account where id=? and role_code='EXPERT' and disabled=false and deleted=false",
-        Integer.class, expertId);
-    if (activeExperts != 1) {
-      throw bad("请选择有效的受理专家");
-    }
+    checkExpert(expertId);
     int n =
         db.update(
             "update expert_question set expert_id=?,state_code='ASSIGNED'"
@@ -561,8 +716,12 @@ public class CommunityService {
   /** 提问人补充材料：WAIT_SUPP（待补充）→ ACCEPTED（处理中），补充内容作为一条答复记录。 */
   @Transactional
   @Audited("补充问题材料")
-  public void supplement(Accounts.Actor actor, String id, Map<String, Object> b) {
-    String body = required(b.get("body"), 2000, "请填写补充内容");
+  public void supplement(Accounts.Actor actor, String id, Map<String, Object> b, MultipartFile file) {
+    String body = text(b.get("body"), 2000);
+    Attachment attachment = readAttachment(file);
+    if (body.isBlank() && attachment.data() == null) {
+      throw bad("请填写补充内容或上传附件");
+    }
     int n = db.update(
         "update expert_question set state_code='ACCEPTED'"
             + " where id=? and asker_id=? and state_code='WAIT_SUPP' and deleted=false",
@@ -570,8 +729,9 @@ public class CommunityService {
     if (n != 1) {
       throw Accounts.conflict("当前状态不需要补充材料");
     }
-    db.update("insert into expert_reply(question_id,author_id,body) values(?,?,?)",
-        id, actor.getId(), "（提问人补充）" + body);
+    db.update("insert into expert_reply(question_id,author_id,body,attachment_data,attachment_mime)"
+        + " values(?,?,?,?,?)", id, actor.getId(), "（提问人补充）" + body,
+        attachment.data(), attachment.mime());
     // 补充材料提醒应发给受理专家，让专家继续处理
     String expertId =
         db.queryForObject("select expert_id from expert_question where id=?", String.class, id);
@@ -608,12 +768,13 @@ public class CommunityService {
     boolean publicFlag = Boolean.TRUE.equals(b.get("publicFlag"));
     int n =
         db.update(
-            "update expert_question set state_code='CLOSED',public_flag=? where id=? and asker_id=? and deleted=false",
+            "update expert_question set state_code='CLOSED',public_flag=?"
+                + " where id=? and asker_id=? and state_code='REPLIED' and deleted=false",
             publicFlag,
             id,
             actor.getId());
     if (n != 1) {
-      throw Accounts.conflict("只能关闭自己提出的问题");
+      throw Accounts.conflict("只能关闭自己提出且已答复的问题");
     }
   }
 
@@ -645,13 +806,24 @@ public class CommunityService {
     return Map.of("okCount", ok, "failCount", ids.size() - ok);
   }
 
-  /** 读取问题附件的图片字节（没有附件返回 null）。 */
-  public byte[] questionAttachment(Accounts.Actor actor, String id) {
-    questionDetail(actor, id); // 复用可见性校验
-    List<Map<String, Object>> rows =
-        db.queryForList(
-            "select attachment_data,attachment_mime from expert_question where id=?", id);
-    return rows.isEmpty() ? null : (byte[]) rows.get(0).get("attachment_data");
+  /** 先校验问题访问权限，再按问题编号查附件，防止通过其他问题读取补充材料。 */
+  public Attachment questionAttachment(Accounts.Actor actor, String id, Long replyId) {
+    questionDetail(actor, id);
+    List<Map<String, Object>> rows;
+    if (replyId == null) {
+      rows = db.queryForList("select attachment_data,attachment_mime from expert_question where id=?", id);
+    } else {
+      rows = db.queryForList("select attachment_data,attachment_mime from expert_reply"
+          + " where question_id=? and id=?", id, replyId);
+    }
+    if (rows.isEmpty() || rows.get(0).get("attachment_data") == null) {
+      throw missing();
+    }
+    String mime = (String) rows.get(0).get("attachment_mime");
+    if (mime == null || !List.of("image/png", "audio/wav", "audio/mpeg", "audio/webm").contains(mime)) {
+      mime = "image/jpeg";
+    }
+    return new Attachment((byte[]) rows.get(0).get("attachment_data"), mime);
   }
 
   private String titleOfQuestion(String qid) {
