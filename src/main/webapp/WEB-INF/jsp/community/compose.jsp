@@ -25,7 +25,7 @@
       <a href="<c:url value='/community'/>">取消</a>
     </div>
     <c:if test="${not empty draft and draft.state_code != 'DRAFT'}">
-      <p class="meta">修改已发布或被退回的内容后需要重新审核，审核通过前不会公开显示。</p>
+      <p class="meta">修改后需重新审核。已公开的原文和配图会保留到修改稿通过审核。</p>
     </c:if>
     <c:if test="${not empty draft.review_note}"><p class="meta">上次审核意见：<c:out value="${draft.review_note}"/></p></c:if>
   </form>

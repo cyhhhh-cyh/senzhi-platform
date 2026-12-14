@@ -7,10 +7,16 @@
   <article>
     <p><c:out value="${categories[post.category]}"/> · <c:out value="${post.author}"/>
       · <c:out value="${post.created}"/> · <c:out value="${postStates[post.state_code]}"/></p>
+    <c:if test="${post.revision}">
+      <p>正在查看修改稿，社区仍展示上次通过审核的版本。<a href="?published=true">查看公开版</a></p>
+    </c:if>
+    <c:if test="${post.original}">
+      <p>正在查看公开版。<a href="?published=false">查看修改稿</a></p>
+    </c:if>
     <h1><c:out value="${pageTitle}"/></h1>
     <p class="user-text"><c:out value="${post.body}"/></p>
     <c:if test="${post.has_image}">
-      <img src="<c:url value='/api/posts/${post.id}/image'/>" alt="帖子配图">
+      <img src="<c:url value='/api/posts/${post.id}/image'/>?published=${not empty post.original}" alt="帖子配图">
     </c:if>
     <c:if test="${not empty post.review_note}">
       <p>审核意见：<c:out value="${post.review_note}"/></p>
@@ -19,7 +25,7 @@
       <p>草稿仅自己可见。</p>
       <a href="<c:url value='/community/posts/new'><c:param name="id" value="${post.id}"/></c:url>">继续编辑</a>
     </c:if>
-    <c:if test="${actor.id == post.author_id and (post.state_code == 'PUBLISHED' or post.state_code == 'REJECTED')}">
+    <c:if test="${not post.original and actor.id == post.author_id and (post.state_code == 'PUBLISHED' or post.state_code == 'REJECTED')}">
       <p><a href="<c:url value='/community/posts/new'><c:param name="id" value="${post.id}"/></c:url>">修改内容（保存后重新进入审核）</a></p>
     </c:if>
     <c:if test="${post.state_code == 'PUBLISHED'}">
@@ -40,6 +46,21 @@
         </c:when>
         <c:otherwise><p><c:out value="${post.likes}"/> 赞 · 登录后可参与互动。</p></c:otherwise>
       </c:choose>
+    </c:if>
+    <c:if test="${not empty post.history}">
+      <details>
+        <summary>提交与审核记录</summary>
+        <ol>
+          <c:forEach var="entry" items="${post.history}">
+            <li>
+              <c:out value="${entry.created}"/> · <c:out value="${entry.actor}"/> · <c:out value="${entry.action_name}"/>
+              （<c:out value="${empty entry.old_state ? '新建' : postStates[entry.old_state]}"/>
+              → <c:out value="${postStates[entry.new_state]}"/>）
+              <c:if test="${not empty entry.reason}">意见：<c:out value="${entry.reason}"/></c:if>
+            </li>
+          </c:forEach>
+        </ol>
+      </details>
     </c:if>
   </article>
   <c:if test="${post.state_code == 'PUBLISHED' or not empty post.comments}">

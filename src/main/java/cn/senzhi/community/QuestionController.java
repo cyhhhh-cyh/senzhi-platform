@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** 提问、分派、答复和公开问答。 */
@@ -47,32 +48,21 @@ public class QuestionController {
   }
 
   @GetMapping("/new")
-  public String compose(HttpServletRequest request) {
+  public String compose(HttpServletRequest request, Model model) {
     require(request);
+    model.addAttribute("experts", community.experts());
     return "community/ask";
   }
 
   @PostMapping
   public String ask(HttpServletRequest request, @RequestParam String title,
       @RequestParam String body,
-      @RequestParam(required = false) org.springframework.web.multipart.MultipartFile file,
+      @RequestParam(required = false) MultipartFile file,
+      @RequestParam(defaultValue = "") String preferredExpertId,
+      @RequestParam(defaultValue = "") String direction,
       @RequestParam(defaultValue = "") String observationId, RedirectAttributes redirect) {
-    Map<String, Object> b = new java.util.HashMap<>();
-    b.put("title", title);
-    b.put("body", body);
-    b.put("observationId", observationId);
-    if (file != null && !file.isEmpty()) {
-      if (file.getSize() > 10 * 1024 * 1024L) {
-        throw Accounts.bad("附件图片不能超过 10 MB");
-      }
-      try {
-        b.put("attachment", file.getBytes());
-        b.put("attachmentMime", file.getContentType());
-      } catch (java.io.IOException e) {
-        throw Accounts.bad("附件读取失败");
-      }
-    }
-    String id = community.ask(require(request), b);
+    String id = community.ask(require(request), Map.of("title", title, "body", body,
+        "preferredExpertId", preferredExpertId, "direction", direction, "observationId", observationId), file);
     redirect.addFlashAttribute("message", "问题已提交，等待管理员分派。");
     return "redirect:/community/questions/" + id;
   }
@@ -87,17 +77,13 @@ public class QuestionController {
     return "community/question";
   }
 
-  /** 问题附件图片。 */
-  @GetMapping("/{id}/attachment")
-  public ResponseEntity<byte[]> attachment(HttpServletRequest request, @PathVariable String id) {
-    byte[] data = community.questionAttachment(current(request), id);
-    if (data == null) {
-      throw Accounts.missing();
-    }
-    return ResponseEntity.ok()
-        .contentType(MediaType.IMAGE_JPEG)
-        .cacheControl(CacheControl.noStore())
-        .body(data);
+  /** 问题和每次补充的附件独立保存。 */
+  @GetMapping({"/{id}/attachment", "/{id}/replies/{replyId}/attachment"})
+  public ResponseEntity<byte[]> attachment(HttpServletRequest request, @PathVariable String id,
+      @PathVariable(required = false) Long replyId) {
+    CommunityService.Attachment file = community.questionAttachment(current(request), id, replyId);
+    return ResponseEntity.ok().contentType(MediaType.parseMediaType(file.mime()))
+        .cacheControl(CacheControl.noStore()).body(file.data());
   }
 
   @PostMapping("/{id}/assign")
@@ -130,7 +116,8 @@ public class QuestionController {
       @RequestParam(defaultValue = "") String note, RedirectAttributes redirect) {
     community.rejectQuestion(require(request, "EXPERT"), id, Map.of("note", note));
     redirect.addFlashAttribute("message", "已拒收，等待管理员重新分派。");
-    return "redirect:/community/questions/" + id;
+    // 拒收后不再是受理专家，不能继续查看私密问题。
+    return "redirect:/community/questions";
   }
 
   @PostMapping("/{id}/more")
@@ -143,8 +130,9 @@ public class QuestionController {
 
   @PostMapping("/{id}/supplement")
   public String supplement(HttpServletRequest request, @PathVariable String id,
-      @RequestParam(defaultValue = "") String body, RedirectAttributes redirect) {
-    community.supplement(require(request), id, Map.of("body", body));
+      @RequestParam(defaultValue = "") String body,
+      @RequestParam(required = false) MultipartFile file, RedirectAttributes redirect) {
+    community.supplement(require(request), id, Map.of("body", body), file);
     redirect.addFlashAttribute("message", "补充材料已提交。");
     return "redirect:/community/questions/" + id;
   }

@@ -193,6 +193,7 @@ CREATE TABLE IF NOT EXISTS expert_question (
   id VARCHAR(50) PRIMARY KEY, asker_id VARCHAR(50) NOT NULL,
   expert_id VARCHAR(50), title VARCHAR(200) NOT NULL, body VARCHAR(2000) NOT NULL,
   state_code VARCHAR(20) NOT NULL, public_flag BOOLEAN NOT NULL DEFAULT FALSE,
+  preferred_expert_id VARCHAR(50), direction VARCHAR(60),
   attachment_data LONGBLOB, attachment_mime VARCHAR(30),
   observation_id VARCHAR(50),
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN NOT NULL DEFAULT FALSE
@@ -210,6 +211,7 @@ CREATE TABLE IF NOT EXISTS species_suggestion (
 CREATE TABLE IF NOT EXISTS expert_reply (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   question_id VARCHAR(50) NOT NULL,
+  attachment_data LONGBLOB, attachment_mime VARCHAR(30),
   author_id VARCHAR(50) NOT NULL, body VARCHAR(2000) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -220,6 +222,23 @@ CREATE TABLE IF NOT EXISTS post (
   category VARCHAR(20) NOT NULL, title VARCHAR(200) NOT NULL, body VARCHAR(4000) NOT NULL,
   image_data LONGBLOB, state_code VARCHAR(20) NOT NULL, review_note VARCHAR(400),
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+-- 已发布的原文继续保存在 post，每篇帖子最多保留一份待审核或被退回的修改稿。
+CREATE TABLE IF NOT EXISTS post_revision (
+  post_id VARCHAR(50) PRIMARY KEY, category VARCHAR(20) NOT NULL,
+  title VARCHAR(200) NOT NULL, body VARCHAR(4000) NOT NULL, image_data LONGBLOB,
+  state_code VARCHAR(20) NOT NULL, review_note VARCHAR(400),
+  submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 历史只追加，不随下一次审核覆盖。
+CREATE TABLE IF NOT EXISTS post_history (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, post_id VARCHAR(50) NOT NULL,
+  actor_id VARCHAR(50) NOT NULL, actor_role VARCHAR(20) NOT NULL, action_name VARCHAR(40) NOT NULL,
+  old_state VARCHAR(20), new_state VARCHAR(20) NOT NULL, reason VARCHAR(400) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_post_history (post_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS post_comment (

@@ -89,8 +89,7 @@ public class CommunityApi {
   @PostMapping("/admin/posts/{id}/review")
   public Map<String, Boolean> reviewPost(HttpServletRequest request, @PathVariable String id,
       @RequestBody Map<String, Object> body) {
-    require(request, "ADMIN");
-    community.reviewPost(id, body);
+    community.reviewPost(require(request, "ADMIN"), id, body);
     return Map.of("ok", true);
   }
 
@@ -103,20 +102,20 @@ public class CommunityApi {
   @PostMapping("/admin/reports/{id}/handle")
   public Map<String, Boolean> handleReport(HttpServletRequest request, @PathVariable long id,
       @RequestBody Map<String, Object> body) {
-    require(request, "ADMIN");
-    community.handleReport(id, body);
+    community.handleReport(require(request, "ADMIN"), id, body);
     return Map.of("ok", true);
   }
 
   @GetMapping("/posts/{id}/image")
-  public ResponseEntity<byte[]> postImage(HttpServletRequest request, @PathVariable String id) {
+  public ResponseEntity<byte[]> postImage(HttpServletRequest request, @PathVariable String id,
+      @RequestParam(defaultValue = "false") boolean published) {
     return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).cacheControl(CacheControl.noStore())
-        .body(community.postImage(current(request), id));
+        .body(community.postImage(current(request), id, published));
   }
 
   @PostMapping("/questions")
   public Map<String, String> ask(HttpServletRequest request, @RequestBody Map<String, Object> body) {
-    return Map.of("id", community.ask(require(request), body));
+    return Map.of("id", community.ask(require(request), body, null));
   }
 
   @GetMapping("/questions")
@@ -167,7 +166,7 @@ public class CommunityApi {
   @PostMapping("/questions/{id}/supplement")
   public Map<String, Boolean> supplement(HttpServletRequest request, @PathVariable String id,
       @RequestBody Map<String, Object> body) {
-    community.supplement(require(request), id, body);
+    community.supplement(require(request), id, body, null);
     return Map.of("ok", true);
   }
 

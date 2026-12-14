@@ -86,7 +86,14 @@ public class MainActivity extends Activity implements LocationListener {
             fileCallback = callback;
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("image/*");
+            // 根据表单选择图片或录音，普通发帖仍只选图片。
+            String types = java.util.Arrays.toString(params.getAcceptTypes());
+            if (types.contains("audio") && types.contains("image")) {
+              i.setType("*/*");
+              i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "audio/*"});
+            } else {
+              i.setType(types.contains("audio") ? "audio/*" : "image/*");
+            }
             try {
               startActivityForResult(i, 101);
             } catch (ActivityNotFoundException e) {
