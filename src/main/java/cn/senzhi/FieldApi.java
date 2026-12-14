@@ -231,12 +231,23 @@ public class FieldApi {
     }
   }
 
-  // ==================== 作业区（马越乐） ====================
+  // ==================== 模块二：作业区边界 ====================
   // 作业区是长期维护的空间管理单元：名称、所属单位、负责人、生境、中心点与边界。
-  // 边界三种：rect（两个对角点）/ circle（圆心半径）/ polygon（顶点，首尾闭合）。
+  // 任务必须挂在作业区上，计划点必须落在边界内。
+  // 边界用 JSON 存（boundary_json 一列），三种形状共用一个字段：
+  //   矩形   {"type":"rect","lat1":..,"lng1":..,"lat2":..,"lng2":..}
+  //   圆形   {"type":"circle","radius":..}
+  //   多边形 {"type":"polygon","vertices":[{"lat":..,"lng":..}, ...]}
+  // 用 JSON 而不是给三种形状各建一张表，是因为形状只影响「点在不在里面」这一个判断，
+  // 拆表会让查询和代码都变复杂，收益不抵成本。
   // 中心点只用于地图定位视图，不代表边界；有执行记录后只停用不物理删除。
 
-  /** 作业区列表：管理员看全部，其余看本单位；带建档人姓名。 */
+  /**
+   * 作业区列表。
+   * 这里有个和任务列表不一样的地方要注意：作业区对管理员也带了 org_code 条件。
+   * 也就是说管理员只能看到自己单位的作业区，而任务列表管理员能跨单位看。
+   * 这是两处口径不一致，属于当前实现的取舍，被问到要如实说。
+   */
   @GetMapping("/areas")
   public List<Map<String, Object>> areas(HttpServletRequest r) {
     Accounts.Actor a = require(r, "MANAGER", "RANGER", "ADMIN");
@@ -282,7 +293,19 @@ public class FieldApi {
     }
   }
 
-  /** 新建作业区：校验名称、中心坐标、边界 JSON 的类型与参数合法性。 */
+  /**
+   * 新建作业区。
+   *
+   * 校验分两步，顺序不能反：
+   *   第一步 结构校验：边界是不是合法 JSON、type 是不是三种之一、参数齐不齐。
+   *          （矩形两个对角点不能重合；圆形半径 10-5000 米；
+   *            多边形至少 3 个顶点、首尾必须闭合、面积够大、不能自交）
+   *   第二步 落库：把整个边界对象序列化回 boundary_json 存一列。
+   *
+   * 为什么要校验自交：多边形是顶点连线的闭合折线，如果顶点顺序画错了，
+   * 边会互相穿过形成「蝴蝶结」。这种形状算面积没意义、判断点在内也会错，
+   * 所以直接拒绝，不做容错。
+   */
   @PostMapping("/areas")
   @Transactional
   @Audited("新建作业区")
@@ -342,11 +365,13 @@ public class FieldApi {
           || Math.abs(lngs[0] - lngs[vs.size() - 1]) > 1e-9) {
         throw bad("多边形首尾点必须闭合");
       }
-      // 任务书要求：校验有效面积与无自交（不能画一个交叉的"蝴蝶结"）
-      // 阈值 1000 平方米 ≈ 32 米见方，比一个采样样地略小，能挡住误点几下就提交的空边界
+      // 面积校验：阈值 1000 平方米（约 32 米见方）。
+      // 这样能挡住「只点了两三个点、框出几平方米」的误操作，
+      // 又不会把正常的样地挡住——一个采样样地通常在几百到几千平方米。
       if (polygonArea(lats, lngs) < 1000) {
         throw bad("多边形面积太小（不足 1000 平方米），请扩大边界");
       }
+      // 自交校验：任意两条不相邻的边相交就拒绝，防止画出「蝴蝶结」形状
       if (polygonSelfIntersect(lats, lngs)) {
         throw bad("多边形边界存在自交，请调整顶点");
       }
@@ -367,7 +392,7 @@ public class FieldApi {
     return Map.of("id", id);
   }
 
-  /** 作业区分区列表：按作业区筛选（任务书 7(4) 区域划分）。 */
+  /** 作业区分区列表：按作业区筛选 */
   @GetMapping("/subareas")
   public List<Map<String, Object>> subAreas(
       HttpServletRequest r, @RequestParam(defaultValue = "") String areaId) {
@@ -400,6 +425,9 @@ public class FieldApi {
       throw bad("父作业区不存在或已归档");
     }
     Map<String, Object> wa = areaRows.get(0);
+    // 单位隔离：作业区必须属于本单位，否则 403。
+    // 注意这里是独立判断，不是靠 SQL 过滤——因为 SQL 只按 areaId 查，
+    // 用户完全可能从前端传一个别单位的 areaId 进来。
     if (!"ADMIN".equals(a.getRole()) && !a.getOrg().equals(wa.get("org_code"))) {
       throw denied();
     }
@@ -553,7 +581,15 @@ public class FieldApi {
         a.getId());
   }
 
-  /** 调查项目列表：带队人看本单位，管理员看全部。 */
+  // ==================== 模块一：单位与调查项目 ====================
+  // 调查项目是任务的分组维度：一个「秋季生物多样性调查」下面可以挂多个走查任务。
+  // 它同时是单位隔离的一层：项目的 org_code 决定谁能选它。
+
+  /**
+   * 调查项目列表。
+   * 权限：只有带队人和管理员能进（队员不需要看项目）。
+   * 隔离：管理员看全部单位，其他人只看到 org_code 等于自己单位的项目。
+   */
   @GetMapping("/projects")
   public List<Map<String, Object>> projects(HttpServletRequest r) {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
@@ -562,13 +598,22 @@ public class FieldApi {
             + " (select count(*) from field_task t where t.project_id=p.id and t.deleted=false) as task_count,"
             + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
             + " from project p join account a on a.id=p.manager_id where p.deleted=false";
+    // 管理员：不加单位条件，看所有单位的项目
     if (a.getRole().equals("ADMIN")) {
       return db.queryForList(base + " order by p.created_at desc");
     }
+    // 其他人：SQL 的 where 里补 org_code 条件，值来自 Session 里的 Actor，不是前端传的
     return db.queryForList(base + " and p.org_code=? order by p.created_at desc", a.getOrg());
   }
 
   /** 新建调查项目（带队人建本单位的）。 */
+  /**
+   * 新建调查项目。
+   * 注意几个设计点：
+   * 1) 项目的 org_code 直接取 Session 里的 a.getOrg()，不让前端传——否则可以伪造单位。
+   * 2) manager_id 取当前登录人，所以「负责人」永远是创建者。
+   * 3) 名称只做去空格和长度校验，允许重名（同一单位可能有同名的阶段性项目）。
+   */
   @PostMapping("/projects")
   @Transactional
   @Audited("新建调查项目")
@@ -690,6 +735,15 @@ public class FieldApi {
     }
   }
 
+  // ==================== 模块三：任务分派 ====================
+  // 一个任务从发布到完成要走过 5 个状态，写在这张图上：
+  //   ASSIGNED（待接单，发布后自动落到这个状态）
+  //     → ACTIVE（进行中，队员接单）
+  //     → SUBMITTED（待验收，队员送验）
+  //     → DONE（已验收，带队人通过）
+  //   中途任何一步都能进 RETURNED（已退回，带队人要求补正），退回后回到 ACTIVE 重新采集。
+  // 每次状态变更都会往 field_event 插一条记录，形成可追溯的审计链。
+
   /** 发布请求整体：任务名、作业地点、说明、执行方式、计划点列表。 */
   public static class Plan {
     private String title;
@@ -755,8 +809,18 @@ public class FieldApi {
   }
 
   /**
-   * 发布任务：校验 1~12 个计划点、半径 30~300 米、坐标范围。
-   * 任务书 7(4)(5)：任务必须关联作业区（可再指定分区），计划点必须在所选边界内，发布后锁定。
+   * 发布任务（任务分派的入口）。任务必须关联作业区（可再指定分区），计划点必须在所选边界内，发布后锁定。
+   *
+   * 这个方法做了 6 件事，顺序很重要，照着读就能讲清楚：
+   *   1) 校验作业区存在且属于本单位   ← 单位隔离在这一步
+   *   2) 校验分区（可选）属于该作业区
+   *   3) 校验项目（可选）属于本单位
+   *   4) 校验起止时间格式和先后顺序
+   *   5) 自动派单：在本单位 RANGER 里选一个人
+   *   6) 逐个校验计划点：半径范围、照片数要求、是否落在作业区/分区边界内
+   *
+   * 任何一步不通过都直接抛异常返回 400，不会留下半条数据——
+   * 因为方法上有 @Transactional，整段在一个事务里，中途失败全部回滚。
    */
   @PostMapping("/tasks")
   @Transactional
@@ -771,7 +835,9 @@ public class FieldApi {
     if (plan.getPoints() == null || plan.getPoints().isEmpty() || plan.getPoints().size() > 12) {
       throw bad("请设置 1–12 个计划点");
     }
-    // 1. 任务必须挂在一个有效作业区上
+    // ---- 第 1 步：作业区校验 ----
+    // 任务必须挂在一个有效作业区上。这一步同时完成了两件事：
+    // 拿不到作业区就不让发布；拿到了还能顺便用它做边界判断和单位隔离。
     String areaId = text(plan.getAreaId(), 50);
     List<Map<String, Object>> areaRows =
         areaId.isBlank()
@@ -831,6 +897,10 @@ public class FieldApi {
     if (!startDate.isBlank() && !endDate.isBlank() && startDate.compareTo(endDate) > 0) {
       throw bad("结束日期不能早于开始日期");
     }
+    // ---- 第 5 步：自动派单 ----
+    // 在本单位的 RANGER 里选一个人。这里用 min(id) 取第一个，
+    // 是个简化：多队员场景应该按当前工作量或者距离最近来分派。
+    // 课程范围内的取舍，属于已知改进项，被问到如实说。
     String id = UUID.randomUUID().toString();
     String worker =
         db.queryForObject(
@@ -875,7 +945,12 @@ public class FieldApi {
       }
       double lat = coord(p.getLat(), -90, 90);
       double lng = coord(p.getLng(), -180, 180);
-      // 3. 计划点必须在作业区（或分区）边界内
+      // ---- 第 6 步：边界校验（任务书明确要求）----
+      // 先判断是否在作业区边界内，再判断是否在分区边界内。
+      // insideBoundary 会按 boundary_json 的 type 分三种算法：
+      //   rect  → 判断经纬度是否落在两个对角点围成的矩形里
+      //   circle → 算到圆心的球面距离，比半径
+      //   polygon → 射线法：从点往右引一条射线，数它穿过多少条边，奇数是内部
       if (!insideBoundary(json, (String) wa.get("boundary_json"), areaCenterLat, areaCenterLng, lat, lng)) {
         throw bad("计划点「" + p.getName() + "」超出作业区边界");
       }
@@ -900,7 +975,11 @@ public class FieldApi {
     return Map.of("id", id);
   }
 
-  /** 队员接单：ASSIGNED → ACTIVE。 */
+  /**
+   * 队员接单：ASSIGNED → ACTIVE。
+   * 状态机第一跳。用状态判断挡重复接单——只有 ASSIGNED 才能接，
+   * 已经是 ACTIVE 或 DONE 的会返回 409 冲突。
+   */
   @PostMapping("/tasks/{id}/start")
   @Transactional
   @Audited("开始走查")
@@ -917,7 +996,17 @@ public class FieldApi {
 
   // ==================== 现场采集与定位核验 ====================
 
-  /** Haversine 公式：两个 WGS84 坐标之间的球面距离（米）。 */
+  // ==================== 模块四：GPS 采集与验收导出 ====================
+
+  /**
+   * Haversine 公式：两个 WGS84 坐标之间的球面距离（米）。
+   *
+   * 为什么不用简单的勾股定理：经纬度是角度不是长度。0.001 度的纬度大约 111 米，
+   * 但 0.001 度的经度在赤道是 111 米、在纬度 40 度只有 85 米左右。
+   * 直接拿角度差平方求和会算错，所以要先把角度转弧度，再用球面公式。
+   *
+   * 6371008.8 是地球平均半径（米）。asin 前面乘 2 是标准 Haversine 写法。
+   */
   static double meters(double lat1, double lng1, double lat2, double lng2) {
     double dLat = Math.toRadians(lat2 - lat1);
     double dLng = Math.toRadians(lng2 - lng1);
@@ -929,9 +1018,14 @@ public class FieldApi {
   }
 
   /**
-   * 提交点位采集：校验位置来源、坐标、GPS 精度，
-   * 算出与计划点的距离，判断 VERIFIED 还是 EXCEPTION。
-   * 队员换照片时，旧证据先归档进 visit_archive 再替换当前版本。
+   * 提交点位采集（GPS 采集的入口）。
+   *
+   * 任务书把位置来源分三种：GPS（设备定位）/ MANUAL（手工补位）/ DEMO（教学模拟）。
+   * 只有 GPS 来源且距离、精度都在半径内，才算「定位通过」；否则进「定位例外」等带队人核验。
+   * 手工补位和教学坐标必须写明原因——不能把补位当成实测数据。
+   *
+   * 队员重新采集（换照片）时，旧证据要先归档进 visit_archive 再替换当前版本，
+   * 这是任务书「不得覆盖历史证据」的要求，见方法中部那段归档逻辑。
    */
   @PostMapping("/tasks/{id}/points/{point}/visit")
   @Transactional
@@ -971,12 +1065,27 @@ public class FieldApi {
     double planLng = ((Number) p.get("lng")).doubleValue();
     double dist = meters(lat, lng, planLat, planLng);
     int radius = ((Number) p.get("radius")).intValue();
-    // 核验规则：只有 GPS 且无样图替身、距离与精度都不超半径，才算定位通过
+    // ---- 核验规则：四个条件同时满足才算「定位通过」----
+    // 条件 1：来源必须是 GPS
+    //          MANUAL（手工补位）和 DEMO（教学模拟）一律不算通过，
+    //          因为任务书要求「不能把补位当实测定过」。
+    // 条件 2：没用样图替身（sample == null）
+    //          防止拿一张内置图片冒充现场拍的照片。
+    // 条件 3：实测距离 ≤ 到达半径
+    // 条件 4：设备定位精度 ≤ 到达半径
+    //          这条容易被忽略：距离是对的但精度很差（比如 accuracy=500 米），
+    //          说明这个坐标本身就不可信，同样不能算通过。
+    // 只要有一条不满足，就进 EXCEPTION，交给带队人人工核验。
     boolean good = source.equals("GPS") && sample == null && dist <= radius && accuracy <= radius;
     String outcome = good ? "VERIFIED" : "EXCEPTION";
     String visitId = UUID.randomUUID().toString();
 
-    // 换照片前先把旧版本归档，保留历史证据（任务书：不得覆盖历史证据）
+    // ---- 证据版本管理（任务书要求：不得覆盖历史证据）----
+    // 队员重新采集时，不能直接 update 掉原来那条记录。
+    // 做法是：先把旧记录整体复制进 visit_archive 归档表，
+    // 再删掉 field_visit 里的当前记录，最后插入新记录。
+    // 这样 field_visit 永远只有最新版本，visit_archive 里保留全部历史版本，
+    // 带队人核验时可以翻看历史照片。
     List<Map<String, Object>> prev = db.queryForList("select id from field_visit where point_id=?", point);
     if (!prev.isEmpty()) {
       db.update(
@@ -1041,7 +1150,16 @@ public class FieldApi {
         .body(images.get(0));
   }
 
-  /** 带队人核验定位例外：EXCEPTION → APPROVED，必须填写依据。 */
+  /**
+   * 带队人核验定位例外：EXCEPTION → APPROVED，必须填写依据。
+   *
+   * 这里有个细节值得讲：什么时候允许核验？
+   * 只有任务处于 ACTIVE 或 RETURNED 阶段才能处理。已经送验的任务不允许再改，
+   * 否则会出现「验收过程中证据被替换」的问题。
+   *
+   * 另一处细节：update 的 where 条件里带了一串关于 visit_archive 的判断，
+   * 目的是防止核验到旧版本照片——队员换过照片后，要核验的是最新的那条。
+   */
   @PostMapping("/tasks/{id}/points/{point}/approve")
   @Transactional
   @Audited("核验定位例外")
@@ -1074,7 +1192,18 @@ public class FieldApi {
 
   // ==================== 送验与验收 ====================
 
-  /** 队员送验：必到点都有照片、照片数达标、定位例外已核验才能提交（任务书 7(6) 完成规则）。 */
+  /**
+   * 队员送验：ACTIVE/RETURNED → SUBMITTED。
+   *
+   * 送验前会逐个计划点检查，这也是「完成规则」的实现：
+   *   1) 必到点必须有采集记录（跳过必到点必须先跟带队人说明）
+   *   2) 已采集的点，核验结果必须是 VERIFIED 或 APPROVED
+   *      （EXCEPTION 的必须先由带队人核验，不能带着未处理的例外送验）
+   *   3) 照片数必须达到该点的 min_photos 要求
+   *
+   * 只要有一个点不满足就整体拒绝，并报出是哪个点、缺什么。
+   * 这个「报出具体原因」的设计很重要：队员能直接知道要补什么，不用猜。
+   */
   @PostMapping("/tasks/{id}/submit")
   @Transactional
   @Audited("任务送验")
@@ -1126,7 +1255,14 @@ public class FieldApi {
     return !last.equals(List.of("提交点位"));
   }
 
-  /** 带队人验收：DONE 通过归档 / RETURNED 退回补正，必须写意见。 */
+  /**
+   * 带队人验收：SUBMITTED → DONE（通过）或 RETURNED（退回补正）。
+   *
+   * 两个结论都要求写意见：
+   *   通过 → 意见是验收结论
+   *   退回 → 意见是补正要求，队员照着改进
+   * 写意见不强制长度为的是留余地，但必填——没有意见的验收无法追溯责任。
+   */
   @PostMapping("/tasks/{id}/review")
   @Transactional
   @Audited("任务验收")
@@ -1274,7 +1410,20 @@ public class FieldApi {
 
   // ==================== 统计导出 ====================
 
-  /** CSV 单元格转义：防公式注入（= + @ - 开头加 ' 前缀），引号加倍。 */
+  /**
+   * CSV 单元格转义：防公式注入。
+   *
+   * 为什么需要：Excel 会把以 = + - @ 开头的单元格当公式执行。
+   * 如果用户在「观察说明」里写了 =1+1 甚至恶意公式，
+   * 导出后别人用 Excel 打开就会触发计算，这是真实的注入漏洞。
+   * 防护办法是在前面加一个单引号，让 Excel 强制按文本处理。
+   *
+   * 注意 - 的规则更细：只有「减号后面不是数字」才加前缀，
+   * 因为 -5 这种负数应该保持原样，不能变成 '-5。
+   *
+   * 另外 CSV 本身用双引号包裹字段，字段里的双引号要写成两个（" → ""），
+   * 否则字段中间出现引号会破坏列结构。
+   */
   private static String cell(Object v) {
     String s = v == null ? "" : v.toString();
     if (s.matches("^[=+@\\t\\r].*") || s.matches("^-[^0-9].*")) {
@@ -1284,8 +1433,16 @@ public class FieldApi {
   }
 
   /**
-   * 导出任务成果 CSV：计划点、实测坐标、坐标系（WGS84）、来源、精度、距离、核验结果与意见。
-   * 开头加 UTF-8 BOM，Excel 打开中文不乱码。
+   * 导出任务成果 CSV。
+   *
+   * 两个技术点，答辩必讲：
+   *   1) 开头写 ﻿（UTF-8 BOM）
+   *      Excel 在中文 Windows 上默认按 GBK 打开 CSV，不加 BOM 中文全是乱码。
+   *      加了 BOM 等于告诉 Excel「这是 UTF-8」。
+   *   2) 每个字段都过一遍 cell() 做公式注入防护（见上面 cell 方法）
+   *
+   * 导出内容包含计划坐标和实测坐标两组，加上来源、精度、距离、核验结果，
+   * 构成一份完整的野外调查记录，可以直接当验收材料提交。
    */
   @GetMapping("/tasks/{id}/export")
   public ResponseEntity<byte[]> export(HttpServletRequest r, @PathVariable String id) {
