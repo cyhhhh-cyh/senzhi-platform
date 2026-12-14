@@ -159,6 +159,19 @@ public class FieldApi {
   }
 
   /** 多边形自交检测：任意两条不相邻的边相交，说明边界画成了交叉形状。 */
+  /**
+   * 判断多边形是否自交（画出了「蝴蝶结」这种非法图形）。
+   *
+   * 原理：把所有边两两拿来比，只要有一条不相邻的边互相穿过，就是自交。
+   * 顶点数组首尾是同一个点（闭合），所以真正的边数是 n-1。
+   *
+   * 两个「不相邻」的例外必须跳过，否则一定误报：
+   *   j == i+1        → 相邻的两条边本来就共享一个端点，当然会碰在一起
+   *   i==0 && j==n-1  → 首尾两条边也共享端点（闭合点），同理跳过
+   *
+   * 举例：三角形 3 条边，两两都不会真的穿过，全部跳过 → 非自交。
+   * 若画成「8」字形，第 1 条边和第 3 条边会交叉，被检出。
+   */
   private static boolean polygonSelfIntersect(double[] lats, double[] lngs) {
     int n = lats.length - 1; // 首尾是同一点，边数 = 顶点数 - 1
     for (int i = 0; i < n; i++) {
@@ -244,13 +257,16 @@ public class FieldApi {
 
   /**
    * 作业区列表。
-   * 这里有个和任务列表不一样的地方要注意：作业区对管理员也带了 org_code 条件。
-   * 也就是说管理员只能看到自己单位的作业区，而任务列表管理员能跨单位看。
-   * 这是两处口径不一致，属于当前实现的取舍，被问到要如实说。
+   * 管理员只能看到自己单位的作业区，而任务列表管理员能跨单位看。
    */
   @GetMapping("/areas")
   public List<Map<String, Object>> areas(HttpServletRequest r) {
     Accounts.Actor a = require(r, "MANAGER", "RANGER", "ADMIN");
+    // 这条 SQL 一次取齐页面要显示的列：
+    //   manager_name ← left join account 拿建档人姓名（无建档人则回退显示账号名）
+    //   sub_count    ← 相关子查询数「分区数」（deleted=false 的才算），页面显示「2 分区」
+    //   created      ← date_format 直接格式化成页面要的样子（不把格式化推到 Java 层）
+    // 注意 where w.deleted=false：归档的作业区不再出现在列表里（数据还在库里）。
     String base =
         "select w.id,w.name,w.org_code,w.habitat,w.center_lat,w.center_lng,w.boundary_json,"
             + " w.state_code,w.manager_id,coalesce(m.display_name,m.username) as manager_name,"
@@ -258,6 +274,8 @@ public class FieldApi {
             + " date_format(w.created_at,'%Y-%m-%d %H:%i') as created"
             + " from work_area w left join account m on m.id=w.manager_id"
             + " where w.deleted=false";
+    // 单位隔离：管理员看全部，其他人只能看自己单位的。
+    // 这里的 org_code 不是前端传的，是 Session 里 Actor 的，改不了。
     if (a.getRole().equals("ADMIN")) {
       return db.queryForList(base + " order by w.created_at desc");
     }
@@ -298,8 +316,7 @@ public class FieldApi {
    *
    * 校验分两步，顺序不能反：
    *   第一步 结构校验：边界是不是合法 JSON、type 是不是三种之一、参数齐不齐。
-   *          （矩形两个对角点不能重合；圆形半径 10-5000 米；
-   *            多边形至少 3 个顶点、首尾必须闭合、面积够大、不能自交）
+   *          （矩形两个对角点不能重合；圆形半径 10-5000 米；多边形至少 3 个顶点、首尾必须闭合、面积够大、不能自交）
    *   第二步 落库：把整个边界对象序列化回 boundary_json 存一列。
    *
    * 为什么要校验自交：多边形是顶点连线的闭合折线，如果顶点顺序画错了，
@@ -495,7 +512,7 @@ public class FieldApi {
     }
   }
 
-  /** 批量归档作业区：逻辑删除，边界与历史记录保留（任务书：有执行记录的作业区仅归档）。 */
+  /** 批量归档作业区：逻辑删除，边界与历史记录保留。 */
   @PostMapping("/areas/batch-delete")
   @Transactional
   @Audited("批量归档作业区")
@@ -628,17 +645,21 @@ public class FieldApi {
     return Map.of("id", id);
   }
 
-  /** 批量归档任务：逻辑删除，点位与采集证据保留（任务书：有历史成果的任务仅归档）。 */
+  /** 批量归档任务：逻辑删除，点位与采集证据保留。 */
   @PostMapping("/tasks/batch-delete")
   @Transactional
   @Audited("批量归档任务")
   public Map<String, Object> deleteTasks(
       HttpServletRequest r, @RequestBody Map<String, Object> b) {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    // 一次最多归档 200 条，防止有人构造超长列表把请求打满。
     Object ids = b.get("ids");
     if (!(ids instanceof List) || ((List<?>) ids).isEmpty() || ((List<?>) ids).size() > 200) {
       throw bad("请先勾选要归档的任务");
     }
+    // 注意这里不抛异常，而是逐条处理、逐条记录成功/失败。
+    // 因为批量操作里某一条没有权限（比如混进了别的单位的任务），
+    // 不应该让整个批次都失败——没问题的照常归档，有问题的在 results 里说明原因。
     List<Map<String, Object>> results = new ArrayList<>();
     int ok = 0;
     for (Object raw : (List<?>) ids) {
@@ -647,19 +668,25 @@ public class FieldApi {
       item.put("id", id);
       try {
         Map<String, Object> t = task(id, a, true);
+        // 双重准入：管理员随便归档；带队人必须「同单位 + 有管理权」
+        // （supervises = 角色是 MANAGER 或带管理标记的账号）。
         boolean manager = a.getRole().equals("ADMIN")
             || (a.getOrg().equals(t.get("org_code")) && supervises(a));
         if (!manager) {
           throw denied();
         }
+        // 逻辑删除：只是把 deleted 置 true，点位、采集记录、事件全留着。
+        // where 里带 deleted=false，所以重复归档会得到 n=0，直接报「已归档」。
         int n = db.update("update field_task set deleted=true where id=? and deleted=false", id);
         if (n != 1) {
           throw conflict("任务不存在或已归档");
         }
+        // 归档也写一条事件，审计链里留痕（谁、什么时候、归档了哪条）。
         event(id, a, "归档任务", "任务已归档，点位与采集证据保留在数据库中");
         item.put("ok", true);
         ok++;
       } catch (ResponseStatusException e) {
+        // 单条失败不影响其他条：把失败原因放进 results，由页面展示给用户。
         item.put("ok", false);
         item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
       }
@@ -811,7 +838,7 @@ public class FieldApi {
   /**
    * 发布任务（任务分派的入口）。任务必须关联作业区（可再指定分区），计划点必须在所选边界内，发布后锁定。
    *
-   * 这个方法做了 6 件事，顺序很重要，照着读就能讲清楚：
+   * 这个方法做了 6 件事，顺序很重要
    *   1) 校验作业区存在且属于本单位   ← 单位隔离在这一步
    *   2) 校验分区（可选）属于该作业区
    *   3) 校验项目（可选）属于本单位
@@ -945,7 +972,7 @@ public class FieldApi {
       }
       double lat = coord(p.getLat(), -90, 90);
       double lng = coord(p.getLng(), -180, 180);
-      // ---- 第 6 步：边界校验（任务书明确要求）----
+      // ---- 第 6 步：边界校验 ----
       // 先判断是否在作业区边界内，再判断是否在分区边界内。
       // insideBoundary 会按 boundary_json 的 type 分三种算法：
       //   rect  → 判断经纬度是否落在两个对角点围成的矩形里
@@ -1007,6 +1034,21 @@ public class FieldApi {
    *
    * 6371008.8 是地球平均半径（米）。asin 前面乘 2 是标准 Haversine 写法。
    */
+  /**
+   * 算两个经纬度之间的球面距离（米），用的是 Haversine 公式。
+   *
+   * 为什么不能直接算直线：经纬度是球面坐标，1 度纬度约 111 公里，
+   * 1 度经度却随纬度变化（赤道 111 公里，两极趋近 0）。直接按平面距离算，
+   * 在北京纬度 40 度会差出 30%，核验「是否在到达半径内」就会误判。
+   *
+   * 公式三步：
+   *   1) 经纬度差转弧度
+   *   2) h = sin²(Δlat/2) + cos(lat1)·cos(lat2)·sin²(Δlng/2)
+   *   3) 距离 = 2R·asin(√h)，R 取 6371008.8 米（IUGG 平均地球半径）
+   *
+   * asin 里的 Math.min(1, ...) 是防浮点误差：h 理论上 ≤1，
+   * 但两个点重合时可能算出 1.0000000002，√h 再 asin 会得到 NaN。
+   */
   static double meters(double lat1, double lng1, double lat2, double lng2) {
     double dLat = Math.toRadians(lat2 - lat1);
     double dLng = Math.toRadians(lng2 - lng1);
@@ -1067,8 +1109,7 @@ public class FieldApi {
     int radius = ((Number) p.get("radius")).intValue();
     // ---- 核验规则：四个条件同时满足才算「定位通过」----
     // 条件 1：来源必须是 GPS
-    //          MANUAL（手工补位）和 DEMO（教学模拟）一律不算通过，
-    //          因为任务书要求「不能把补位当实测定过」。
+    //          MANUAL（手工补位）和 DEMO（教学模拟）一律不算通过
     // 条件 2：没用样图替身（sample == null）
     //          防止拿一张内置图片冒充现场拍的照片。
     // 条件 3：实测距离 ≤ 到达半径
@@ -1124,6 +1165,13 @@ public class FieldApi {
       @PathVariable String point,
       @RequestParam(defaultValue = "") String visit) {
     task(id, member(r), false);
+    // 为什么用 UNION 查两张表：点位照片有两个来源——
+    //   field_visit   当前最新版本
+    //   visit_archive 队员换过照片后归档的历史版本
+    // 页面点历史照片时带 ?visit=旧记录id，这时要能查到归档表里的版本。
+    // visit 为空表示看当前照片：第一段 ?='' or v.id=? 恒真，直接取 field_visit；
+    // 第二段要求 v.id=? 且 visit 为空，永远不匹配，所以不会重复取。
+    // visit 有值表示看指定版本：两段各按 v.id 精确匹配。
     String sql =
         "select v.image_data from field_visit v join field_point p on p.id=v.point_id"
             + " where p.task_id=? and p.id=? and (?='' or v.id=?)"
@@ -1210,12 +1258,21 @@ public class FieldApi {
   public Map<String, Boolean> submit(HttpServletRequest r, @PathVariable String id) {
     Accounts.Actor a = require(r, "RANGER");
     Map<String, Object> t = task(id, a, true);
+    // 只有进行中或已退回的任务能送验。待接单（还没开始）、待验收（已送过）、
+    // 已验收、已取消都不行——避免重复送验或跳状态。
     if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
       throw conflict("当前状态不能送验");
     }
+    // 被退回后，必须先按退回意见补交，才能再次送验（见 needsCorrection）。
+    // 否则队员一个字不改就点送验，退回就形同虚设。
     if (needsCorrection(t)) {
       throw conflict("请按本次退回意见补交点位材料，再提交验收");
     }
+    // 送验前的三道材料关，逐点检查：
+    //   1) 必到点必须有采集记录（没采到就得先跟带队人说明）
+    //   2) 采集结果必须是 VERIFIED（自动通过）或 APPROVED（人工核验通过），
+    //      还在 EXCEPTION 的点必须先让带队人核验过
+    //   3) 照片数要达到该点要求的最低张数
     for (Map<String, Object> p : points(id)) {
       boolean mustVisit = Accounts.truthy(p.get("must_visit"));
       boolean hasVisit = p.get("visit_id") != null;
@@ -1270,15 +1327,21 @@ public class FieldApi {
       HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
     Map<String, Object> t = task(id, a, true);
+    // 只有「待验收」的任务能被验收。别把验收和核验（approve）搞混：
+    //   核验 = 队长对某个点的「定位例外」逐点放行（点位级，EXCEPTION→APPROVED）
+    //   验收 = 队长对整条任务下结论（任务级，SUBMITTED→DONE 或 RETURNED）
     if (!"SUBMITTED".equals(t.get("state_code"))) {
       throw conflict("该任务尚未送验");
     }
     String result = text(b.get("result"), 20);
+    // 结论只能是这两个之一：通过（DONE）或退回补正（RETURNED）。
     if (!Set.of("DONE", "RETURNED").contains(result)) {
       throw bad("请选择验收结论");
     }
+    // 意见必填：通过时写评语，退回时写补正要求。没有意见的验收无法追溯。
     String note = required(b.get("note"), 400, "请填写验收意见");
     db.update("update field_task set state_code=? where id=?", result, id);
+    // 事件动作名跟着结论变（验收通过 / 退回补正），审计链一眼看出这次做了什么。
     event(id, a, result.equals("DONE") ? "验收通过" : "退回补正", note);
     return Map.of("ok", true);
   }
@@ -1291,10 +1354,13 @@ public class FieldApi {
       HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
     Map<String, Object> t = task(id, a, true);
+    // 已开始执行（ACTIVE）就不能取消——野外已经跑了一半的工作不能一删了之，
+    // 只能走「归档」保留痕迹。ASSIGNED（还没接）和 REJECTED（被拒收）才可以取消。
     if (!Set.of("ASSIGNED", "REJECTED").contains(t.get("state_code"))) {
       throw conflict("任务已开始执行，只能归档不能取消");
     }
     db.update("update field_task set state_code='CANCELLED' where id=?", id);
+    // 取消原因必填，写进事件链，方便后面复盘。
     event(id, a, "取消任务", required(b.get("note"), 400, "请填写取消原因"));
     return Map.of("ok", true);
   }
@@ -1357,14 +1423,19 @@ public class FieldApi {
       @RequestParam(required = false) MultipartFile file) {
     Accounts.Actor a = require(r, "RANGER");
     Map<String, Object> t = task(id, a, true);
+    // 只有 task_mode='DRONE' 的任务才有架次概念。地面走查任务调这个接口直接拒。
     if (!"DRONE".equals(t.get("task_mode"))) {
       throw bad("只有无人机巡查任务可以记录架次");
     }
+    // 必须先接单（ACTIVE）才能记架次；已退回（RETURNED）的也允许补记，
+    // 因为退回可能就是要队员补一条架次记录。
     if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
       throw Accounts.conflict("请先接单开始任务");
     }
+    // 影像是可选的：没上传就存 null，页面上显示「无影像」。
     byte[] image = null;
     if (file != null && !file.isEmpty()) {
+      // 10 MB 上限，和后端 multipart 配置、页面提示保持一致。
       if (file.getSize() > 10 * 1024 * 1024L) {
         throw bad("影像超过 10 MB");
       }
@@ -1426,9 +1497,17 @@ public class FieldApi {
    */
   private static String cell(Object v) {
     String s = v == null ? "" : v.toString();
+    // 公式注入防护（CSV Injection）：Excel 打开 CSV 时，单元格以 = + @ 开头会被
+    // 当成公式执行。如果不拦，队员只要在「观察说明」里写 =cmd|'/c calc'!A1，
+    // 带队人一打开报表就可能触发命令执行——这是安全漏洞，不是格式问题。
+    // 处理办法：前面加一个单引号，Excel 会当文本显示，不会执行。
+    // 单独一个 - 号也危险（-2+3 会被算），但负数是正常数据（比如坐标、距离），
+    // 所以用 ^-[^0-9] 排除掉「- 后面跟数字」的情况，只拦 - 后面跟非数字的。
     if (s.matches("^[=+@\\t\\r].*") || s.matches("^-[^0-9].*")) {
       s = "'" + s;
     }
+    // CSV 的转义规则：字段用双引号包住，内容里的双引号要写成两个双引号。
+    // 这样内容里即便有逗号、换行，Excel 也不会错列。
     return "\"" + s.replace("\"", "\"\"") + "\"";
   }
 
@@ -1446,10 +1525,16 @@ public class FieldApi {
    */
   @GetMapping("/tasks/{id}/export")
   public ResponseEntity<byte[]> export(HttpServletRequest r, @PathVariable String id) {
+    // 只有带队人/管理员能导出（任务的所属单位或同单位的管理员），队员不行。
+    // 这里的 task() 顺带把任务查出来做权限判断，查不到会抛 404。
     task(id, require(r, "MANAGER", "ADMIN"), false);
+    // 表头第一格开头是 \uFEFF = UTF-8 BOM（零宽不换行空格）。
+    // 它不是内容，是给 Excel 的编码标记：没有它，Excel 用 GBK 打开会中文乱码。
+    // 每行以 \r\n 结尾（CRLF），是 Excel 认的换行风格。
     StringBuilder csv =
         new StringBuilder(
             "\uFEFF计划点,计划纬度,计划经度,实测纬度,实测经度,坐标系,来源,精度米,距离米,核验结果,观察说明,核验意见\r\n");
+    // 每行 = 一个计划点。keys 数组的顺序就是表头列的顺序，改动时两处要一起改。
     for (Map<String, Object> p : points(id)) {
       List<String> values = new ArrayList<>();
       String[] keys = {
@@ -1467,10 +1552,14 @@ public class FieldApi {
         "check_note"
       };
       for (String key : keys) {
+        // crs 不是数据库字段，常量填 WGS84（GPS 坐标系的正式名称）；
+        // 其余字段从点位记录里取，null 由 cell() 转成空串。
         values.add(cell(key.equals("crs") ? "WGS84" : p.get(key)));
       }
       csv.append(String.join(",", values)).append("\r\n");
     }
+    // Content-Disposition: attachment 强制浏览器下载而不是直接打开；
+    // filename 是下载后的文件名；Content-Type 声明 UTF-8，这样浏览器另存也不乱码。
     return ResponseEntity.ok()
         .header("Content-Disposition", "attachment; filename=field-report.csv")
         .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))

@@ -139,23 +139,35 @@ public class FieldController {
       @RequestParam(defaultValue = "中") String priority,
       @RequestParam(defaultValue = "") String startDate,
       @RequestParam(defaultValue = "") String endDate, RedirectAttributes redirect) {
+    // 页面上的计划点是「一行一个点」的纯文本（textarea），
+    // 这一层负责把它拆成结构化列表，再交给 FieldApi.create 做业务校验。
+    // 格式：名称,纬度,经度,半径米[,是否必到,最少照片数]
     List<Map<String, Object>> planPoints = new ArrayList<>();
-    for (String line : points.split("\\R")) {
+    for (String line : points.split("\\R")) { // \R 匹配各种换行符（\n / \r\n）
       String[] parts = line.strip().split(",");
+      // 已知遗留缺陷：列数不对的行被静默跳过，不报错。
+      // 好处是允许留空行，坏处是用户少写一列时不会提示，只是那个点没被建出来。
       if (parts.length != 4 && parts.length != 6) {
         continue;
       }
       Map<String, Object> p = new LinkedHashMap<>();
       p.put("name", parts[0].strip());
+      // 注意：这里的 parseDouble / parseInt 没有捕获异常，
+      // 如果用户写了非数字（比如 "四十"），会抛 NumberFormatException → 500。
+      // 这是已知未修的问题，答辩如被问到可如实说「应该加一层友好的格式校验」。
       p.put("lat", Double.parseDouble(parts[1].strip()));
       p.put("lng", Double.parseDouble(parts[2].strip()));
       p.put("radius", Integer.parseInt(parts[3].strip()));
+      // 只有 6 列时才带「必到 / 最少照片数」，4 列时交给 Api 用默认值（必到、1 张）
       if (parts.length == 6) {
         p.put("mustVisit", !"否".equals(parts[4].strip()));
         p.put("minPhotos", Integer.parseInt(parts[5].strip()));
       }
       planPoints.add(p);
     }
+    // 把表单的十几个散装参数收拢成一个 Plan 对象。
+    // 用 LinkedHashMap 而不是 Map.of，是因为 Map.of 不允许 null 值，
+    // 而这些字段有些可以是空串（比如项目、物种都可选）。
     Map<String, Object> plan = new LinkedHashMap<>();
     plan.put("title", title);
     plan.put("area", area);
@@ -169,8 +181,12 @@ public class FieldController {
     plan.put("priority", priority);
     plan.put("startDate", startDate);
     plan.put("endDate", endDate);
+    // json.convertValue 把 Map 转成 FieldApi.Plan 对象（Jackson 按字段名映射）。
+    // 真正的校验（作业区、分区、日期、计划点边界）都在 field.create 里，
+    // 这一层不重复实现，避免页面和 JSON 接口两套逻辑不一致。
     Map<String, String> out = field.create(request, json.convertValue(plan, FieldApi.Plan.class));
     redirect.addFlashAttribute("flash", "任务已发布并分派给本单位队员。");
+    // 发布成功后跳到任务详情页（而不是列表页），因为详情页能看到派给了谁、点位列表。
     return "redirect:/field/tasks/" + out.get("id");
   }
 
@@ -249,19 +265,26 @@ public class FieldController {
       @RequestParam(defaultValue = "") String lat2, @RequestParam(defaultValue = "") String lng2,
       @RequestParam(defaultValue = "") String radius,
       @RequestParam(defaultValue = "") String vertices, RedirectAttributes redirect) {
+    // 这个页面的表单永远提交全部字段（隐藏的组也提交，只是空串），
+    // 所以这里要按 type 只组装对应那几个参数——不能全塞进去。
     Map<String, Object> boundary = new LinkedHashMap<>();
     boundary.put("type", type);
     if ("rect".equals(type)) {
+      // 矩形：两个对角点。前端隐藏了圆形和多边形字段，radius / vertices 到这里是空串，
+      // 所以这里绝对不能碰它们，否则 Double.parseDouble("") 会抛异常。
       boundary.put("lat1", Double.parseDouble(lat1));
       boundary.put("lng1", Double.parseDouble(lng1));
       boundary.put("lat2", Double.parseDouble(lat2));
       boundary.put("lng2", Double.parseDouble(lng2));
     } else if ("circle".equals(type)) {
+      // 圆形：只要半径（中心点单独存，不放进 boundary）。
       boundary.put("radius", Double.parseDouble(radius));
     } else {
+      // 多边形：textarea 每行「纬度,经度」，首尾要闭合（页面会提示，Api 也会校验）。
       List<Map<String, Double>> vs = new ArrayList<>();
       for (String line : vertices.split("\\R")) {
         String[] parts = line.strip().split(",");
+        // 同样的问题：格式不对的行被静默跳过，不报错。
         if (parts.length == 2) {
           vs.add(Map.of("lat", Double.parseDouble(parts[0].strip()),
               "lng", Double.parseDouble(parts[1].strip())));
@@ -269,18 +292,26 @@ public class FieldController {
       }
       boundary.put("vertices", vs);
     }
+    // 表单字段收集成 AreaForm 需要的形状。
     Map<String, Object> form = new LinkedHashMap<>();
     form.put("name", name);
     form.put("habitat", habitat);
     form.put("centerLat", centerLat);
     form.put("centerLng", centerLng);
+    // 关键一步：Api 的 AreaForm 里 boundary 是「一个字符串字段」，
+    // 这里把上面的 Map 序列化成 JSON 字符串塞进去。
+    // 这样三种形状（矩形/圆形/多边形）都能共用同一个字段和同一套落库逻辑
+    // （库里就是 boundary_json 一列，不拆三张表）。
     try {
       form.put("boundary", json.writeValueAsString(boundary));
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
+    // 边界是否合法（对角线重合、半径范围、首尾闭合、面积、自交）全部由 Api 判断，
+    // Controller 只做参数整形。所以这里没有重复的校验逻辑。
     field.createArea(request, json.convertValue(form, FieldApi.AreaForm.class));
     redirect.addFlashAttribute("flash", "作业区已建档。");
+    // 建完跳回任务列表页（该页下半部就有作业区列表，能立刻看到刚建的）。
     return "redirect:/field";
   }
 
