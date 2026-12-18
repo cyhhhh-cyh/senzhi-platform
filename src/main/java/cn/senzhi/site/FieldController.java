@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -34,25 +35,84 @@ public class FieldController {
     this.nature = nature;
   }
 
-  /** 任务列表 + 作业区列表 + 调查项目。 */
+  /** 任务列表 + 作业区列表 + 调查项目（支持分页、搜索、状态/方式/区域筛选）。 */
   @GetMapping("/field")
-  public String list(HttpServletRequest request, Model model) {
+  public String list(HttpServletRequest request, Model model,
+      @RequestParam(defaultValue = "1") int page,
+      @RequestParam(defaultValue = "10") int size,
+      @RequestParam(defaultValue = "") String keyword,
+      @RequestParam(defaultValue = "") String state,
+      @RequestParam(defaultValue = "") String mode,
+      @RequestParam(defaultValue = "") String areaId,
+      @RequestParam(defaultValue = "1") int areaPage,
+      @RequestParam(defaultValue = "") String areaKeyword,
+      @RequestParam(defaultValue = "") String areaState,
+      @RequestParam(defaultValue = "") String view) {
     Accounts.require(request, "MANAGER", "RANGER", "ADMIN");
     model.addAttribute("section", "field");
-    model.addAttribute("tasks", field.list(request));
-    model.addAttribute("areas", field.areas(request));
+    Map<String, Object> taskPage =
+        field.list(request, page, size, keyword, state, mode, areaId);
+    Map<String, Object> areaPageData =
+        field.areas(request, areaPage, 8, areaKeyword, areaState);
+    model.addAttribute("taskPage", taskPage);
+    model.addAttribute("tasks", taskPage.get("items"));
+    model.addAttribute("areaPage", areaPageData);
+    model.addAttribute("areas", areaPageData.get("items"));
+    // 作业区地图视图的数据（与名录视图同一份接口结果，口径一致）
+    try {
+      model.addAttribute("areasJson", json.writeValueAsString(areaPageData.get("items")));
+    } catch (Exception e) {
+      model.addAttribute("areasJson", "[]");
+    }
+    model.addAttribute("filters", filtersOf(
+        keyword, state, mode, areaId, areaKeyword, areaState, view.isBlank() ? "list" : view));
     Accounts.Actor actor = Accounts.current(request);
     model.addAttribute("mgr", actor != null && !"RANGER".equals(actor.getRole()));
-    // 状态码在库里存英文，列表页展示中文；映射表与 detail() 保持同一份，避免两处说法不一致
-    model.addAttribute(
-        "states",
-        Map.of(
-            "ASSIGNED", "待接单", "ACTIVE", "进行中", "SUBMITTED", "待验收", "DONE", "已验收",
-            "RETURNED", "已退回", "REJECTED", "已拒收", "CANCELLED", "已取消"));
+    // 状态码在库里存英文，列表页展示中文；映射表与 detail() 保持同一份，避免两处说法不一致。
+    // 任务书 7(5)：草稿/待接收/待开始/进行中/待验收/已完成/需补正/已取消。
+    model.addAttribute("states", STATES);
     if (actor != null && !"RANGER".equals(actor.getRole())) {
       model.addAttribute("projects", field.projects(request));
     }
     return "field";
+  }
+
+  /** 任务状态中文映射（列表页与详情页共用；任务书 7(5) 的「需补正」对应 RETURNED）。 */
+  static final Map<String, String> STATES =
+      Map.of(
+          "DRAFT", "草稿", "ASSIGNED", "待接收", "PENDING_START", "待开始", "ACTIVE", "进行中",
+          "SUBMITTED", "待验收", "DONE", "已完成", "RETURNED", "需补正", "REJECTED", "已拒收",
+          "CANCELLED", "已取消");
+
+  /**
+   * 列表筛选条件：原值用于回显输入框，*U 是 URL 编码后的值，专门拼分页/切换视图的链接。
+   * 为什么编码：关键词是用户输入，里面可能有 &、空格、中文、引号，不编码会把查询串截断，
+   * 拼进 href 还可能被当成 HTML 属性注入，所以链接里只放编码后的值。
+   */
+  private Map<String, String> filtersOf(
+      String keyword, String state, String mode, String areaId,
+      String areaKeyword, String areaState, String view) {
+    Map<String, String> f = new LinkedHashMap<>();
+    f.put("keyword", keyword);
+    f.put("state", state);
+    f.put("mode", mode);
+    f.put("areaId", areaId);
+    f.put("areaKeyword", areaKeyword);
+    f.put("areaState", areaState);
+    f.put("view", view);
+    f.put("keywordU", enc(keyword));
+    f.put("stateU", enc(state));
+    f.put("modeU", enc(mode));
+    f.put("areaIdU", enc(areaId));
+    f.put("areaKeywordU", enc(areaKeyword));
+    f.put("areaStateU", enc(areaState));
+    f.put("viewU", enc(view));
+    return f;
+  }
+
+  /** URL 编码（UTF-8）；输入为 null 时按空串处理。 */
+  private static String enc(String s) {
+    return java.net.URLEncoder.encode(s == null ? "" : s, java.nio.charset.StandardCharsets.UTF_8);
   }
 
   /** 新建调查项目。 */
@@ -64,15 +124,80 @@ public class FieldController {
     return "redirect:/field";
   }
 
-  /** 发布任务表单页（带作业区、分区、项目下拉框）。 */
+  /** 调查项目详情：成员、关联作业区、项目任务；外单位访问由 FieldApi.project() 拒绝（403）。 */
+  @GetMapping("/field/projects/{id}")
+  public String projectDetail(HttpServletRequest request, @PathVariable String id, Model model) {
+    Accounts.require(request, "MANAGER", "RANGER", "ADMIN");
+    model.addAttribute("section", "field");
+    Map<String, Object> data = field.projectDetail(request, id);
+    model.addAttribute("projectData", data);
+    model.addAttribute("project", data.get("project"));
+    model.addAttribute("members", data.get("members"));
+    model.addAttribute("linkedAreas", data.get("areas"));
+    model.addAttribute("candidateMembers", data.get("candidateMembers"));
+    model.addAttribute("candidateAreas", data.get("candidateAreas"));
+    model.addAttribute("projectTasks", data.get("tasks"));
+    model.addAttribute("states", STATES);
+    Accounts.Actor actor = Accounts.current(request);
+    model.addAttribute("mgr", actor != null && !"RANGER".equals(actor.getRole()));
+    return "field-project";
+  }
+
+  /** 把本单位有效账号加入项目。 */
+  @PostMapping("/field/projects/{id}/members")
+  public String addProjectMember(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String accountId, RedirectAttributes redirect) {
+    field.addProjectMember(request, id, Map.of("accountId", accountId));
+    redirect.addFlashAttribute("flash", "成员已加入项目。");
+    return "redirect:/field/projects/" + id;
+  }
+
+  /** 把成员移出项目。 */
+  @PostMapping("/field/projects/{id}/members/{accountId}/remove")
+  public String removeProjectMember(HttpServletRequest request, @PathVariable String id,
+      @PathVariable String accountId, RedirectAttributes redirect) {
+    field.removeProjectMember(request, id, accountId);
+    redirect.addFlashAttribute("flash", "成员已移出项目。");
+    return "redirect:/field/projects/" + id;
+  }
+
+  /** 把本单位作业区关联到项目。 */
+  @PostMapping("/field/projects/{id}/areas")
+  public String addProjectArea(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String areaId, RedirectAttributes redirect) {
+    field.addProjectArea(request, id, Map.of("areaId", areaId));
+    redirect.addFlashAttribute("flash", "作业区已关联到项目。");
+    return "redirect:/field/projects/" + id;
+  }
+
+  /** 解除项目与作业区的关联。 */
+  @PostMapping("/field/projects/{id}/areas/{areaId}/remove")
+  public String removeProjectArea(HttpServletRequest request, @PathVariable String id,
+      @PathVariable String areaId, RedirectAttributes redirect) {
+    field.removeProjectArea(request, id, areaId);
+    redirect.addFlashAttribute("flash", "作业区已解除关联。");
+    return "redirect:/field/projects/" + id;
+  }
+
+  /** 发布任务表单页（带作业区、分区、项目、执行人、物种下拉框与区域边界 JSON）。 */
   @GetMapping("/field/new")
   public String newTask(HttpServletRequest request, Model model) {
     Accounts.require(request, "MANAGER", "ADMIN");
     model.addAttribute("section", "field");
-    model.addAttribute("areas", field.areas(request));
-    model.addAttribute("subs", field.subAreas(request, ""));
+    Map<String, Object> areaData = field.areas(request, 1, 50, "", "ACTIVE");
+    model.addAttribute("areas", areaData.get("items"));
+    try {
+      model.addAttribute("areasJson", json.writeValueAsString(areaData.get("items")));
+      model.addAttribute("subsJson", json.writeValueAsString(field.subAreas(request, "", "")));
+    } catch (Exception e) {
+      model.addAttribute("areasJson", "[]");
+      model.addAttribute("subsJson", "[]");
+    }
+    model.addAttribute("subs", field.subAreas(request, "", ""));
     model.addAttribute("projects", field.projects(request));
     model.addAttribute("speciesList", speciesCatalog(request));
+    // 执行人下拉：仅本单位有效队员（任务书 7(5) 要求管理者显式指定执行人）
+    model.addAttribute("rangers", field.orgRangers(request));
     return "field-new";
   }
 
@@ -82,9 +207,11 @@ public class FieldController {
     return nature.species("", "", "", 80, 0);
   }
 
-  /** 新建作业区表单页（含分区新建区）。 */
+  /** 新建作业区表单页（含分区新建区、编辑作业区与分区）。 */
   @GetMapping("/field/area")
-  public String newArea(HttpServletRequest request, HttpServletResponse response, Model model) {
+  public String newArea(HttpServletRequest request, HttpServletResponse response, Model model,
+      @RequestParam(defaultValue = "") String editId,
+      @RequestParam(defaultValue = "") String editSubId) {
     Accounts.require(request, "MANAGER", "ADMIN");
     // 该页含按边界类型切换字段的脚本，改动后若被浏览器缓存会表现为"脚本没生效"，
     // 因此显式禁用缓存，保证每次打开都拿到最新的表单结构。
@@ -92,16 +219,70 @@ public class FieldController {
     response.setHeader("Pragma", "no-cache");
     response.setDateHeader("Expires", 0);
     model.addAttribute("section", "field");
-    model.addAttribute("areas", field.areas(request));
+    Map<String, Object> areaData = field.areas(request, 1, 50, "", "");
+    model.addAttribute("areas", areaData.get("items"));
+    // 地图参考图层的数据源：把已有作业区（含 boundary_json）序列化成 JSON 字符串。
+    model.addAttribute("areasJson", areasJson(request));
+    // 编辑模式：把要编辑的作业区原样带到页面（含 boundary_json），由 JS 还原到地图与输入框
+    if (!editId.isBlank()) {
+      try {
+        Map<String, Object> all = field.areas(request, 1, 200, "", "");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> list = (List<Map<String, Object>>) all.get("items");
+        for (Map<String, Object> a : list) {
+          if (editId.equals(a.get("id"))) {
+            model.addAttribute("editArea", a);
+            model.addAttribute("editAreaJson", json.writeValueAsString(a));
+            break;
+          }
+        }
+      } catch (Exception ignored) {
+        // 找不到就退化为普通新建
+      }
+    }
+    // 新建分区时的负责人下拉：本单位有效账号
+    model.addAttribute("managers", field.orgManagers(request));
+    // 分区列表（含已有分区，供页面列表展示与编辑回填）
+    List<Map<String, Object>> subList = field.subAreas(request, "", "");
+    model.addAttribute("subs", subList);
+    model.addAttribute("subList", subList);
+    // 编辑分区模式：把要编辑的分区原样带到页面，由 JSP 回填表单
+    if (!editSubId.isBlank()) {
+      for (Map<String, Object> s : subList) {
+        if (editSubId.equals(s.get("id"))) {
+          model.addAttribute("editSub", s);
+          try {
+            model.addAttribute("editSubJson", json.writeValueAsString(s));
+          } catch (Exception ignored) {
+            model.addAttribute("editSubJson", "{}");
+          }
+          break;
+        }
+      }
+    }
     return "field-area";
   }
 
-  /** 任务详情：计划点、采集情况、事件流水、无人机架次。 */
+  /** 作业区列表的 JSON 版本（只给地图参考轮廓用）。 */
+  @SuppressWarnings("unchecked")
+  private String areasJson(HttpServletRequest request) {
+    try {
+      Map<String, Object> page = field.areas(request, 1, 200, "", "");
+      return json.writeValueAsString(page.get("items"));
+    } catch (Exception e) {
+      // 序列化失败不应让整个页面打不开：
+      // 退化成"没有参考轮廓"，表单仍可手工填写经纬度。
+      return "[]";
+    }
+  }
+
+  /** 任务详情：计划点、采集情况、事件流水、无人机架次、验收记录。 */
   @GetMapping("/field/tasks/{id}")
   public String detail(HttpServletRequest request, @PathVariable String id, Model model) {
     Accounts.require(request, "MANAGER", "RANGER", "ADMIN");
     model.addAttribute("section", "field");
     Map<String, Object> task = field.detail(request, id);
+    @SuppressWarnings("unchecked")
     List<Map<String, Object>> flights = (List<Map<String, Object>>) task.get("flights");
     for (Map<String, Object> flight : flights) {
       flight.put("has_image", Accounts.truthy(flight.get("has_image")));
@@ -110,16 +291,19 @@ public class FieldController {
     List<Map<String, Object>> pts = (List<Map<String, Object>>) task.get("points");
     for (Map<String, Object> p : pts) {
       p.put("must_visit", Accounts.truthy(p.get("must_visit")));
+      p.put("obs_pending", Accounts.truthy(p.get("obs_pending")));
+    }
+    // 任务点位、边界、当前计划点画到详情页地图上（计划与执行对照）
+    try {
+      model.addAttribute("planJson", json.writeValueAsString(task));
+    } catch (Exception e) {
+      model.addAttribute("planJson", "{}");
     }
     model.addAttribute("task", task);
     Accounts.Actor actor = Accounts.current(request);
     model.addAttribute("ranger", "RANGER".equals(actor.getRole()));
     model.addAttribute("mgr", !"RANGER".equals(actor.getRole()));
-    model.addAttribute(
-        "states",
-        Map.of(
-            "ASSIGNED", "待接单", "ACTIVE", "进行中", "SUBMITTED", "待验收", "DONE", "已验收",
-            "RETURNED", "已退回", "REJECTED", "已拒收", "CANCELLED", "已取消"));
+    model.addAttribute("states", STATES);
     // 只有带队人/管理员需要队员名单（重新分派下拉框）
     if (actor != null && !"RANGER".equals(actor.getRole())) {
       model.addAttribute("rangers", field.taskRangers(request, id));
@@ -127,7 +311,11 @@ public class FieldController {
     return "field-task";
   }
 
-  /** 发布走查任务：计划点按“名称,纬度,经度,半径米[,必到,最少照片]”每行一个。 */
+  /**
+   * 发布走查任务：计划点按“名称,纬度,经度,半径米[,是否必到,最少照片数[,现场说明]]”每行一个。
+   * 任何一行格式/数字不合法都直接报错并指出行号，不再静默跳过——静默跳过会让用户以为发成功了，
+   * 结果少建了点位。发布成功后跳到任务详情，页面会显示执行人、计划版本与点位。
+   */
   @PostMapping("/field/tasks")
   public String create(HttpServletRequest request, @RequestParam String title,
       @RequestParam(defaultValue = "") String area, @RequestParam String taskMode,
@@ -138,36 +326,14 @@ public class FieldController {
       @RequestParam(defaultValue = "") String targetSpecies,
       @RequestParam(defaultValue = "中") String priority,
       @RequestParam(defaultValue = "") String startDate,
-      @RequestParam(defaultValue = "") String endDate, RedirectAttributes redirect) {
-    // 页面上的计划点是「一行一个点」的纯文本（textarea），
-    // 这一层负责把它拆成结构化列表，再交给 FieldApi.create 做业务校验。
-    // 格式：名称,纬度,经度,半径米[,是否必到,最少照片数]
-    List<Map<String, Object>> planPoints = new ArrayList<>();
-    for (String line : points.split("\\R")) { // \R 匹配各种换行符（\n / \r\n）
-      String[] parts = line.strip().split(",");
-      // 已知遗留缺陷：列数不对的行被静默跳过，不报错。
-      // 好处是允许留空行，坏处是用户少写一列时不会提示，只是那个点没被建出来。
-      if (parts.length != 4 && parts.length != 6) {
-        continue;
-      }
-      Map<String, Object> p = new LinkedHashMap<>();
-      p.put("name", parts[0].strip());
-      // 注意：这里的 parseDouble / parseInt 没有捕获异常，
-      // 如果用户写了非数字（比如 "四十"），会抛 NumberFormatException → 500。
-      // 这是已知未修的问题，答辩如被问到可如实说「应该加一层友好的格式校验」。
-      p.put("lat", Double.parseDouble(parts[1].strip()));
-      p.put("lng", Double.parseDouble(parts[2].strip()));
-      p.put("radius", Integer.parseInt(parts[3].strip()));
-      // 只有 6 列时才带「必到 / 最少照片数」，4 列时交给 Api 用默认值（必到、1 张）
-      if (parts.length == 6) {
-        p.put("mustVisit", !"否".equals(parts[4].strip()));
-        p.put("minPhotos", Integer.parseInt(parts[5].strip()));
-      }
-      planPoints.add(p);
-    }
-    // 把表单的十几个散装参数收拢成一个 Plan 对象。
-    // 用 LinkedHashMap 而不是 Map.of，是因为 Map.of 不允许 null 值，
-    // 而这些字段有些可以是空串（比如项目、物种都可选）。
+      @RequestParam(defaultValue = "") String endDate,
+      @RequestParam(defaultValue = "") String workerId,
+      @RequestParam(defaultValue = "") String taskNo,
+      @RequestParam(defaultValue = "") String surveyGoal,
+      @RequestParam(defaultValue = "") String materialReq,
+      @RequestParam(defaultValue = "") String taskBoundary,
+      RedirectAttributes redirect) {
+    List<Map<String, Object>> planPoints = parsePlanPoints(points);
     Map<String, Object> plan = new LinkedHashMap<>();
     plan.put("title", title);
     plan.put("area", area);
@@ -181,34 +347,147 @@ public class FieldController {
     plan.put("priority", priority);
     plan.put("startDate", startDate);
     plan.put("endDate", endDate);
-    // json.convertValue 把 Map 转成 FieldApi.Plan 对象（Jackson 按字段名映射）。
-    // 真正的校验（作业区、分区、日期、计划点边界）都在 field.create 里，
-    // 这一层不重复实现，避免页面和 JSON 接口两套逻辑不一致。
+    plan.put("workerId", workerId);
+    plan.put("taskNo", taskNo);
+    plan.put("surveyGoal", surveyGoal);
+    plan.put("materialReq", materialReq);
+    plan.put("taskBoundary", taskBoundaryJson(taskBoundary));
+    // 真正的校验（作业区、分区、日期、执行人、计划点边界、物种）都在 field.create 里，
+    // 这一层只做表单格式到对象图的转换，失败原因统一由异常处理器返回页面。
     Map<String, String> out = field.create(request, json.convertValue(plan, FieldApi.Plan.class));
-    redirect.addFlashAttribute("flash", "任务已发布并分派给本单位队员。");
-    // 发布成功后跳到任务详情页（而不是列表页），因为详情页能看到派给了谁、点位列表。
+    redirect.addFlashAttribute(
+        "flash", "任务已发布（编号 " + out.get("taskNo") + "），等待执行人接收。");
     return "redirect:/field/tasks/" + out.get("id");
   }
 
-  /** 队员接单开始走查。 */
-  @PostMapping("/field/tasks/{id}/start")
-  public String start(HttpServletRequest request, @PathVariable String id, RedirectAttributes redirect) {
-    field.start(request, id);
-    redirect.addFlashAttribute("flash", "已接单，任务进入进行中。");
+  /**
+   * 解析计划点文本：每行「名称,纬度,经度,半径米[,是否必到,最少照片数[,现场说明]]」。
+   * 允许空行；列数只能 4 / 6 / 7；数字不合法、列数不对都抛 400 并给出行号与期望格式。
+   */
+  private List<Map<String, Object>> parsePlanPoints(String points) {
+    List<Map<String, Object>> list = new ArrayList<>();
+    String[] lines = points.split("\\R", -1);
+    for (int i = 0; i < lines.length; i++) {
+      String line = lines[i].strip();
+      if (line.isEmpty()) {
+        continue;
+      }
+      String[] parts = line.split(",", -1);
+      if (parts.length != 4 && parts.length != 6 && parts.length != 7) {
+        throw Accounts.bad(
+            "计划点第 " + (i + 1) + " 行应为「名称,纬度,经度,半径米[,是否必到,最少照片数[,现场说明]]」");
+      }
+      Map<String, Object> p = new LinkedHashMap<>();
+      p.put("name", parts[0].strip());
+      p.put("lat", parseNumber(parts[1], "第 " + (i + 1) + " 行纬度"));
+      p.put("lng", parseNumber(parts[2], "第 " + (i + 1) + " 行经度"));
+      p.put("radius", parseInt(parts[3], "第 " + (i + 1) + " 行到达半径"));
+      if (parts.length >= 6) {
+        String must = parts[4].strip();
+        if (!Set.of("是", "否").contains(must)) {
+          throw Accounts.bad("第 " + (i + 1) + " 行「是否必到」只能填「是」或「否」");
+        }
+        p.put("mustVisit", "是".equals(must));
+        p.put("minPhotos", parseInt(parts[5], "第 " + (i + 1) + " 行最低照片数"));
+      }
+      if (parts.length == 7) {
+        p.put("note", parts[6].strip());
+      }
+      list.add(p);
+    }
+    if (list.isEmpty()) {
+      throw Accounts.bad("请至少填写 1 个计划点");
+    }
+    return list;
+  }
+
+  /** 表单数值解析：非数字不抛 500，统一转成 400 并说明是哪一行的哪个字段。 */
+  private double parseNumber(String raw, String label) {
+    try {
+      double d = Double.parseDouble(raw.strip());
+      if (!Double.isFinite(d)) {
+        throw new NumberFormatException();
+      }
+      return d;
+    } catch (NumberFormatException e) {
+      throw Accounts.bad(label + " 必须是数字，收到「" + raw.strip() + "」");
+    }
+  }
+
+  private int parseInt(String raw, String label) {
+    try {
+      return Integer.parseInt(raw.strip());
+    } catch (NumberFormatException e) {
+      throw Accounts.bad(label + " 必须是整数，收到「" + raw.strip() + "」");
+    }
+  }
+
+  /** 队员接收任务（待接收 → 待开始）。 */
+  @PostMapping("/field/tasks/{id}/receive")
+  public String receive(HttpServletRequest request, @PathVariable String id, RedirectAttributes redirect) {
+    field.receive(request, id);
+    redirect.addFlashAttribute("flash", "已接收任务，查看计划后请点击「开始执行」。");
     return "redirect:/field/tasks/" + id;
   }
 
-  /** 提交点位采集（GPS / 手工补位 / 教学模拟）。 */
+  /** 队员开始执行（待开始 → 进行中）。 */
+  @PostMapping("/field/tasks/{id}/start")
+  public String start(HttpServletRequest request, @PathVariable String id, RedirectAttributes redirect) {
+    field.start(request, id);
+    redirect.addFlashAttribute("flash", "已开始执行，任务进入进行中。");
+    return "redirect:/field/tasks/" + id;
+  }
+
+  /**
+   * 提交点位采集（GPS / 地图选点 / 手工输入 / 测试模拟）。
+   * 多张照片（files）、音频（audio）、观察记录字段、坐标系与原始坐标、补位原因都原样转给 FieldApi。
+   * 缺经纬度或数字格式不对会由 Spring 的异常处理器转成 400 提示，不再 500。
+   */
   @PostMapping("/field/tasks/{id}/points/{point}/visit")
   public String visit(HttpServletRequest request, @PathVariable String id,
-      @PathVariable String point, @RequestParam String source, @RequestParam double lat,
-      @RequestParam double lng, @RequestParam(required = false) Double accuracy,
-      @RequestParam String note, @RequestParam(required = false) MultipartFile file,
-      @RequestParam(required = false) String sample, RedirectAttributes redirect) {
+      @PathVariable String point, @RequestParam String source,
+      @RequestParam(required = false) Double lat,
+      @RequestParam(required = false) Double lng,
+      @RequestParam(required = false) Double accuracy,
+      @RequestParam(required = false, defaultValue = "") String note,
+      @RequestParam(required = false, defaultValue = "WGS84") String crs,
+      @RequestParam(required = false, defaultValue = "") String locatedAt,
+      @RequestParam(required = false, defaultValue = "") String fixReason,
+      @RequestParam(required = false) MultipartFile file,
+      @RequestParam(required = false) MultipartFile[] files,
+      @RequestParam(required = false) MultipartFile audio,
+      @RequestParam(required = false) String sample,
+      @RequestParam(required = false, defaultValue = "") String obsDate,
+      @RequestParam(required = false, defaultValue = "") String obsHabitat,
+      @RequestParam(required = false) Integer obsQuantity,
+      @RequestParam(required = false, defaultValue = "") String obsBehavior,
+      @RequestParam(required = false, defaultValue = "") String obsSpecies,
+      @RequestParam(required = false, defaultValue = "false") boolean obsPending,
+      RedirectAttributes redirect) {
     Map<String, Object> out =
-        field.visit(request, id, point, source, lat, lng, accuracy, note, file, sample);
+        field.visit(request, id, point, source, lat, lng, accuracy, note, crs, locatedAt,
+            fixReason, file, files, audio, sample, obsDate, obsHabitat, obsQuantity,
+            obsBehavior, obsSpecies, obsPending);
     redirect.addFlashAttribute(
-        "flash", "已提交点位材料（" + out.get("result") + "，距计划点 " + out.get("distance") + " 米）。");
+        "flash",
+        "已提交点位材料（" + out.get("result") + "，距计划点 " + out.get("distance")
+            + " 米，照片 " + out.get("photo_count") + " 张）。");
+    return "redirect:/field/tasks/" + id;
+  }
+
+  /** 重开任务计划（计划版本 +1，回到草稿）。 */
+  @PostMapping("/field/tasks/{id}/reopen")
+  public String reopen(HttpServletRequest request, @PathVariable String id, RedirectAttributes redirect) {
+    Map<String, Object> out = field.reopen(request, id);
+    redirect.addFlashAttribute("flash", "计划已重开，版本升为 v" + out.get("planVersion") + "，可修改后重新发布。");
+    return "redirect:/field/tasks/" + id;
+  }
+
+  /** 发布草稿（必须已指定执行人）。 */
+  @PostMapping("/field/tasks/{id}/publish")
+  public String publish(HttpServletRequest request, @PathVariable String id, RedirectAttributes redirect) {
+    field.publish(request, id);
+    redirect.addFlashAttribute("flash", "草稿已发布，等待执行人接收。");
     return "redirect:/field/tasks/" + id;
   }
 
@@ -255,64 +534,126 @@ public class FieldController {
     return field.export(request, id);
   }
 
-  /** 新建作业区（矩形 / 圆形 / 多边形边界）。 */
+  /**
+   * 新建或编辑作业区（矩形 / 圆形 / 多边形边界）。
+   * 传了 id 就转编辑接口（版本 +1）；没传就是新建。
+   * 边界参数解析失败统一抛 400 并说明哪个字段不对，不再出现 500。
+   */
   @PostMapping("/field/areas")
   public String createArea(HttpServletRequest request, @RequestParam String name,
       @RequestParam(defaultValue = "") String habitat, @RequestParam String type,
-      @RequestParam(defaultValue = "0") double centerLat,
-      @RequestParam(defaultValue = "0") double centerLng,
+      @RequestParam(defaultValue = "") String centerLat,
+      @RequestParam(defaultValue = "") String centerLng,
       @RequestParam(defaultValue = "") String lat1, @RequestParam(defaultValue = "") String lng1,
       @RequestParam(defaultValue = "") String lat2, @RequestParam(defaultValue = "") String lng2,
       @RequestParam(defaultValue = "") String radius,
-      @RequestParam(defaultValue = "") String vertices, RedirectAttributes redirect) {
-    // 这个页面的表单永远提交全部字段（隐藏的组也提交，只是空串），
-    // 所以这里要按 type 只组装对应那几个参数——不能全塞进去。
+      @RequestParam(defaultValue = "") String vertices,
+      @RequestParam(defaultValue = "") String keySpecies,
+      @RequestParam(defaultValue = "") String adminRegion,
+      @RequestParam(defaultValue = "") String id,
+      RedirectAttributes redirect) {
     Map<String, Object> boundary = new LinkedHashMap<>();
     boundary.put("type", type);
     if ("rect".equals(type)) {
-      // 矩形：两个对角点。前端隐藏了圆形和多边形字段，radius / vertices 到这里是空串，
-      // 所以这里绝对不能碰它们，否则 Double.parseDouble("") 会抛异常。
-      boundary.put("lat1", Double.parseDouble(lat1));
-      boundary.put("lng1", Double.parseDouble(lng1));
-      boundary.put("lat2", Double.parseDouble(lat2));
-      boundary.put("lng2", Double.parseDouble(lng2));
+      // 矩形：两个对角点。隐藏的圆形/多边形字段为空串，这里不能碰，否则解析会报错。
+      boundary.put("lat1", parseNumber(lat1, "矩形对角点1纬度"));
+      boundary.put("lng1", parseNumber(lng1, "矩形对角点1经度"));
+      boundary.put("lat2", parseNumber(lat2, "矩形对角点2纬度"));
+      boundary.put("lng2", parseNumber(lng2, "矩形对角点2经度"));
     } else if ("circle".equals(type)) {
-      // 圆形：只要半径（中心点单独存，不放进 boundary）。
-      boundary.put("radius", Double.parseDouble(radius));
+      // 圆形：半径（圆心在表单中心经纬度字段里，不进 boundary）。
+      boundary.put("radius", parseNumber(radius, "圆形半径"));
+    } else if ("polygon".equals(type)) {
+      boundary.put("vertices", parseVertices(vertices));
     } else {
-      // 多边形：textarea 每行「纬度,经度」，首尾要闭合（页面会提示，Api 也会校验）。
-      List<Map<String, Double>> vs = new ArrayList<>();
-      for (String line : vertices.split("\\R")) {
-        String[] parts = line.strip().split(",");
-        // 同样的问题：格式不对的行被静默跳过，不报错。
-        if (parts.length == 2) {
-          vs.add(Map.of("lat", Double.parseDouble(parts[0].strip()),
-              "lng", Double.parseDouble(parts[1].strip())));
-        }
-      }
-      boundary.put("vertices", vs);
+      throw Accounts.bad("边界类型只能是矩形/圆形/多边形");
     }
-    // 表单字段收集成 AreaForm 需要的形状。
+    if (parseNumber(centerLat, "中心纬度") < -90 || parseNumber(centerLat, "中心纬度") > 90
+        || parseNumber(centerLng, "中心经度") < -180 || parseNumber(centerLng, "中心经度") > 180) {
+      throw Accounts.bad("中心点经纬度超出合法范围");
+    }
     Map<String, Object> form = new LinkedHashMap<>();
     form.put("name", name);
     form.put("habitat", habitat);
-    form.put("centerLat", centerLat);
-    form.put("centerLng", centerLng);
-    // 关键一步：Api 的 AreaForm 里 boundary 是「一个字符串字段」，
-    // 这里把上面的 Map 序列化成 JSON 字符串塞进去。
-    // 这样三种形状（矩形/圆形/多边形）都能共用同一个字段和同一套落库逻辑
-    // （库里就是 boundary_json 一列，不拆三张表）。
+    form.put("keySpecies", keySpecies);
+    form.put("adminRegion", adminRegion);
+    form.put("centerLat", parseNumber(centerLat, "中心纬度"));
+    form.put("centerLng", parseNumber(centerLng, "中心经度"));
     try {
       form.put("boundary", json.writeValueAsString(boundary));
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
-    // 边界是否合法（对角线重合、半径范围、首尾闭合、面积、自交）全部由 Api 判断，
-    // Controller 只做参数整形。所以这里没有重复的校验逻辑。
-    field.createArea(request, json.convertValue(form, FieldApi.AreaForm.class));
-    redirect.addFlashAttribute("flash", "作业区已建档。");
-    // 建完跳回任务列表页（该页下半部就有作业区列表，能立刻看到刚建的）。
-    return "redirect:/field";
+    // 几何合法性（对角点重合、半径范围、首尾闭合、面积、自交）全部由 Api 判断。
+    if (id.isBlank()) {
+      field.createArea(request, json.convertValue(form, FieldApi.AreaForm.class));
+      redirect.addFlashAttribute("flash", "作业区已建档。");
+    } else {
+      field.updateArea(request, id, json.convertValue(form, FieldApi.AreaForm.class));
+      redirect.addFlashAttribute("flash", "作业区已更新，边界版本 +1。");
+    }
+    return "redirect:/field/area";
+  }
+
+  /**
+   * 任务边界多边形：页面输入是每行「纬度,经度」的文本，这里转成和作业区一致的
+   * boundary_json 结构（{"type":"polygon","vertices":[...]}）。
+   * 留空表示不额外限制（整个所选作业区/分区都是执行范围）；几何合法性由 Service 层校验。
+   */
+  private String taskBoundaryJson(String taskBoundary) {
+    if (taskBoundary == null || taskBoundary.isBlank()) {
+      return "";
+    }
+    Map<String, Object> boundary = new LinkedHashMap<>();
+    boundary.put("type", "polygon");
+    boundary.put("vertices", parseVertices(taskBoundary));
+    try {
+      return json.writeValueAsString(boundary);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** 解析多边形顶点文本：每行「纬度,经度」；格式不对直接报 400 并给出行号。 */
+  private List<Map<String, Double>> parseVertices(String vertices) {
+    List<Map<String, Double>> vs = new ArrayList<>();
+    String[] lines = vertices.split("\\R");
+    for (int i = 0; i < lines.length; i++) {
+      String line = lines[i].strip();
+      if (line.isEmpty()) {
+        continue;
+      }
+      // 兼容中英文逗号/空白分隔（页面与粘贴数据来源不统一）
+      String[] parts = line.split("[,，\\s]+");
+      if (parts.length != 2) {
+        throw Accounts.bad("多边形第 " + (i + 1) + " 行应为「纬度,经度」");
+      }
+      Map<String, Double> v = new LinkedHashMap<>();
+      v.put("lat", parseNumber(parts[0], "多边形第 " + (i + 1) + " 行纬度"));
+      v.put("lng", parseNumber(parts[1], "多边形第 " + (i + 1) + " 行经度"));
+      vs.add(v);
+    }
+    if (vs.size() < 3) {
+      throw Accounts.bad("多边形至少需要 3 个顶点（首尾闭合需重复第一点）");
+    }
+    return vs;
+  }
+
+  /** 编辑作业区页面：把要编辑的作业区传给同一个表单（带 ?editId=）。 */
+  @GetMapping("/field/area/edit/{id}")
+  public String editArea(HttpServletRequest request, @PathVariable String id, RedirectAttributes redirect) {
+    Accounts.require(request, "MANAGER", "ADMIN");
+    return "redirect:/field/area?editId=" + id;
+  }
+
+  /** 停用 / 启用作业区。 */
+  @PostMapping("/field/areas/{id}/state")
+  public String setAreaState(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String state, RedirectAttributes redirect) {
+    field.setAreaState(request, id, Map.of("state", state));
+    redirect.addFlashAttribute(
+        "flash", "ACTIVE".equals(state) ? "作业区已启用。" : "作业区已停用，历史任务与证据保留。");
+    return "redirect:/field/area";
   }
 
   /** 批量归档作业区。 */
@@ -352,42 +693,155 @@ public class FieldController {
     return "redirect:/field/tasks/" + id;
   }
 
-  /** 新建作业区分区（边界必须在父作业区内）。 */
+  /** 新建作业区分区（编号、负责人、边界必须在父作业区内，重叠需确认）。 */
   @PostMapping("/field/subareas")
   public String createSubArea(HttpServletRequest request, @RequestParam String name,
       @RequestParam String areaId, @RequestParam String type,
       @RequestParam(defaultValue = "") String lat1, @RequestParam(defaultValue = "") String lng1,
       @RequestParam(defaultValue = "") String lat2, @RequestParam(defaultValue = "") String lng2,
-      @RequestParam(defaultValue = "") String vertices, RedirectAttributes redirect) {
+      @RequestParam(defaultValue = "") String vertices,
+      @RequestParam(defaultValue = "") String code,
+      @RequestParam(defaultValue = "") String habitat,
+      @RequestParam(defaultValue = "") String managerId,
+      @RequestParam(defaultValue = "false") boolean confirmOverlap,
+      RedirectAttributes redirect) {
+    Map<String, Object> form = subAreaForm(
+        name, areaId, type, lat1, lng1, lat2, lng2, vertices, code, habitat, managerId,
+        confirmOverlap);
+    field.createSubArea(request, json.convertValue(form, FieldApi.AreaSubForm.class));
+    redirect.addFlashAttribute("flash", "分区已建档。");
+    return "redirect:/field/area";
+  }
+
+  /** 保存分区修改（边界变更只升分区版本，不覆盖已发布任务的计划快照）。 */
+  @PostMapping("/field/subareas/{id}/update")
+  public String updateSubArea(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String name, @RequestParam String areaId, @RequestParam String type,
+      @RequestParam(defaultValue = "") String lat1, @RequestParam(defaultValue = "") String lng1,
+      @RequestParam(defaultValue = "") String lat2, @RequestParam(defaultValue = "") String lng2,
+      @RequestParam(defaultValue = "") String vertices,
+      @RequestParam(defaultValue = "") String code,
+      @RequestParam(defaultValue = "") String habitat,
+      @RequestParam(defaultValue = "") String managerId,
+      @RequestParam(defaultValue = "false") boolean confirmOverlap,
+      RedirectAttributes redirect) {
+    Map<String, Object> form = subAreaForm(
+        name, areaId, type, lat1, lng1, lat2, lng2, vertices, code, habitat, managerId,
+        confirmOverlap);
+    field.updateSubArea(request, id, json.convertValue(form, FieldApi.AreaSubForm.class));
+    redirect.addFlashAttribute("flash", "分区已更新（版本 +1，已发布任务的计划快照不受影响）。");
+    return "redirect:/field/area?editSubId=" + id;
+  }
+
+  /** 停用 / 启用分区。 */
+  @PostMapping("/field/subareas/{id}/state")
+  public String setSubAreaState(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String state, RedirectAttributes redirect) {
+    field.setSubAreaState(request, id, Map.of("state", state));
+    redirect.addFlashAttribute(
+        "flash", "ACTIVE".equals(state) ? "分区已启用。" : "分区已停用，历史任务与证据保留。");
+    return "redirect:/field/area";
+  }
+
+  /** 把分区表单参数整理成一个 AreaSubForm 对应的 Map（新建与编辑共用）。 */
+  private Map<String, Object> subAreaForm(
+      String name, String areaId, String type, String lat1, String lng1, String lat2,
+      String lng2, String vertices, String code, String habitat, String managerId,
+      boolean confirmOverlap) {
     Map<String, Object> boundary = new LinkedHashMap<>();
     boundary.put("type", type);
     if ("rect".equals(type)) {
-      boundary.put("lat1", Double.parseDouble(lat1));
-      boundary.put("lng1", Double.parseDouble(lng1));
-      boundary.put("lat2", Double.parseDouble(lat2));
-      boundary.put("lng2", Double.parseDouble(lng2));
+      boundary.put("lat1", parseNumber(lat1, "分区矩形纬度1"));
+      boundary.put("lng1", parseNumber(lng1, "分区矩形经度1"));
+      boundary.put("lat2", parseNumber(lat2, "分区矩形纬度2"));
+      boundary.put("lng2", parseNumber(lng2, "分区矩形经度2"));
+    } else if ("polygon".equals(type)) {
+      boundary.put("vertices", parseVertices(vertices));
     } else {
-      List<Map<String, Double>> vs = new ArrayList<>();
-      for (String line : vertices.split("\\R")) {
-        String[] parts = line.strip().split(",");
-        if (parts.length == 2) {
-          vs.add(Map.of("lat", Double.parseDouble(parts[0].strip()),
-              "lng", Double.parseDouble(parts[1].strip())));
-        }
-      }
-      boundary.put("vertices", vs);
+      throw Accounts.bad("分区边界只支持矩形或多边形");
     }
     Map<String, Object> form = new LinkedHashMap<>();
     form.put("name", name);
     form.put("areaId", areaId);
+    form.put("code", code);
+    form.put("habitat", habitat);
+    form.put("managerId", managerId);
+    form.put("confirmOverlap", confirmOverlap);
     try {
       form.put("boundary", json.writeValueAsString(boundary));
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
-    field.createSubArea(request, json.convertValue(form, FieldApi.AreaSubForm.class));
-    redirect.addFlashAttribute("flash", "分区已建档。");
-    return "redirect:/field";
+    return form;
+  }
+
+  /** 单位成员页（任务书 7(1)：单位管理者管理本单位成员，管理员给单位授权管理者）。 */
+  @GetMapping("/field/members")
+  public String members(HttpServletRequest request, Model model,
+      @RequestParam(defaultValue = "") String orgCode) {
+    Accounts.Actor actor = Accounts.require(request, "MANAGER", "ADMIN");
+    model.addAttribute("section", "field");
+    model.addAttribute("mgr", true);
+    Map<String, Object> data = field.members(request, orgCode);
+    model.addAttribute("data", data);
+    model.addAttribute("members", data.get("members"));
+    model.addAttribute("units", data.get("units"));
+    model.addAttribute("managers", data.get("managers"));
+    model.addAttribute("orgCode", data.get("orgCode"));
+    model.addAttribute("isAdmin", data.get("isAdmin"));
+    model.addAttribute(
+        "roleName",
+        Map.of("OBSERVER", "观察者", "EXPERT", "鉴定专家", "RANGER", "调查队员",
+            "MANAGER", "带队人", "ADMIN", "管理员"));
+    model.addAttribute("selfId", actor.getId());
+    return "field-members";
+  }
+
+  /** 调整单位成员关系：把账号加入本单位 / 移出到公共账号池（管理员可跨单位）。 */
+  @PostMapping("/field/members/{id}/org")
+  public String moveMember(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String orgCode, @RequestParam(defaultValue = "") String backOrg,
+      RedirectAttributes redirect) {
+    field.moveMember(request, id, orgCode);
+    redirect.addFlashAttribute("flash", "成员所属单位已调整。");
+    return "redirect:/field/members" + (backOrg.isBlank() ? "" : "?orgCode=" + backOrg);
+  }
+
+  /** 管理员给单位授权 / 取消管理者。 */
+  @PostMapping("/field/units/{code}/manager")
+  public String setUnitManager(HttpServletRequest request, @PathVariable String code,
+      @RequestParam(defaultValue = "") String managerId, RedirectAttributes redirect) {
+    field.setUnitManager(request, code, managerId);
+    redirect.addFlashAttribute(
+        "flash", managerId.isBlank() ? "已取消该单位的管理者授权。" : "单位管理者已授权。");
+    return "redirect:/field/members";
+  }
+
+  /** 统计报表页（六维统计 + 五类导出 + 批次任务结果）。 */
+  @GetMapping("/field/report")
+  public String report(HttpServletRequest request, Model model,
+      @RequestParam(defaultValue = "") String areaId,
+      @RequestParam(defaultValue = "") String subAreaId,
+      @RequestParam(defaultValue = "") String mode,
+      @RequestParam(defaultValue = "") String from,
+      @RequestParam(defaultValue = "") String to,
+      @RequestParam(defaultValue = "") String workerId,
+      @RequestParam(defaultValue = "") String species) {
+    Accounts.require(request, "MANAGER", "RANGER", "ADMIN");
+    model.addAttribute("section", "field");
+    model.addAttribute("report",
+        field.report(request, areaId, subAreaId, mode, from, to, workerId, species));
+    model.addAttribute("states", STATES);
+    // 六维统计表的标题与键（在 Java 里列好，JSP 只管遍历，避免在 EL 里写字面量列表）
+    List<Map<String, String>> dims = new ArrayList<>();
+    dims.add(Map.of("key", "byArea", "title", "按作业区", "col", "作业区"));
+    dims.add(Map.of("key", "bySubArea", "title", "按分区", "col", "分区"));
+    dims.add(Map.of("key", "byMode", "title", "按执行方式", "col", "执行方式"));
+    dims.add(Map.of("key", "byDate", "title", "按月份", "col", "月份"));
+    dims.add(Map.of("key", "byWorker", "title", "按执行人", "col", "执行人"));
+    dims.add(Map.of("key", "bySpecies", "title", "按目标物种", "col", "目标物种"));
+    model.addAttribute("reportDims", dims);
+    return "field-report";
   }
 
   /** 批量归档任务。 */

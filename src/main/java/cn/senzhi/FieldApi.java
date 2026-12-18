@@ -12,8 +12,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,14 +41,17 @@ import org.springframework.web.server.ResponseStatusException;
  * 野外走查接口（全部挂 /api/field 下）。
  * 马越乐负责（单位项目、作业区、任务分派、GPS 采集与验收导出）。
  *
- * 任务状态机：
- * ASSIGNED（已分派）→ ACTIVE（进行中）→ SUBMITTED（待验收）→ DONE（已完成）/ RETURNED（退回补正）
+ * 任务状态机（任务书 7(5)）：
+ *   DRAFT（草稿）→ ASSIGNED（待接收）→ PENDING_START（待开始）→ ACTIVE（进行中）
+ *   → SUBMITTED（待验收）→ DONE（已完成）；旁路 RETURNED（需补正）/ REJECTED（已拒收）/ CANCELLED（已取消）。
+ *   拒收须写原因并由带队人重新分派；退回须写具体意见；取消也必须写原因。
  *
  * 定位核验规则（任务书要求）：
- * 位置来源分 GPS（设备定位）/ MANUAL（手工补位）/ DEMO（教学模拟）；
+ * 位置来源分 GPS（设备定位）/ MAP（地图选点）/ MANUAL（手工补位）/ DEMO（教学模拟）；
  * 只有 GPS 且“距计划点距离 ≤ 到达半径”且“定位精度 ≤ 到达半径”才算 VERIFIED，
- * 否则进 EXCEPTION 由带队人核验后置 APPROVED；手工补位与教学坐标必须写明原因，
- * 不能把补位当实测定过。
+ * 否则进 EXCEPTION 由带队人核验后置 APPROVED；手工补位、地图选点与教学坐标必须写明原因，
+ * 不能把补位当实测定过。其他坐标系（GCJ02/BD09）在入库前统一换算为 WGS84，
+ * 原始坐标另存 raw_lat/raw_lng，人工修正值与修正说明另记。
  */
 @RestController
 @RequestMapping("/api/field")
@@ -94,18 +101,65 @@ public class FieldApi {
     return t;
   }
 
-  /** 某任务的计划点列表，左连采集记录（没采的显示空），照片数含归档版本。 */
+  /**
+   * 某任务的计划点列表，左连采集记录（没采的显示空）。
+   *
+   * 照片数口径：当前版本看 field_visit_photo，历史版本看 visit_photo_archive；
+   * 没有子表照片的旧数据回退为 image_data 记 1 张。三者相加就是页面显示的「已传 N 张」，
+   * 汇总口径与送验校验、统计导出保持同一份 SQL，避免「页面 2 张、校验说 1 张」。
+   */
   private List<Map<String, Object>> points(String id) {
     String sql =
-        "select p.id,p.ord,p.label,p.lat,p.lng,p.radius,p.must_visit,p.min_photos,"
-            + " v.id as visit_id,v.source_type,"
+        "select p.id,p.ord,p.label,p.lat,p.lng,p.radius,p.must_visit,p.min_photos,p.note,"
+            + " v.id as visit_id,v.source_type,v.crs,v.located_at,v.raw_lat,v.raw_lng,"
             + " v.result_code,v.distance_m, v.lat as actual_lat,v.lng as actual_lng,v.accuracy_m,"
-            + " v.note,v.check_note, date_format(v.captured_at,'%Y-%m-%d %H:%i') as captured,"
-            + " ((select count(*) from visit_archive va where va.point_id=p.id)"
-            + "  + (v.id is not null)) as photo_count"
+            + " v.note,v.check_note,v.obs_date,v.obs_habitat,v.obs_quantity,v.obs_behavior,"
+            + " v.obs_species,v.obs_pending,v.plan_version as visit_plan_version,"
+            + " date_format(v.captured_at,'%Y-%m-%d %H:%i') as captured,"
+            + " ((select count(*) from visit_photo_archive ph join visit_archive va on va.id=ph.visit_id"
+            + "   join field_point pp on pp.id=va.point_id where pp.id=p.id and ph.mime like 'image/%')"
+            + "  + (select count(*) from field_visit_photo ph where ph.visit_id=v.id"
+            + "     and ph.mime like 'image/%')"
+            + "  + (case when v.id is not null and not exists"
+            + "     (select 1 from field_visit_photo ph where ph.visit_id=v.id and ph.mime like 'image/%') then 1 else 0 end)"
+            + " ) as photo_count,"
+            + " (select count(*) from field_visit_photo ph where ph.visit_id=v.id"
+            + "   and ph.mime not like 'image/%') as audio_count"
             + " from field_point p left join field_visit v on v.point_id=p.id"
             + " where p.task_id=? order by p.ord";
-    return db.queryForList(sql, id);
+    List<Map<String, Object>> rows = db.queryForList(sql, id);
+    for (Map<String, Object> p : rows) {
+      // 当前版本的照片列表：页面要逐张显示，重采/多照片都靠它
+      List<Map<String, Object>> photos = new ArrayList<>();
+      if (p.get("visit_id") != null) {
+        photos =
+            db.queryForList(
+                "select id,ord,mime from field_visit_photo where visit_id=? order by ord",
+                p.get("visit_id"));
+        if (photos.isEmpty()) {
+          Map<String, Object> legacy = new LinkedHashMap<>();
+          legacy.put("id", "");
+          legacy.put("ord", 1);
+          legacy.put("mime", "image/jpeg");
+          photos.add(legacy);
+        }
+      }
+      p.put("photos", photos);
+      // 历史版本（重采后归档）：页面可以展开看旧证据，但核验只能核验当前版本
+      List<Map<String, Object>> history = new ArrayList<>();
+      if (p.get("visit_id") != null) {
+        history =
+            db.queryForList(
+                "select va.id,va.result_code,va.source_type,"
+                    + " date_format(va.captured_at,'%Y-%m-%d %H:%i') as captured,"
+                    + " (select count(*) from visit_photo_archive ph where ph.visit_id=va.id) as photos"
+                    + " from visit_archive va join field_point pp on pp.id=va.point_id"
+                    + " where pp.id=? order by va.archived_at desc",
+                p.get("id"));
+      }
+      p.put("history", history);
+    }
+    return rows;
   }
 
   /** 写一条任务事件（任务历史）。 */
@@ -256,39 +310,191 @@ public class FieldApi {
   // 中心点只用于地图定位视图，不代表边界；有执行记录后只停用不物理删除。
 
   /**
-   * 作业区列表。
-   * 管理员只能看到自己单位的作业区，而任务列表管理员能跨单位看。
+   * 作业区列表（分页 + 搜索 + 状态筛选）。
+   *
+   * 任务书 7(3) 要求作业区字段齐全、支持名录/地图两种视图、查询、分页、复选批量删除，
+   * 并能点击「任务数量」跳到该作业区的任务列表。因此这里一并返回：
+   *   key_species 重点动植物、admin_region 行政区划、version 边界版本、state_code ACTIVE/INACTIVE、
+   *   task_count 在用任务数（deleted=false）、sub_count 分区数、boundary_json 供地图视图绘制。
+   * 单位隔离：管理员看全部单位；其他角色只看自己单位的。
    */
   @GetMapping("/areas")
-  public List<Map<String, Object>> areas(HttpServletRequest r) {
+  public Map<String, Object> areas(
+      HttpServletRequest r,
+      @RequestParam(defaultValue = "1") int page,
+      @RequestParam(defaultValue = "10") int size,
+      @RequestParam(defaultValue = "") String keyword,
+      @RequestParam(defaultValue = "") String state) {
     Accounts.Actor a = require(r, "MANAGER", "RANGER", "ADMIN");
+    int pageSize = Math.min(50, Math.max(1, size));
+    int pageNo = Math.max(1, page);
+    StringBuilder where = new StringBuilder("where w.deleted=false");
+    List<Object> args = new ArrayList<>();
+    if (!a.getRole().equals("ADMIN")) {
+      where.append(" and w.org_code=?");
+      args.add(a.getOrg());
+    }
+    if (!keyword.isBlank()) {
+      where.append(
+          " and (w.name like ? or w.admin_region like ? or w.key_species like ?"
+              + " or w.habitat like ?)");
+      String like = "%" + keyword.strip() + "%";
+      args.add(like);
+      args.add(like);
+      args.add(like);
+      args.add(like);
+    }
+    if (Set.of("ACTIVE", "INACTIVE").contains(state)) {
+      where.append(" and w.state_code=?");
+      args.add(state);
+    }
+    Integer total =
+        db.queryForObject(
+            "select count(*) from work_area w " + where, Integer.class, args.toArray());
+    int totalCount = total == null ? 0 : total;
+    int pages = Math.max(1, (totalCount + pageSize - 1) / pageSize);
+    int current = Math.min(pageNo, pages);
+    List<Object> pageArgs = new ArrayList<>(args);
+    pageArgs.add(pageSize);
+    pageArgs.add((current - 1) * pageSize);
     // 这条 SQL 一次取齐页面要显示的列：
     //   manager_name ← left join account 拿建档人姓名（无建档人则回退显示账号名）
     //   sub_count    ← 相关子查询数「分区数」（deleted=false 的才算），页面显示「2 分区」
+    //   task_count   ← 在用任务数；点击它带 ?areaId= 进任务列表
     //   created      ← date_format 直接格式化成页面要的样子（不把格式化推到 Java 层）
-    // 注意 where w.deleted=false：归档的作业区不再出现在列表里（数据还在库里）。
-    String base =
-        "select w.id,w.name,w.org_code,w.habitat,w.center_lat,w.center_lng,w.boundary_json,"
-            + " w.state_code,w.manager_id,coalesce(m.display_name,m.username) as manager_name,"
-            + " (select count(*) from work_sub_area s where s.area_id=w.id and s.deleted=false) as sub_count,"
-            + " date_format(w.created_at,'%Y-%m-%d %H:%i') as created"
-            + " from work_area w left join account m on m.id=w.manager_id"
-            + " where w.deleted=false";
-    // 单位隔离：管理员看全部，其他人只能看自己单位的。
-    // 这里的 org_code 不是前端传的，是 Session 里 Actor 的，改不了。
-    if (a.getRole().equals("ADMIN")) {
-      return db.queryForList(base + " order by w.created_at desc");
+    List<Map<String, Object>> items =
+        db.queryForList(
+            "select w.id,w.name,w.org_code,w.habitat,w.key_species,w.admin_region,"
+                + " w.center_lat,w.center_lng,w.boundary_json,w.state_code,w.manager_id,"
+                + " w.version,coalesce(m.display_name,m.username) as manager_name,"
+                + " (select count(*) from work_sub_area s where s.area_id=w.id"
+                + "   and s.deleted=false) as sub_count,"
+                + " (select count(*) from field_task t where t.area_id=w.id"
+                + "   and t.deleted=false) as task_count,"
+                + " date_format(w.created_at,'%Y-%m-%d %H:%i') as created"
+                + " from work_area w left join account m on m.id=w.manager_id "
+                + where
+                + " order by w.created_at desc, w.id desc limit ? offset ?",
+            pageArgs.toArray());
+    // 区域地图数据（任务书 7(4)：区域地图查看分区边界、计划点位、任务进度与关联样本）：
+    // 名录视图不需要这些明细，只有地图视图会用到，但同一接口一并补齐，保证「切换区域列表和地图同条件」。
+    // 权限：带队人看本单位全部；队员只能看到分给自己的任务计划点与进度（样本按任务归属）。
+    boolean ranger = a.getRole().equals("RANGER");
+    for (Map<String, Object> area : items) {
+      String aid = String.valueOf(area.get("id"));
+      Object centerLat = area.get("center_lat");
+      Object centerLng = area.get("center_lng");
+      List<Map<String, Object>> subs =
+          db.queryForList(
+              "select s.id,s.code,s.name,s.state_code,s.version,s.boundary_json,s.manager_id,"
+                  + " coalesce(m.display_name,m.username) as manager_name"
+                  + " from work_sub_area s left join account m on m.id=s.manager_id"
+                  + " where s.area_id=? and s.deleted=false order by s.code,s.name",
+              aid);
+      area.put("subs", subs);
+      area.put("center_lat", centerLat);
+      area.put("center_lng", centerLng);
+
+      // 计划点位：只列未归档任务的计划点；队员仅显示自己的任务
+      List<Object> pArgs = new ArrayList<>();
+      pArgs.add(aid);
+      String pSql =
+          "select p.id,p.label,p.lat,p.lng,p.ord,p.task_id,t.title,t.state_code,t.worker_id"
+              + " from field_point p join field_task t on t.id=p.task_id"
+              + " where t.area_id=? and t.deleted=false";
+      if (ranger) {
+        pSql += " and t.worker_id=?";
+        pArgs.add(a.getId());
+      }
+      pSql += " order by t.created_at desc, p.ord";
+      area.put("points", db.queryForList(pSql, pArgs.toArray()));
+
+      // 任务进度与关联样本：任务数、已完成、计划点/已采/已核验、照片数、待鉴定数
+      List<Object> argsForRanger = new ArrayList<>();
+      argsForRanger.add(aid);
+      if (ranger) {
+        argsForRanger.add(a.getId());
+      }
+      String cond = "t.area_id=? and t.deleted=false" + (ranger ? " and t.worker_id=?" : "");
+      Map<String, Object> progress = new LinkedHashMap<>();
+      progress.put("tasks", count("select count(*) from field_task t where " + cond, argsForRanger));
+      progress.put(
+          "done",
+          count(
+              "select count(*) from field_task t where " + cond + " and t.state_code='DONE'",
+              argsForRanger));
+      progress.put(
+          "points_total",
+          count(
+              "select count(*) from field_point p join field_task t on t.id=p.task_id where "
+                  + cond,
+              argsForRanger));
+      progress.put(
+          "visited",
+          count(
+              "select count(*) from field_point p join field_task t on t.id=p.task_id"
+                  + " join field_visit v on v.point_id=p.id where " + cond,
+              argsForRanger));
+      progress.put(
+          "verified",
+          count(
+              "select count(*) from field_point p join field_task t on t.id=p.task_id"
+                  + " join field_visit v on v.point_id=p.id where " + cond
+                  + " and v.result_code in ('VERIFIED','APPROVED')",
+              argsForRanger));
+      progress.put(
+          "samples",
+          count(
+              "select count(*) from field_visit v join field_point p on p.id=v.point_id"
+                  + " join field_task t on t.id=p.task_id where " + cond,
+              argsForRanger));
+      progress.put(
+          "photos",
+          count(
+              "select count(*) from field_visit_photo ph join field_visit v on v.id=ph.visit_id"
+                  + " join field_point p on p.id=v.point_id join field_task t on t.id=p.task_id"
+                  + " where " + cond + " and ph.mime like 'image/%'",
+              argsForRanger));
+      progress.put(
+          "pending",
+          count(
+              "select count(*) from field_visit v join field_point p on p.id=v.point_id"
+                  + " join field_task t on t.id=p.task_id where " + cond + " and v.obs_pending=true",
+              argsForRanger));
+      area.put("progress", progress);
     }
-    return db.queryForList(base + " and w.org_code=? order by w.created_at desc", a.getOrg());
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("items", items);
+    out.put("areas", items);
+    out.put("total", totalCount);
+    out.put("page", current);
+    out.put("size", pageSize);
+    out.put("pages", pages);
+    out.put("keyword", keyword);
+    out.put("state", state);
+    return out;
   }
 
-  /** 新建作业区请求体。 */
+  /** 统计计数小工具：把 SQL 的 count(*) 结果转成 int，空值按 0。 */
+  private int count(String sql, List<Object> args) {
+    Integer n = db.queryForObject(sql, Integer.class, args.toArray());
+    return n == null ? 0 : n;
+  }
+
+  /** 新建/编辑作业区请求体（编辑时忽略单位与创建人，不允许改归属）。 */
   public static class AreaForm {
+    private String id;
     private String name;
     private String habitat;
+    private String keySpecies;
+    private String adminRegion;
     private Double centerLat;
     private Double centerLng;
     private String boundary;
+
+    public String getId() {
+      return id;
+    }
 
     public String getName() {
       return name;
@@ -296,6 +502,14 @@ public class FieldApi {
 
     public String getHabitat() {
       return habitat;
+    }
+
+    public String getKeySpecies() {
+      return keySpecies;
+    }
+
+    public String getAdminRegion() {
+      return adminRegion;
     }
 
     public Double getCenterLat() {
@@ -312,29 +526,10 @@ public class FieldApi {
   }
 
   /**
-   * 新建作业区。
-   *
-   * 校验分两步，顺序不能反：
-   *   第一步 结构校验：边界是不是合法 JSON、type 是不是三种之一、参数齐不齐。
-   *          （矩形两个对角点不能重合；圆形半径 10-5000 米；多边形至少 3 个顶点、首尾必须闭合、面积够大、不能自交）
-   *   第二步 落库：把整个边界对象序列化回 boundary_json 存一列。
-   *
-   * 为什么要校验自交：多边形是顶点连线的闭合折线，如果顶点顺序画错了，
-   * 边会互相穿过形成「蝴蝶结」。这种形状算面积没意义、判断点在内也会错，
-   * 所以直接拒绝，不做容错。
+   * 作业区边界的结构校验：三种形状的几何规则统一在这里做，新建与编辑共用。
+   * 返回校验通过的边界 JSON 文本，保证入库前已经规范化过。
    */
-  @PostMapping("/areas")
-  @Transactional
-  @Audited("新建作业区")
-  public Map<String, String> createArea(HttpServletRequest r, @RequestBody AreaForm f) {
-    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
-    String name = required(f.getName(), 100, "请填写作业区名称");
-    String habitat = text(f.getHabitat(), 200);
-    double lat = coord(f.getCenterLat(), -90, 90);
-    double lng = coord(f.getCenterLng(), -180, 180);
-    String raw = required(f.getBoundary(), 1000, "请填写边界参数");
-
-    // 解析边界 JSON 并按类型校验
+  private String validateAreaBoundary(String raw) {
     JsonNode b;
     try {
       b = json.readTree(raw);
@@ -366,7 +561,7 @@ public class FieldApi {
       if (!(radius >= 10 && radius <= 5000)) {
         throw bad("半径需在 10–5000 米之间");
       }
-    } else if ("polygon".equals(type)) {
+    } else {
       JsonNode vs = b.path("vertices");
       if (!vs.isArray() || vs.size() < 3) {
         throw bad("多边形至少需要 3 个顶点");
@@ -377,58 +572,195 @@ public class FieldApi {
         lats[i] = coord(vs.get(i).path("lat").asText(null), -90, 90);
         lngs[i] = coord(vs.get(i).path("lng").asText(null), -180, 180);
       }
-      // 首尾必须闭合
-      if (Math.abs(lats[0] - lats[vs.size() - 1]) > 1e-9
+      if (vs.size() < 4
+          || Math.abs(lats[0] - lats[vs.size() - 1]) > 1e-9
           || Math.abs(lngs[0] - lngs[vs.size() - 1]) > 1e-9) {
-        throw bad("多边形首尾点必须闭合");
+        throw bad("多边形首尾点必须闭合（至少 4 个顶点，最后一点重复第一点）");
       }
-      // 面积校验：阈值 1000 平方米（约 32 米见方）。
-      // 这样能挡住「只点了两三个点、框出几平方米」的误操作，
-      // 又不会把正常的样地挡住——一个采样样地通常在几百到几千平方米。
+      // 面积阈值 1000 平方米（约 32 米见方）：挡住误点的几平方米，又不误伤正常样地。
       if (polygonArea(lats, lngs) < 1000) {
         throw bad("多边形面积太小（不足 1000 平方米），请扩大边界");
       }
-      // 自交校验：任意两条不相邻的边相交就拒绝，防止画出「蝴蝶结」形状
       if (polygonSelfIntersect(lats, lngs)) {
         throw bad("多边形边界存在自交，请调整顶点");
       }
     }
+    return raw;
+  }
 
+  /**
+   * 任务多边形校验（任务书 7(4)：可在所选范围内进一步绘制任务多边形）：
+   * 必须是闭合、无自交、面积 ≥ 1000 ㎡ 的多边形；每个顶点都要落在
+   * 所选作业区（及所选分区）边界内，防止画到执行范围之外。
+   */
+  private String validateTaskBoundary(
+      String raw, Map<String, Object> wa, Map<String, Object> sub,
+      double centerLat, double centerLng) {
+    JsonNode b;
+    try {
+      b = json.readTree(raw);
+    } catch (Exception e) {
+      throw bad("任务多边形不是有效的 JSON");
+    }
+    if (b == null || !b.isObject() || !"polygon".equals(b.path("type").asText(""))) {
+      throw bad("任务边界只支持多边形（type=polygon）");
+    }
+    String v = validateAreaBoundary(raw);
+    for (double[] c : boundaryVertices(b)) {
+      if (!insideBoundary(json, (String) wa.get("boundary_json"), centerLat, centerLng, c[0], c[1])) {
+        throw bad("任务多边形超出作业区边界");
+      }
+      if (sub != null
+          && !insideBoundary(
+              json, (String) sub.get("boundary_json"), centerLat, centerLng, c[0], c[1])) {
+        throw bad("任务多边形超出分区边界");
+      }
+    }
+    return v;
+  }
+
+  /**
+   * 新建作业区。
+   * 字段来自任务书 7(3)：名称、负责人、生境、重点动植物、行政区划、中心经纬度、边界、状态、版本。
+   * 版本初始为 1；之后编辑边界/信息时版本 +1，任务发布时把当时的 area_version 快照进任务。
+   */
+  @PostMapping("/areas")
+  @Transactional
+  @Audited("新建作业区")
+  public Map<String, String> createArea(HttpServletRequest r, @RequestBody AreaForm f) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    String name = required(f.getName(), 100, "请填写作业区名称");
+    String habitat = text(f.getHabitat(), 200);
+    String keySpecies = text(f.getKeySpecies(), 200);
+    String adminRegion = text(f.getAdminRegion(), 100);
+    double lat = coord(f.getCenterLat(), -90, 90);
+    double lng = coord(f.getCenterLng(), -180, 180);
+    String raw = validateAreaBoundary(required(f.getBoundary(), 1000, "请填写边界参数"));
     String id = UUID.randomUUID().toString();
     db.update(
-        "insert into work_area(id,name,org_code,manager_id,habitat,center_lat,center_lng,"
-            + " boundary_json,state_code) values(?,?,?,?,?,?,?,?,'ACTIVE')",
+        "insert into work_area(id,name,org_code,manager_id,habitat,key_species,admin_region,"
+            + " center_lat,center_lng,boundary_json,state_code,version)"
+            + " values(?,?,?,?,?,?,?,?,?,?,'ACTIVE',1)",
         id,
         name,
         a.getOrg(),
         a.getId(),
         habitat,
+        keySpecies,
+        adminRegion,
         lat,
         lng,
         raw);
     return Map.of("id", id);
   }
 
-  /** 作业区分区列表：按作业区筛选 */
-  @GetMapping("/subareas")
-  public List<Map<String, Object>> subAreas(
-      HttpServletRequest r, @RequestParam(defaultValue = "") String areaId) {
-    require(r, "MANAGER", "RANGER", "ADMIN");
-    String aid = text(areaId, 50);
-    String sql =
-        "select s.id,s.name,s.habitat,s.state_code,a.name as area_name"
-            + " from work_sub_area s join work_area a on a.id=s.area_id"
-            + " where s.deleted=false";
-    List<Object> args = new ArrayList<>();
-    if (!aid.isBlank()) {
-      sql += " and s.area_id=?";
-      args.add(aid);
+  /**
+   * 编辑作业区：名称、生境、重点动植物、行政区划、中心点、边界可改；版本 +1。
+   * 已发布任务里的边界快照不受影响（任务发布时已锁定 boundary_snapshot），
+   * 这正是任务书「计划版本/边界快照」的意义：改区不悄悄改掉已发布的计划。
+   */
+  @PostMapping("/areas/{id}/update")
+  @Transactional
+  @Audited("编辑作业区")
+  public Map<String, Object> updateArea(
+      HttpServletRequest r, @PathVariable String id, @RequestBody AreaForm f) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    List<Map<String, Object>> rows =
+        db.queryForList("select * from work_area where id=? and deleted=false", id);
+    if (rows.isEmpty()) {
+      throw missing();
     }
-    sql += " order by a.name,s.name";
-    return db.queryForList(sql, args.toArray());
+    Map<String, Object> wa = rows.get(0);
+    if (!a.getRole().equals("ADMIN") && !a.getOrg().equals(wa.get("org_code"))) {
+      throw denied();
+    }
+    String name = required(f.getName(), 100, "请填写作业区名称");
+    String raw = validateAreaBoundary(required(f.getBoundary(), 1000, "请填写边界参数"));
+    int version = ((Number) wa.get("version")).intValue() + 1;
+    db.update(
+        "update work_area set name=?,habitat=?,key_species=?,admin_region=?,"
+            + " center_lat=?,center_lng=?,boundary_json=?,version=? where id=?",
+        name,
+        text(f.getHabitat(), 200),
+        text(f.getKeySpecies(), 200),
+        text(f.getAdminRegion(), 100),
+        coord(f.getCenterLat(), -90, 90),
+        coord(f.getCenterLng(), -180, 180),
+        raw,
+        version,
+        id);
+    return Map.of("ok", true, "version", version);
   }
 
-  /** 新建分区：分区边界必须完全在父作业区内（矩形 / 多边形，课程内不支持圆形分区）。 */
+  /**
+   * 停用 / 启用作业区（任务书 7(3) 状态字段）。
+   * 停用只是不再允许新任务挂靠；已有任务、边界和证据都不受影响。
+   */
+  @PostMapping("/areas/{id}/state")
+  @Transactional
+  @Audited("变更作业区状态")
+  public Map<String, Object> setAreaState(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    List<Map<String, Object>> rows =
+        db.queryForList("select * from work_area where id=? and deleted=false", id);
+    if (rows.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> wa = rows.get(0);
+    if (!a.getRole().equals("ADMIN") && !a.getOrg().equals(wa.get("org_code"))) {
+      throw denied();
+    }
+    String state = text(b.get("state"), 20);
+    if (!Set.of("ACTIVE", "INACTIVE").contains(state)) {
+      throw bad("作业区状态只能是启用或停用");
+    }
+    db.update("update work_area set state_code=? where id=?", state, id);
+    return Map.of("ok", true, "stateCode", state);
+  }
+
+  /** 作业区分区列表：按作业区筛选；只有本单位可见（管理员例外），且排除已归档分区。 */
+  @GetMapping("/subareas")
+  public List<Map<String, Object>> subAreas(
+      HttpServletRequest r,
+      @RequestParam(defaultValue = "") String areaId,
+      @RequestParam(defaultValue = "") String areaName) {
+    Accounts.Actor a = require(r, "MANAGER", "RANGER", "ADMIN");
+    String aid = text(areaId, 50);
+    StringBuilder sql =
+        new StringBuilder(
+            "select s.id,s.area_id,s.code,s.name,s.habitat,s.state_code,s.manager_id,"
+                + " coalesce(m.display_name,m.username) as manager_name,s.version,"
+                + " s.boundary_json,a.name as area_name,a.org_code"
+                + " from work_sub_area s join work_area a on a.id=s.area_id"
+                + " left join account m on m.id=s.manager_id"
+                + " where s.deleted=false and a.deleted=false");
+    List<Object> args = new ArrayList<>();
+    if (!a.getRole().equals("ADMIN")) {
+      sql.append(" and a.org_code=?");
+      args.add(a.getOrg());
+    }
+    if (!aid.isBlank()) {
+      sql.append(" and s.area_id=?");
+      args.add(aid);
+    }
+    if (!areaName.isBlank()) {
+      sql.append(" and a.name like ?");
+      args.add("%" + areaName.strip() + "%");
+    }
+    sql.append(" order by a.name,s.code,s.name");
+    return db.queryForList(sql.toString(), args.toArray());
+  }
+
+  /**
+   * 新建分区（任务书 7(4)）：编号、名称、父作业区、边界、负责人、状态。
+   *
+   * 校验顺序：
+   *   1) 父作业区必须存在、未归档且属本单位；
+   *   2) 边界结构与作业区一样做完整几何校验（闭合、面积≥1000㎡、不自交）；
+   *   3) 每个顶点都必须在父作业区边界内；
+   *   4) 与同作业区下其他分区做「重叠确认」：重叠不禁止，但需要显式确认，避免画错。
+   */
   @PostMapping("/subareas")
   @Transactional
   @Audited("新建作业区分区")
@@ -442,14 +774,39 @@ public class FieldApi {
       throw bad("父作业区不存在或已归档");
     }
     Map<String, Object> wa = areaRows.get(0);
-    // 单位隔离：作业区必须属于本单位，否则 403。
-    // 注意这里是独立判断，不是靠 SQL 过滤——因为 SQL 只按 areaId 查，
-    // 用户完全可能从前端传一个别单位的 areaId 进来。
     if (!"ADMIN".equals(a.getRole()) && !a.getOrg().equals(wa.get("org_code"))) {
       throw denied();
     }
-    // 解析并校验边界，且每个顶点都要落在父作业区内
-    String raw = required(f.getBoundary(), 1000, "请填写分区边界");
+    String code = text(f.getCode(), 30);
+    if (code.isBlank()) {
+      throw bad("请填写分区编号");
+    }
+    String managerId = text(f.getManagerId(), 50);
+    if (managerId.isBlank()) {
+      managerId = String.valueOf(wa.get("manager_id"));
+    }
+    // 负责人必须是本单位的有效账号，否则下拉里伪造 id 也能写进来
+    int okManager =
+        db.queryForObject(
+            "select count(*) from account where id=? and org_code=? and disabled=false"
+                + " and deleted=false",
+            Integer.class,
+            managerId,
+            wa.get("org_code"));
+    if (okManager != 1) {
+      throw bad("分区负责人不属于该作业区所属单位或已停用");
+    }
+    // 编号在同一父作业区内唯一（编号用于任务书里引用分区）
+    int dup =
+        db.queryForObject(
+            "select count(*) from work_sub_area where area_id=? and code=? and deleted=false",
+            Integer.class,
+            areaId,
+            code);
+    if (dup > 0) {
+      throw conflict("该作业区下已存在编号为 " + code + " 的分区");
+    }
+    String raw = validateAreaBoundary(required(f.getBoundary(), 1000, "请填写分区边界"));
     JsonNode b;
     try {
       b = json.readTree(raw);
@@ -462,42 +819,282 @@ public class FieldApi {
     }
     double centerLat = ((Number) wa.get("center_lat")).doubleValue();
     double centerLng = ((Number) wa.get("center_lng")).doubleValue();
-    if ("rect".equals(type)) {
-      double[][] corners = {
-        {b.path("lat1").asDouble(), b.path("lng1").asDouble()},
-        {b.path("lat2").asDouble(), b.path("lng2").asDouble()}
-      };
-      for (double[] c : corners) {
-        if (!insideBoundary(json, (String) wa.get("boundary_json"), centerLat, centerLng, c[0], c[1])) {
-          throw bad("分区顶点超出父作业区边界");
-        }
+    List<double[]> vertices = boundaryVertices(b);
+    for (double[] c : vertices) {
+      if (!insideBoundary(json, (String) wa.get("boundary_json"), centerLat, centerLng, c[0], c[1])) {
+        throw bad("分区顶点超出父作业区边界");
       }
-    } else {
-      JsonNode vs = b.path("vertices");
-      if (!vs.isArray() || vs.size() < 3) {
-        throw bad("多边形至少需要 3 个顶点");
+    }
+    // 重叠确认：与已有分区做顶点包含/边相交的近似判断，提示重叠
+    boolean overlaps = false;
+    for (Map<String, Object> other :
+        db.queryForList(
+            "select * from work_sub_area where area_id=? and deleted=false", areaId)) {
+      if (boundariesOverlap(json, raw, (String) other.get("boundary_json"),
+          centerLat, centerLng)) {
+        overlaps = true;
+        break;
       }
-      for (JsonNode v : vs) {
-        double lat = v.path("lat").asDouble();
-        double lng = v.path("lng").asDouble();
-        if (!insideBoundary(json, (String) wa.get("boundary_json"), centerLat, centerLng, lat, lng)) {
-          throw bad("分区顶点超出父作业区边界");
-        }
-      }
+    }
+    boolean confirmOverlap = Accounts.truthy(f.getConfirmOverlap());
+    if (overlaps && !confirmOverlap) {
+      throw conflict("新分区与已有分区存在重叠，请勾选「确认重叠」后再保存");
     }
     String id = UUID.randomUUID().toString();
     db.update(
-        "insert into work_sub_area(id,area_id,name,boundary_json,state_code)"
-            + " values(?,?,?,?,'ACTIVE')",
-        id, areaId, name, raw);
+        "insert into work_sub_area(id,area_id,code,name,habitat,manager_id,boundary_json,"
+            + " state_code,version) values(?,?,?,?,?,?,?,'ACTIVE',1)",
+        id,
+        areaId,
+        code,
+        name,
+        text(f.getHabitat(), 200),
+        managerId,
+        raw);
     return Map.of("id", id);
+  }
+
+  /**
+   * 编辑分区（任务书 7(4)）：编号、名称、生境、负责人、边界可改，版本 +1。
+   * 边界变更只生成分区的新版本，不覆盖已发布任务的计划快照（field_task 的
+   * boundary_snapshot / plan_version 保持发布时锁定值）。
+   * 校验与新建同口径：编号同区唯一、负责人同单位有效、顶点在父作业区内、与同区其它分区重叠须确认。
+   */
+  @PostMapping("/subareas/{id}/update")
+  @Transactional
+  @Audited("编辑作业区分区")
+  public Map<String, Object> updateSubArea(
+      HttpServletRequest r, @PathVariable String id, @RequestBody AreaSubForm f) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    List<Map<String, Object>> rows =
+        db.queryForList(
+            "select s.*,a.org_code,a.center_lat as area_center_lat,"
+                + " a.center_lng as area_center_lng,a.boundary_json as area_boundary"
+                + " from work_sub_area s join work_area a on a.id=s.area_id"
+                + " where s.id=? and s.deleted=false and a.deleted=false",
+            id);
+    if (rows.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> sa = rows.get(0);
+    if (!"ADMIN".equals(a.getRole()) && !a.getOrg().equals(sa.get("org_code"))) {
+      throw denied();
+    }
+    String name = required(f.getName(), 100, "请填写分区名称");
+    String areaId = String.valueOf(sa.get("area_id"));
+    String code = text(f.getCode(), 30);
+    if (code.isBlank()) {
+      throw bad("请填写分区编号");
+    }
+    String managerId = text(f.getManagerId(), 50);
+    if (managerId.isBlank()) {
+      managerId =
+          sa.get("manager_id") == null ? "" : String.valueOf(sa.get("manager_id"));
+    }
+    int okManager =
+        db.queryForObject(
+            "select count(*) from account where id=? and org_code=? and disabled=false"
+                + " and deleted=false",
+            Integer.class,
+            managerId,
+            sa.get("org_code"));
+    if (okManager != 1) {
+      throw bad("分区负责人不属于该作业区所属单位或已停用");
+    }
+    int dup =
+        db.queryForObject(
+            "select count(*) from work_sub_area where area_id=? and code=?"
+                + " and deleted=false and id<>?",
+            Integer.class,
+            areaId,
+            code,
+            id);
+    if (dup > 0) {
+      throw conflict("该作业区下已存在编号为 " + code + " 的分区");
+    }
+    String raw = validateAreaBoundary(required(f.getBoundary(), 1000, "请填写分区边界"));
+    JsonNode b;
+    try {
+      b = json.readTree(raw);
+    } catch (Exception e) {
+      throw bad("边界不是有效的 JSON");
+    }
+    String type = text(b.path("type").asText(""), 20);
+    if (!Set.of("rect", "polygon").contains(type)) {
+      throw bad("分区边界支持矩形或多边形");
+    }
+    double centerLat = ((Number) sa.get("area_center_lat")).doubleValue();
+    double centerLng = ((Number) sa.get("area_center_lng")).doubleValue();
+    for (double[] c : boundaryVertices(b)) {
+      if (!insideBoundary(
+          json, (String) sa.get("area_boundary"), centerLat, centerLng, c[0], c[1])) {
+        throw bad("分区顶点超出父作业区边界");
+      }
+    }
+    boolean overlaps = false;
+    for (Map<String, Object> other :
+        db.queryForList(
+            "select * from work_sub_area where area_id=? and deleted=false and id<>?",
+            areaId,
+            id)) {
+      if (boundariesOverlap(
+          json, raw, (String) other.get("boundary_json"), centerLat, centerLng)) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps && !Accounts.truthy(f.getConfirmOverlap())) {
+      throw conflict("分区与已有分区存在重叠，请勾选「确认重叠」后再保存");
+    }
+    int version = ((Number) sa.get("version")).intValue() + 1;
+    db.update(
+        "update work_sub_area set code=?,name=?,habitat=?,manager_id=?,"
+            + "boundary_json=?,version=? where id=?",
+        code,
+        name,
+        text(f.getHabitat(), 200),
+        managerId,
+        raw,
+        version,
+        id);
+    return Map.of("ok", true, "version", version);
+  }
+
+  /**
+   * 停用 / 启用分区（任务书 7(4) 状态字段）：停用只是不能再作为执行范围，
+   * 历史任务、版本与证据全部保留。
+   */
+  @PostMapping("/subareas/{id}/state")
+  @Transactional
+  @Audited("变更分区状态")
+  public Map<String, Object> setSubAreaState(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> body) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    List<Map<String, Object>> rows =
+        db.queryForList(
+            "select s.*,a.org_code from work_sub_area s join work_area a on a.id=s.area_id"
+                + " where s.id=? and s.deleted=false and a.deleted=false",
+            id);
+    if (rows.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> sa = rows.get(0);
+    if (!"ADMIN".equals(a.getRole()) && !a.getOrg().equals(sa.get("org_code"))) {
+      throw denied();
+    }
+    String state = text(body.get("state"), 20);
+    if (!Set.of("ACTIVE", "INACTIVE").contains(state)) {
+      throw bad("分区状态只能是启用或停用");
+    }
+    db.update("update work_sub_area set state_code=? where id=?", state, id);
+    return Map.of("ok", true, "state", state);
+  }
+
+  /** 把边界 JSON 转成顶点数组（矩形拆成 4 个角；多边形直接取 vertices）。 */
+  private static List<double[]> boundaryVertices(JsonNode b) {
+    List<double[]> out = new ArrayList<>();
+    if ("rect".equals(b.path("type").asText(""))) {
+      double lat1 = b.path("lat1").asDouble();
+      double lng1 = b.path("lng1").asDouble();
+      double lat2 = b.path("lat2").asDouble();
+      double lng2 = b.path("lng2").asDouble();
+      out.add(new double[] {lat1, lng1});
+      out.add(new double[] {lat1, lng2});
+      out.add(new double[] {lat2, lng2});
+      out.add(new double[] {lat2, lng1});
+    } else {
+      for (JsonNode v : b.path("vertices")) {
+        out.add(new double[] {v.path("lat").asDouble(), v.path("lng").asDouble()});
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 粗略判断两个分区边界是否重叠：任一顶点落在对方内部，或边相交，即视为重叠。
+   * 只用于「提醒用户确认」，不是严格的 GIS 求交，所以宁可多报不可漏报。
+   * 圆的圆心不在 boundary_json 里，由调用方传作业区中心点（分区只支持矩形/多边形，这里为通用性保留）。
+   */
+  private boolean boundariesOverlap(
+      ObjectMapper json2, String aJson, String bJson, double centerLat, double centerLng) {
+    try {
+      JsonNode a = json2.readTree(aJson);
+      JsonNode b = json2.readTree(bJson);
+      List<double[]> av = boundaryVertices(a);
+      List<double[]> bv = boundaryVertices(b);
+      // 任一顶点在对方边界内
+      for (double[] p : av) {
+        if (pointInAny(b, centerLat, centerLng, p[0], p[1])) {
+          return true;
+        }
+      }
+      for (double[] p : bv) {
+        if (pointInAny(a, centerLat, centerLng, p[0], p[1])) {
+          return true;
+        }
+      }
+      // 边相交
+      for (int i = 0; i < av.size(); i++) {
+        double[] a1 = av.get(i);
+        double[] a2 = av.get((i + 1) % av.size());
+        for (int j = 0; j < bv.size(); j++) {
+          double[] b1 = bv.get(j);
+          double[] b2 = bv.get((j + 1) % bv.size());
+          if (segmentsCross(a1[0], a1[1], a2[0], a2[1], b1[0], b1[1], b2[0], b2[1])) {
+            return true;
+          }
+        }
+      }
+    } catch (Exception ignored) {
+      // 解析不了视为无法判断，不拦保存
+    }
+    return false;
+  }
+
+  /**
+   * 点是否落在某个边界 JSON 内（三种形状）。
+   * 圆的圆心不在 boundary_json 里，由调用方传作业区中心点。
+   */
+  private static boolean pointInAny(
+      JsonNode b, double centerLat, double centerLng, double lat, double lng) {
+    String type = b.path("type").asText("");
+    if ("rect".equals(type)) {
+      double minLat = Math.min(b.path("lat1").asDouble(), b.path("lat2").asDouble());
+      double maxLat = Math.max(b.path("lat1").asDouble(), b.path("lat2").asDouble());
+      double minLng = Math.min(b.path("lng1").asDouble(), b.path("lng2").asDouble());
+      double maxLng = Math.max(b.path("lng1").asDouble(), b.path("lng2").asDouble());
+      return lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
+    }
+    if ("polygon".equals(type)) {
+      JsonNode vs = b.path("vertices");
+      boolean inside = false;
+      for (int i = 0, j = vs.size() - 1; i < vs.size(); j = i++) {
+        double yi = vs.get(i).path("lat").asDouble();
+        double xi = vs.get(i).path("lng").asDouble();
+        double yj = vs.get(j).path("lat").asDouble();
+        double xj = vs.get(j).path("lng").asDouble();
+        if (((yi > lat) != (yj > lat))
+            && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi)) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    }
+    if ("circle".equals(type)) {
+      return meters(centerLat, centerLng, lat, lng) <= b.path("radius").asDouble();
+    }
+    return false;
   }
 
   /** 新建分区请求体。 */
   public static class AreaSubForm {
     private String name;
     private String areaId;
+    private String code;
+    private String habitat;
+    private String managerId;
     private String boundary;
+    private Boolean confirmOverlap;
 
     public String getName() {
       return name;
@@ -507,8 +1104,24 @@ public class FieldApi {
       return areaId;
     }
 
+    public String getCode() {
+      return code;
+    }
+
+    public String getHabitat() {
+      return habitat;
+    }
+
+    public String getManagerId() {
+      return managerId;
+    }
+
     public String getBoundary() {
       return boundary;
+    }
+
+    public Boolean getConfirmOverlap() {
+      return confirmOverlap;
     }
   }
 
@@ -562,6 +1175,36 @@ public class FieldApi {
     return out;
   }
 
+  /** 本单位可作为负责人/分区负责人的有效账号（带队人与管理员）。 */
+  @GetMapping("/managers")
+  public List<Map<String, Object>> orgManagers(HttpServletRequest r) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    if (a.getRole().equals("ADMIN")) {
+      return db.queryForList(
+          "select id,display_name,org_code from account where role_code in ('MANAGER','ADMIN')"
+              + " and disabled=false and deleted=false order by org_code,id");
+    }
+    return db.queryForList(
+        "select id,display_name,org_code from account where role_code in ('MANAGER','ADMIN')"
+            + " and org_code=? and disabled=false and deleted=false order by id",
+        a.getOrg());
+  }
+
+  /** 本单位有效队员名单（发布任务时选择执行人；按单位隔离，过滤停用/删除账号）。 */
+  @GetMapping("/rangers")
+  public List<Map<String, Object>> orgRangers(HttpServletRequest r) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    if (a.getRole().equals("ADMIN")) {
+      return db.queryForList(
+          "select id,display_name,org_code from account where role_code='RANGER'"
+              + " and disabled=false and deleted=false order by org_code,id");
+    }
+    return db.queryForList(
+        "select id,display_name,org_code from account where role_code='RANGER' and org_code=?"
+            + " and disabled=false and deleted=false order by id",
+        a.getOrg());
+  }
+
   /** 任务所属单位的队员名单（重新分派下拉框用）。 */
   @GetMapping("/tasks/{id}/rangers")
   public List<Map<String, Object>> taskRangers(HttpServletRequest r, @PathVariable String id) {
@@ -573,30 +1216,173 @@ public class FieldApi {
         t.get("org_code"));
   }
 
+  // ==================== 单位成员与管理者（任务书 7(1)） ====================
+  // 单位是任务隔离的一层：管理员维护单位并给单位授权管理者，
+  // 单位管理者维护本单位的成员关系（把账号加入本单位 / 移出到公共账号池）。
+  // 成员关系只改 account.org_code：账号的历史任务、证据和项目关联不受影响。
+
+  /**
+   * 单位成员页数据。
+   * 管理员：全部单位、全部账号（可按单位筛选）与可授权的带队人名单；
+   * 带队人：只管理本单位成员 + 公共账号池（public），不能跨单位操作。
+   */
+  @GetMapping("/members")
+  public Map<String, Object> members(
+      HttpServletRequest r, @RequestParam(defaultValue = "") String orgCode) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    boolean admin = a.getRole().equals("ADMIN");
+    String filterOrg = text(orgCode, 50);
+    List<Map<String, Object>> units;
+    if (admin) {
+      units =
+          db.queryForList(
+              "select u.org_code,u.name,u.intro,u.manager_id,"
+                  + " coalesce(m.display_name,m.username) as manager_name"
+                  + " from unit u left join account m on m.id=u.manager_id"
+                  + " where u.deleted=false order by u.org_code");
+    } else {
+      units =
+          db.queryForList(
+              "select u.org_code,u.name,u.intro,u.manager_id,"
+                  + " coalesce(m.display_name,m.username) as manager_name"
+                  + " from unit u left join account m on m.id=u.manager_id"
+                  + " where u.deleted=false and u.org_code in (?, 'public')"
+                  + " order by u.org_code",
+              a.getOrg());
+    }
+    StringBuilder sql =
+        new StringBuilder(
+            "select a.id,a.username,a.display_name,a.role_code,a.org_code,a.disabled,"
+                + " date_format(a.created_at,'%Y-%m-%d %H:%i') as created,"
+                + " coalesce(u.name,a.org_code) as unit_name"
+                + " from account a left join unit u on u.org_code=a.org_code"
+                + " where a.deleted=false");
+    List<Object> args = new ArrayList<>();
+    if (admin) {
+      if (!filterOrg.isBlank()) {
+        sql.append(" and a.org_code=?");
+        args.add(filterOrg);
+      }
+    } else {
+      sql.append(" and a.org_code in (?, 'public')");
+      args.add(a.getOrg());
+    }
+    sql.append(" order by case when a.org_code='public' then 1 else 0 end, a.org_code, a.id");
+    List<Map<String, Object>> members = db.queryForList(sql.toString(), args.toArray());
+    for (Map<String, Object> m : members) {
+      String role = String.valueOf(m.get("role_code"));
+      String org = String.valueOf(m.get("org_code"));
+      boolean canMove;
+      if (admin) {
+        canMove = !"ADMIN".equals(role) && !a.getId().equals(m.get("id"));
+      } else {
+        canMove =
+            !"ADMIN".equals(role)
+                && !a.getId().equals(m.get("id"))
+                && (a.getOrg().equals(org) || "public".equals(org));
+      }
+      m.put("can_move", canMove);
+    }
+    List<Map<String, Object>> managers =
+        admin
+            ? db.queryForList(
+                "select id,display_name,org_code from account where role_code in ('MANAGER','ADMIN')"
+                    + " and disabled=false and deleted=false order by org_code,id")
+            : new ArrayList<>();
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("members", members);
+    out.put("units", units);
+    out.put("managers", managers);
+    out.put("orgCode", filterOrg);
+    out.put("isAdmin", admin);
+    return out;
+  }
+
+  /**
+   * 调整账号所属单位（任务书 7(1)：单位管理者管理本单位成员关系）。
+   * 带队人只能在自己的单位与公共账号池之间调整，不能把别的单位成员直接拉进来；
+   * 管理员可调整任意未删除单位的非管理员账号。管理员账号不参与单位调整。
+   */
+  @PostMapping("/members/{id}/org")
+  @Transactional
+  @Audited("调整单位成员")
+  public Map<String, Object> moveMember(
+      HttpServletRequest r, @PathVariable String id, @RequestParam String orgCode) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    String target = required(orgCode, 50, "请选择目标单位");
+    List<Map<String, Object>> unitRows =
+        db.queryForList("select org_code from unit where org_code=? and deleted=false", target);
+    if (unitRows.isEmpty()) {
+      throw bad("目标单位不存在或已停用");
+    }
+    List<Map<String, Object>> accRows =
+        db.queryForList("select * from account where id=? and deleted=false", id);
+    if (accRows.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> acc = accRows.get(0);
+    if (a.getId().equals(id)) {
+      throw bad("不能调整自己的单位");
+    }
+    if ("ADMIN".equals(acc.get("role_code"))) {
+      throw bad("管理员账号不参与单位成员调整");
+    }
+    String from = String.valueOf(acc.get("org_code"));
+    if (from.equals(target)) {
+      throw bad("该成员已在所选单位");
+    }
+    if (!"ADMIN".equals(a.getRole())) {
+      if (!target.equals(a.getOrg()) && !"public".equals(target)) {
+        throw denied();
+      }
+      if (!from.equals(a.getOrg()) && !"public".equals(from)) {
+        throw denied();
+      }
+    }
+    db.update("update account set org_code=? where id=?", target, id);
+    // 若该成员是某单位的授权管理者，调离后自动解除授权，避免出现跨单位管理者
+    db.update("update unit set manager_id=null where manager_id=?", id);
+    return Map.of("ok", true, "orgCode", target);
+  }
+
+  /**
+   * 管理员给单位授权管理者（任务书 7(1)：管理员管理单位及管理者授权）。
+   * managerId 为空表示取消授权；候选人必须是该单位未停用的带队人账号。
+   */
+  @PostMapping("/units/{code}/manager")
+  @Transactional
+  @Audited("授权单位管理者")
+  public Map<String, Object> setUnitManager(
+      HttpServletRequest r, @PathVariable String code,
+      @RequestParam(defaultValue = "") String managerId) {
+    require(r, "ADMIN");
+    List<Map<String, Object>> unitRows =
+        db.queryForList("select org_code from unit where org_code=? and deleted=false", code);
+    if (unitRows.isEmpty()) {
+      throw missing();
+    }
+    String mid = text(managerId, 50);
+    if (mid.isBlank()) {
+      db.update("update unit set manager_id=null where org_code=?", code);
+      return Map.of("ok", true, "managerId", "");
+    }
+    int ok =
+        db.queryForObject(
+            "select count(*) from account where id=? and org_code=? and deleted=false"
+                + " and disabled=false and role_code in ('MANAGER','ADMIN')",
+            Integer.class,
+            mid,
+            code);
+    if (ok != 1) {
+      throw bad("单位管理者必须是该单位未停用的带队人或管理员账号");
+    }
+    db.update("update unit set manager_id=? where org_code=?", mid, code);
+    return Map.of("ok", true, "managerId", mid);
+  }
+
   // ==================== 任务列表与发布 ====================
 
-  /** 任务列表：管理员看全部；带队人看本单位；队员只看分给自己的。 */
-  @GetMapping("/tasks")
-  public List<Map<String, Object>> list(HttpServletRequest r) {
-    Accounts.Actor a = member(r);
-    String base =
-        "select t.id,t.title,t.area_name,t.state_code,t.brief,t.priority,t.start_date,t.end_date,"
-            + " (select count(*) from field_point p where p.task_id=t.id) as points,"
-            + " pr.name as project_name, s.cn as target_cn"
-            + " from field_task t left join project pr on pr.id=t.project_id"
-            + " left join species s on s.id=t.target_species ";
-    if (a.getRole().equals("ADMIN")) {
-      return db.queryForList(base + "where t.deleted=false order by t.created_at desc");
-    }
-    if (supervises(a)) {
-      return db.queryForList(
-          base + "where t.org_code=? and t.deleted=false order by t.created_at desc", a.getOrg());
-    }
-    return db.queryForList(
-        base + "where t.org_code=? and t.worker_id=? and t.deleted=false order by t.created_at desc",
-        a.getOrg(),
-        a.getId());
-  }
+  // 任务列表与详情见「模块三：任务分派」一节（list() / detail() 均已支持分页、搜索与筛选）。
 
   // ==================== 模块一：单位与调查项目 ====================
   // 调查项目是任务的分组维度：一个「秋季生物多样性调查」下面可以挂多个走查任务。
@@ -643,6 +1429,160 @@ public class FieldApi {
         "insert into project(id,org_code,name,manager_id,note) values(?,?,?,?,?)",
         id, a.getOrg(), name, a.getId(), note);
     return Map.of("id", id);
+  }
+
+  // ==================== 项目成员与关联作业区（任务书 7(1)） ====================
+  // 任务书要求：单位管理者按调查项目组织作业任务 —— 把作业人员加入项目、
+  // 同一项目关联多个作业区，并且「访问另一单位的项目详情时系统拒绝非授权操作」。
+  // 归属判断只看两处：项目.org_code 与账号.org_code 必须一致（管理员例外），
+  // 请求里传的 org_code 一律不信。
+
+  /** 取项目并做单位隔离校验：管理员可看全部；其他角色必须与项目同单位，否则 403。 */
+  private Map<String, Object> project(String id, Accounts.Actor a, boolean lock) {
+    String sql =
+        "select p.*,u.name as org_name,m.display_name as manager_name,"
+            + " date_format(p.created_at,'%Y-%m-%d %H:%i') as created"
+            + " from project p left join unit u on u.org_code=p.org_code"
+            + " left join account m on m.id=p.manager_id where p.id=? and p.deleted=false";
+    if (lock) {
+      sql += " for update";
+    }
+    List<Map<String, Object>> rows = db.queryForList(sql, id);
+    if (rows.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> p = rows.get(0);
+    if (!a.getRole().equals("ADMIN") && !a.getOrg().equals(p.get("org_code"))) {
+      throw denied();
+    }
+    return p;
+  }
+
+  /**
+   * 项目详情：基本信息、项目成员、关联作业区、项目下任务。
+   * 学生演示「访问另一单位项目详情被拒绝」时直接 GET 这个地址（带外单位项目 id）即可看到 403。
+   */
+  @GetMapping("/projects/{id}")
+  public Map<String, Object> projectDetail(HttpServletRequest r, @PathVariable String id) {
+    Accounts.Actor a = member(r);
+    Map<String, Object> p = project(id, a, false);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("project", p);
+    out.put("members", db.queryForList(
+        "select ac.id,ac.username,ac.display_name,ac.role_code,ac.org_code,"
+            + " date_format(pm.created_at,'%Y-%m-%d %H:%i') as joined"
+            + " from project_member pm join account ac on ac.id=pm.account_id"
+            + " where pm.project_id=? order by ac.role_code,ac.id", id));
+    out.put("areas", db.queryForList(
+        "select w.id,w.name,w.state_code,w.version,"
+            + " (select count(*) from work_sub_area s where s.area_id=w.id and s.deleted=false) as sub_count,"
+            + " (select count(*) from field_task t where t.area_id=w.id and t.deleted=false) as task_count,"
+            + " date_format(pa.created_at,'%Y-%m-%d %H:%i') as linked"
+            + " from project_area pa join work_area w on w.id=pa.area_id"
+            + " where pa.project_id=? and w.deleted=false order by w.name", id));
+    // 候选成员/候选作业区：只列同单位、有效、尚未加入的记录，供页面下拉框使用
+    out.put("candidateMembers", db.queryForList(
+        "select ac.id,ac.display_name,ac.role_code from account ac"
+            + " where ac.org_code=? and ac.disabled=false and ac.deleted=false"
+            + " and not exists (select 1 from project_member pm"
+            + "   where pm.project_id=? and pm.account_id=ac.id) order by ac.role_code,ac.id",
+        p.get("org_code"), id));
+    out.put("candidateAreas", db.queryForList(
+        "select w.id,w.name,w.state_code from work_area w where w.org_code=? and w.deleted=false"
+            + " and not exists (select 1 from project_area pa"
+            + "   where pa.project_id=? and pa.area_id=w.id) order by w.name",
+        p.get("org_code"), id));
+    out.put("tasks", db.queryForList(
+        "select t.id,t.task_no,t.title,t.state_code,t.task_mode,"
+            + " coalesce(w.display_name,'未分派') as worker_name,coalesce(w2.name,'') as area_name"
+            + " from field_task t left join account w on w.id=t.worker_id"
+            + " left join work_area w2 on w2.id=t.area_id"
+            + " where t.project_id=? and t.deleted=false order by t.created_at desc", id));
+    // 只有带队人/管理员能改成员与关联作业区；队员/其他角色只读
+    out.put("canManage", supervises(a));
+    return out;
+  }
+
+  /** 把本单位有效账号加入项目（重复加入幂等成功）。 */
+  @PostMapping("/projects/{id}/members")
+  @Transactional
+  @Audited("项目加入成员")
+  public Map<String, Object> addProjectMember(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> p = project(id, a, true);
+    String accountId = required(b.get("accountId"), 50, "请选择要加入项目的成员");
+    List<Map<String, Object>> rows =
+        db.queryForList("select id,org_code,disabled,deleted from account where id=?", accountId);
+    if (rows.isEmpty()) {
+      throw bad("成员不存在");
+    }
+    Map<String, Object> ac = rows.get(0);
+    // 只能把与项目同单位的有效账号加入；停用/删除账号不能成为项目成员
+    if (!String.valueOf(p.get("org_code")).equals(ac.get("org_code"))) {
+      throw denied();
+    }
+    if (Accounts.truthy(ac.get("disabled")) || Accounts.truthy(ac.get("deleted"))) {
+      throw bad("该账号已停用或已删除，不能加入项目");
+    }
+    db.update(
+        "insert ignore into project_member(project_id,account_id) values(?,?)", id, accountId);
+    return Map.of("ok", true);
+  }
+
+  /** 把项目成员移出项目（不影响其账号与已有任务）。 */
+  @PostMapping("/projects/{id}/members/{accountId}/remove")
+  @Transactional
+  @Audited("项目移除成员")
+  public Map<String, Object> removeProjectMember(
+      HttpServletRequest r, @PathVariable String id, @PathVariable String accountId) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    project(id, a, true);
+    db.update(
+        "delete from project_member where project_id=? and account_id=?", id, accountId);
+    return Map.of("ok", true);
+  }
+
+  /** 把本单位作业区关联到项目（同一项目可关联多个作业区；重复关联幂等）。 */
+  @PostMapping("/projects/{id}/areas")
+  @Transactional
+  @Audited("项目关联作业区")
+  public Map<String, Object> addProjectArea(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> p = project(id, a, true);
+    String areaId = required(b.get("areaId"), 50, "请选择要关联的作业区");
+    List<Map<String, Object>> rows =
+        db.queryForList(
+            "select id,org_code,deleted,state_code from work_area where id=?", areaId);
+    if (rows.isEmpty()) {
+      throw bad("作业区不存在");
+    }
+    Map<String, Object> wa = rows.get(0);
+    if (!String.valueOf(p.get("org_code")).equals(wa.get("org_code"))) {
+      throw denied();
+    }
+    if (Accounts.truthy(wa.get("deleted"))) {
+      throw bad("作业区已归档，不能关联到项目");
+    }
+    if ("INACTIVE".equals(wa.get("state_code"))) {
+      throw bad("作业区已停用，请先启用后再关联");
+    }
+    db.update(
+        "insert ignore into project_area(project_id,area_id) values(?,?)", id, areaId);
+    return Map.of("ok", true);
+  }
+
+  /** 解除项目与作业区的关联（作业区本身不受影响）。 */
+  @PostMapping("/projects/{id}/areas/{areaId}/remove")
+  @Transactional
+  @Audited("项目解除作业区")
+  public Map<String, Object> removeProjectArea(
+      HttpServletRequest r, @PathVariable String id, @PathVariable String areaId) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    project(id, a, true);
+    db.update("delete from project_area where project_id=? and area_id=?", id, areaId);
+    return Map.of("ok", true);
   }
 
   /** 批量归档任务：逻辑删除，点位与采集证据保留。 */
@@ -699,11 +1639,44 @@ public class FieldApi {
     return out;
   }
 
-  /** 任务详情 = 任务信息 + 点位 + 是否需要补正 + 事件历史 + 无人机架次。 */
+  /** 任务详情 = 任务信息 + 点位 + 是否需要补正 + 事件历史 + 无人机架次 + 验收记录。 */
   @GetMapping("/tasks/{id}")
   public Map<String, Object> detail(HttpServletRequest r, @PathVariable String id) {
     Accounts.Actor a = member(r);
-    Map<String, Object> t = new LinkedHashMap<>(task(id, a, false));
+    // detail 不能直接 select * 交给页面：发布人/执行人姓名、项目名、目标物种名、
+    // 作业区与分区的当前边界都要 join 出来，页面才能显示「计划对照」和「边界图」。
+    // 用 queryForList 而不是 queryForMap：任务不存在/已归档时列表为空，
+    // 这里好抛 404；queryForMap 查不到会抛 500。
+    List<Map<String, Object>> rows =
+        db.queryForList(
+            "select t.*,m.display_name as manager_name,w.display_name as worker_name,"
+                + " pr.name as project_name,s.cn as target_cn,"
+                + " wa.boundary_json as area_boundary,wa.center_lat as area_center_lat,"
+                + " wa.center_lng as area_center_lng,"
+                + " sa.name as sub_area_name,sa.boundary_json as sub_boundary,"
+                + " sa.manager_id as sub_manager_id"
+                + " from field_task t left join account m on m.id=t.manager_id"
+                + " left join account w on w.id=t.worker_id"
+                + " left join project pr on pr.id=t.project_id"
+                + " left join species s on s.id=t.target_species"
+                + " left join work_area wa on wa.id=t.area_id"
+                + " left join work_sub_area sa on sa.id=t.sub_area_id"
+                + " where t.id=? and t.deleted=false",
+            id);
+    if (rows.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> t = new LinkedHashMap<>(rows.get(0));
+    // 权限校验与 task() 完全一致：管理员全通；其他人必须同单位，且带队人或被分派人可见。
+    // 不能用同一套 SQL 先查再判，所以这里单独查一次 org_code/worker_id 做拒绝判断，
+    // 拒绝时抛 403（不是 404），学生演示越权访问时能看到「无权访问」的错误页。
+    boolean sameOrg = a.getOrg().equals(t.get("org_code"));
+    boolean allowed =
+        a.getRole().equals("ADMIN")
+            || (sameOrg && (supervises(a) || a.getId().equals(t.get("worker_id"))));
+    if (!allowed) {
+      throw denied();
+    }
     t.put("points", points(id));
     t.put("correction_required", needsCorrection(t));
     t.put(
@@ -723,7 +1696,204 @@ public class FieldApi {
                 + " from drone_flight f join account a on a.id=f.pilot_id"
                 + " where f.task_id=? order by f.id",
             id));
+    t.put(
+        "acceptances",
+        db.queryForList(
+            "select ac.id,ac.result,ac.note,a.display_name as reviewer_name,"
+                + " date_format(ac.created_at,'%Y-%m-%d %H:%i') as created"
+                + " from field_acceptance ac join account a on a.id=ac.reviewer_id"
+                + " where ac.task_id=? order by ac.created_at desc, ac.id desc",
+            id));
+    t.put("has_snapshot", !text(t.get("boundary_snapshot"), 1000).isBlank());
     return t;
+  }
+
+  /**
+   * 重新打开计划（任务书 7(5)）：仅未执行的任务可重开；
+   * 重开后计划版本 +1、回到草稿，既有执行记录仍关联原 plan_version，不被新版本覆盖。
+   */
+  @PostMapping("/tasks/{id}/reopen")
+  @Transactional
+  @Audited("重开任务计划")
+  public Map<String, Object> reopen(HttpServletRequest r, @PathVariable String id) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> t = task(id, a, true);
+    if (!Set.of("DRAFT", "ASSIGNED", "PENDING_START", "REJECTED").contains(t.get("state_code"))) {
+      throw conflict("任务已开始执行或已验收，只能新建任务或归档，不能重开计划");
+    }
+    Integer executed =
+        db.queryForObject(
+            "select count(*) from field_visit v join field_point p on p.id=v.point_id"
+                + " where p.task_id=?",
+            Integer.class,
+            id);
+    if (executed != null && executed > 0) {
+      throw conflict("已有执行记录，重开计划会破坏证据，只能新建任务");
+    }
+    int next = ((Number) t.get("plan_version")).intValue() + 1;
+    db.update(
+        "update field_task set state_code='DRAFT',plan_version=? where id=?",
+        next,
+        id);
+    event(id, a, "重开计划", "计划版本升至 v" + next + "，回到草稿待重新设计；执行人保留，可重新分派");
+    return Map.of("ok", true, "planVersion", next);
+  }
+
+  /** 发布草稿：DRAFT → ASSIGNED（待接收）；必须显式指定执行人并重新快照边界。 */
+  @PostMapping("/tasks/{id}/publish")
+  @Transactional
+  @Audited("发布任务计划")
+  public Map<String, Object> publish(HttpServletRequest r, @PathVariable String id) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> t = task(id, a, true);
+    if (!"DRAFT".equals(t.get("state_code"))) {
+      throw conflict("只有草稿任务可以发布");
+    }
+    String worker = text(t.get("worker_id"), 50);
+    // 重开时保留原执行人，发布前可再「重新分派」改人；执行人必须仍是本单位有效队员
+    if (worker.isBlank()) {
+      throw bad("请先指定执行人员后再发布");
+    }
+    requireRanger(worker, String.valueOf(t.get("org_code")));
+    refreshSnapshot(id, t, a);
+    db.update("update field_task set state_code='ASSIGNED' where id=?", id);
+    event(id, a, "发布任务", "计划已发布并锁定，等待执行人接收");
+    return Map.of("ok", true);
+  }
+
+  /** 校验执行人：必须是同单位、未禁用、未删除的 RANGER。 */
+  private void requireRanger(String workerId, String org) {
+    int n =
+        db.queryForObject(
+            "select count(*) from account where id=? and role_code='RANGER' and org_code=?"
+                + " and disabled=false and deleted=false",
+            Integer.class,
+            workerId,
+            org);
+    if (n != 1) {
+      throw bad("执行人员不属于本单位或已停用");
+    }
+  }
+
+  /**
+   * 把作业区当前边界与分区边界快照进任务：发布时锁定，之后作业区改边界不影响已发布计划。
+   * 快照存执行的边界 JSON（有分区取分区边界，否则取整个作业区边界），area_version 记作业区版本。
+   */
+  private void refreshSnapshot(String taskId, Map<String, Object> t, Accounts.Actor a) {
+    List<Map<String, Object>> areaRows =
+        db.queryForList(
+            "select * from work_area where id=? and deleted=false", t.get("area_id"));
+    if (areaRows.isEmpty()) {
+      throw bad("任务关联的作业区不存在或已停用");
+    }
+    Map<String, Object> wa = areaRows.get(0);
+    String boundary = (String) wa.get("boundary_json");
+    String scope = t.get("sub_area_id") == null ? "AREA" : "SUB";
+    if (t.get("sub_area_id") != null) {
+      List<Map<String, Object>> subRows =
+          db.queryForList(
+              "select * from work_sub_area where id=? and area_id=? and deleted=false",
+              t.get("sub_area_id"),
+              t.get("area_id"));
+      if (subRows.isEmpty()) {
+        throw bad("任务关联的执行分区已不存在");
+      }
+      boundary = (String) subRows.get(0).get("boundary_json");
+    }
+    int areaVersion = ((Number) wa.get("version")).intValue();
+    db.update(
+        "update field_task set boundary_snapshot=?,area_version=?,exec_scope=? where id=?",
+        boundary,
+        areaVersion,
+        scope,
+        taskId);
+    t.put("boundary_snapshot", boundary);
+    t.put("area_version", areaVersion);
+    t.put("exec_scope", scope);
+  }
+
+  /**
+   * 任务列表（分页 + 搜索 + 筛选）。
+   * 返回结构：items 当前页、total 总条数、page 当前页、size 每页条数、pages 总页数；
+   * 同时保留旧字段 tasks（当前页）兼容早期页面。所有筛选条件都拼 SQL 参数，不拼字符串。
+   */
+  @GetMapping("/tasks")
+  public Map<String, Object> list(
+      HttpServletRequest r,
+      @RequestParam(defaultValue = "1") int page,
+      @RequestParam(defaultValue = "10") int size,
+      @RequestParam(defaultValue = "") String keyword,
+      @RequestParam(defaultValue = "") String state,
+      @RequestParam(defaultValue = "") String mode,
+      @RequestParam(defaultValue = "") String areaId) {
+    Accounts.Actor a = member(r);
+    int pageSize = Math.min(50, Math.max(1, size));
+    int pageNo = Math.max(1, page);
+    StringBuilder where = new StringBuilder("where t.deleted=false");
+    List<Object> args = new ArrayList<>();
+    if (!a.getRole().equals("ADMIN")) {
+      where.append(" and t.org_code=?");
+      args.add(a.getOrg());
+      if (!supervises(a)) {
+        where.append(" and t.worker_id=?");
+        args.add(a.getId());
+      }
+    }
+    if (!keyword.isBlank()) {
+      where.append(" and (t.title like ? or t.task_no like ? or t.area_name like ?)");
+      String like = "%" + keyword.strip() + "%";
+      args.add(like);
+      args.add(like);
+      args.add(like);
+    }
+    if (Set.of("DRAFT", "ASSIGNED", "PENDING_START", "ACTIVE", "SUBMITTED", "DONE",
+        "RETURNED", "REJECTED", "CANCELLED").contains(state)) {
+      where.append(" and t.state_code=?");
+      args.add(state);
+    }
+    if (Set.of("GROUND", "DRONE").contains(mode)) {
+      where.append(" and t.task_mode=?");
+      args.add(mode);
+    }
+    if (!areaId.isBlank()) {
+      where.append(" and t.area_id=?");
+      args.add(areaId);
+    }
+    Integer total =
+        db.queryForObject(
+            "select count(*) from field_task t " + where, Integer.class, args.toArray());
+    int totalCount = total == null ? 0 : total;
+    int pages = Math.max(1, (totalCount + pageSize - 1) / pageSize);
+    int current = Math.min(pageNo, pages);
+    List<Object> pageArgs = new ArrayList<>(args);
+    pageArgs.add(pageSize);
+    pageArgs.add((current - 1) * pageSize);
+    List<Map<String, Object>> items =
+        db.queryForList(
+            "select t.id,t.title,t.task_no,t.area_name,t.state_code,t.brief,t.priority,"
+                + " t.task_mode,t.start_date,t.end_date,t.area_id,t.plan_version,"
+                + " m.display_name as manager_name,w.display_name as worker_name,"
+                + " (select count(*) from field_point p where p.task_id=t.id) as points,"
+                + " pr.name as project_name, s.cn as target_cn"
+                + " from field_task t left join project pr on pr.id=t.project_id"
+                + " left join species s on s.id=t.target_species"
+                + " left join account m on m.id=t.manager_id"
+                + " left join account w on w.id=t.worker_id "
+                + where
+                + " order by t.created_at desc, t.id desc limit ? offset ?",
+            pageArgs.toArray());
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("items", items);
+    out.put("tasks", items);
+    out.put("total", totalCount);
+    out.put("page", current);
+    out.put("size", pageSize);
+    out.put("pages", pages);
+    out.put("keyword", keyword);
+    out.put("state", state);
+    out.put("mode", mode);
+    out.put("areaId", areaId);
+    return out;
   }
 
   // ==================== 任务发布（计划点设计） ====================
@@ -736,6 +1906,7 @@ public class FieldApi {
     private Integer radius;
     private Boolean mustVisit;
     private Integer minPhotos;
+    private String note;
 
     public String getName() {
       return name;
@@ -759,6 +1930,11 @@ public class FieldApi {
 
     public Integer getMinPhotos() {
       return minPhotos;
+    }
+
+    /** 现场说明（任务书 7(6)：点位设计含现场说明）。 */
+    public String getNote() {
+      return note;
     }
   }
 
@@ -785,6 +1961,11 @@ public class FieldApi {
     private String priority;
     private String startDate;
     private String endDate;
+    private String workerId;
+    private String taskNo;
+    private String surveyGoal;
+    private String materialReq;
+    private String taskBoundary;
 
     public String getTitle() {
       return title;
@@ -833,6 +2014,31 @@ public class FieldApi {
     public String getEndDate() {
       return endDate;
     }
+
+    /** 指定执行人（任务书 7(5)：管理者指定执行人并发布）。 */
+    public String getWorkerId() {
+      return workerId;
+    }
+
+    /** 任务编号（留空则自动生成 T-日期-序号）。 */
+    public String getTaskNo() {
+      return taskNo;
+    }
+
+    /** 调查目标。 */
+    public String getSurveyGoal() {
+      return surveyGoal;
+    }
+
+    /** 材料要求。 */
+    public String getMaterialReq() {
+      return materialReq;
+    }
+
+    /** 任务多边形（任务书 7(4)：可在作业区/分区范围内进一步绘制任务多边形，留空表示不额外限制）。 */
+    public String getTaskBoundary() {
+      return taskBoundary;
+    }
   }
 
   /**
@@ -877,6 +2083,9 @@ public class FieldApi {
     if (!"ADMIN".equals(a.getRole()) && !a.getOrg().equals(wa.get("org_code"))) {
       throw denied();
     }
+    if ("INACTIVE".equals(wa.get("state_code"))) {
+      throw bad("作业区已停用，不能在其上发布新任务");
+    }
     // 2. 分区可选：选了就必须属于该作业区
     Map<String, Object> sub = null;
     String subAreaId = text(plan.getSubAreaId(), 50);
@@ -889,6 +2098,9 @@ public class FieldApi {
         throw bad("分区不存在或不属于所选作业区");
       }
       sub = subRows.get(0);
+      if ("INACTIVE".equals(sub.get("state_code"))) {
+        throw bad("分区已停用，不能作为执行范围");
+      }
     }
     double areaCenterLat = ((Number) wa.get("center_lat")).doubleValue();
     double areaCenterLng = ((Number) wa.get("center_lng")).doubleValue();
@@ -905,8 +2117,16 @@ public class FieldApi {
         throw bad("项目不存在或不属于本单位");
       }
     }
-    // 目标物种（可选）：空表示“待鉴定”
+    // 目标物种（可选）：空表示“待鉴定”；填了就必须是物种表里真实存在的 id，避免写死一个不存在的物种
     String targetSpecies = text(plan.getTargetSpecies(), 40);
+    if (!targetSpecies.isBlank()) {
+      int speciesOk =
+          db.queryForObject(
+              "select count(*) from species where id=?", Integer.class, targetSpecies);
+      if (speciesOk != 1) {
+        throw bad("目标物种不存在，请从物种名录中选择或留空（待鉴定）");
+      }
+    }
     // 优先级（默认中）
     String priority = text(plan.getPriority(), 10);
     if (!Set.of("高", "中", "低").contains(priority)) {
@@ -924,22 +2144,50 @@ public class FieldApi {
     if (!startDate.isBlank() && !endDate.isBlank() && startDate.compareTo(endDate) > 0) {
       throw bad("结束日期不能早于开始日期");
     }
-    // ---- 第 5 步：自动派单 ----
-    // 在本单位的 RANGER 里选一个人。这里用 min(id) 取第一个，
-    // 是个简化：多队员场景应该按当前工作量或者距离最近来分派。
-    // 课程范围内的取舍，属于已知改进项，被问到如实说。
-    String id = UUID.randomUUID().toString();
-    String worker =
-        db.queryForObject(
-            "select min(id) from account where role_code='RANGER' and org_code=?",
-            String.class,
-            a.getOrg());
-    if (worker == null) {
-      throw bad("本单位没有可分配的队员");
+    // ---- 第 5 步：指定执行人（任务书 7(5)：管理者指定执行人并发布）----
+    // 页面要求显式选择执行人；API 没传时退回「本单位第一个有效队员」兼容旧脚本，
+    // 但一定过滤 disabled/deleted，并且必须与任务同单位（requireRanger 里校验）。
+    String worker = text(plan.getWorkerId(), 50);
+    if (worker.isBlank()) {
+      List<String> candidates =
+          db.queryForList(
+              "select id from account where role_code='RANGER' and org_code=?"
+                  + " and disabled=false and deleted=false order by id",
+              String.class,
+              a.getOrg());
+      if (candidates.isEmpty()) {
+        throw bad("本单位没有可分配的队员");
+      }
+      worker = candidates.get(0);
     }
+    requireRanger(worker, String.valueOf(wa.get("org_code")));
+    // 任务编号（任务书 7(5)）：未填自动生成 T-年月日-序号形式，便于任务书和报表检索
+    String taskNo = text(plan.getTaskNo(), 40);
+    if (taskNo.isBlank()) {
+      taskNo = nextTaskNo();
+    }
+    // 调查目标、材料要求、执行范围
+    String surveyGoal = text(plan.getSurveyGoal(), 300);
+    String materialReq = text(plan.getMaterialReq(), 300);
+    String execScope = subAreaId.isBlank() ? "AREA" : "SUB";
+    // 边界快照：发布的一刻把作业区（或分区）边界 JSON 锁进任务，之后改区不影响本任务的判断。
+    String snapshot = sub != null ? String.valueOf(sub.get("boundary_json")) : String.valueOf(wa.get("boundary_json"));
+    int areaVersion = ((Number) wa.get("version")).intValue();
+    // 任务多边形（任务书 7(4)）：在所选作业区/分区范围内进一步圈定任务边界；
+    // 可选，留空表示整个所选范围。填了就必须是合法多边形且完全落在所选范围内，
+    // 计划点也必须落在任务多边形内（越界任务边界由服务端拒绝）。
+    String taskBoundary = text(plan.getTaskBoundary(), 1000);
+    if (!taskBoundary.isBlank()) {
+      taskBoundary =
+          validateTaskBoundary(taskBoundary, wa, sub, areaCenterLat, areaCenterLng);
+    }
+    String id = UUID.randomUUID().toString();
     db.update(
-        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,task_mode,area_id,sub_area_id,project_id,target_species,priority,start_date,end_date)"
-            + " values(?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?,?,?,?)",
+        "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,"
+            + " task_mode,area_id,sub_area_id,project_id,target_species,priority,start_date,end_date,"
+            + " task_no,survey_goal,material_req,plan_version,area_version,exec_scope,boundary_snapshot,"
+            + " task_boundary_json)"
+            + " values(?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
         id,
         title,
         wa.get("name"),
@@ -954,7 +2202,14 @@ public class FieldApi {
         targetSpecies.isBlank() ? null : targetSpecies,
         priority,
         startDate.isBlank() ? null : java.sql.Date.valueOf(startDate),
-        endDate.isBlank() ? null : java.sql.Date.valueOf(endDate));
+        endDate.isBlank() ? null : java.sql.Date.valueOf(endDate),
+        taskNo,
+        surveyGoal,
+        materialReq,
+        areaVersion,
+        execScope,
+        snapshot,
+        taskBoundary);
     int ord = 0;
     for (PlanPoint p : plan.getPoints()) {
       if (p == null) {
@@ -985,9 +2240,13 @@ public class FieldApi {
           && !insideBoundary(json, (String) sub.get("boundary_json"), areaCenterLat, areaCenterLng, lat, lng)) {
         throw bad("计划点「" + p.getName() + "」超出分区边界");
       }
+      if (!taskBoundary.isBlank()
+          && !insideBoundary(json, taskBoundary, areaCenterLat, areaCenterLng, lat, lng)) {
+        throw bad("计划点「" + p.getName() + "」超出任务多边形边界");
+      }
       db.update(
-          "insert into field_point(id,task_id,ord,label,lat,lng,radius,must_visit,min_photos)"
-              + " values(?,?,?,?,?,?,?,?,?)",
+          "insert into field_point(id,task_id,ord,label,lat,lng,radius,must_visit,min_photos,note)"
+              + " values(?,?,?,?,?,?,?,?,?,?)",
           UUID.randomUUID().toString(),
           id,
           ++ord,
@@ -996,16 +2255,58 @@ public class FieldApi {
           lng,
           radius,
           mustVisit,
-          minPhotos);
+          minPhotos,
+          text(p.getNote(), 300));
     }
-    event(id, a, "发布任务", "已锁定作业区边界、点位与到达半径（必到点与最低照片数一并生效）");
-    return Map.of("id", id);
+    event(
+        id,
+        a,
+        "发布任务",
+        "已锁定作业区边界、点位与到达半径（计划 v1 · 区域 v" + areaVersion + " · "
+            + (sub != null ? "分区 " + sub.get("name") : "整个作业区") + "）");
+    return Map.of("id", id, "taskNo", taskNo);
+  }
+
+  /** 生成任务编号：T-yyyyMMdd-XXXX（取当天已有最大序号 +1，4 位循环足够演示）。 */
+  private String nextTaskNo() {
+    String day = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+    List<String> used =
+        db.queryForList(
+            "select task_no from field_task where task_no like ?", String.class, "T-" + day + "-%");
+    int max = 0;
+    for (String s : used) {
+      try {
+        max = Math.max(max, Integer.parseInt(s.substring(s.lastIndexOf('-') + 1)));
+      } catch (Exception ignored) {
+        // 非标准格式的历史编号跳过
+      }
+    }
+    return String.format("T-%s-%04d", day, max + 1);
   }
 
   /**
-   * 队员接单：ASSIGNED → ACTIVE。
-   * 状态机第一跳。用状态判断挡重复接单——只有 ASSIGNED 才能接，
-   * 已经是 ACTIVE 或 DONE 的会返回 409 冲突。
+   * 队员接收任务：ASSIGNED（待接收）→ PENDING_START（待开始）。
+   * 任务书 7(5) 的流程是「待接收 → 待开始 → 进行中」：接收后先看边界、点位与照片要求，
+   * 确认无误再点「开始执行」。所以接收和开始拆成两步，分别留下事件记录。
+   */
+  @PostMapping("/tasks/{id}/receive")
+  @Transactional
+  @Audited("接收任务")
+  public Map<String, Boolean> receive(HttpServletRequest r, @PathVariable String id) {
+    Accounts.Actor a = require(r, "RANGER");
+    Map<String, Object> t = task(id, a, true);
+    if (!"ASSIGNED".equals(t.get("state_code"))) {
+      throw conflict("只有待接收的任务可以接收");
+    }
+    db.update("update field_task set state_code='PENDING_START' where id=?", id);
+    event(id, a, "接收任务", "已接收任务，待查看计划后开始执行");
+    return Map.of("ok", true);
+  }
+
+  /**
+   * 队员开始执行：PENDING_START（待开始）→ ACTIVE（进行中）。
+   * 为兼容早期一步到位的操作，也允许从 ASSIGNED 直接开始（等同接收+开始），
+   * 但正常演示走「接收 → 开始」两步。
    */
   @PostMapping("/tasks/{id}/start")
   @Transactional
@@ -1013,11 +2314,11 @@ public class FieldApi {
   public Map<String, Boolean> start(HttpServletRequest r, @PathVariable String id) {
     Accounts.Actor a = require(r, "RANGER");
     Map<String, Object> t = task(id, a, true);
-    if (!"ASSIGNED".equals(t.get("state_code"))) {
+    if (!Set.of("ASSIGNED", "PENDING_START").contains(t.get("state_code"))) {
       throw conflict("任务已经开始或结束");
     }
     db.update("update field_task set state_code='ACTIVE' where id=?", id);
-    event(id, a, "接单并开始", "队员开始现场采集");
+    event(id, a, "开始执行", "已查看边界、点位与照片要求，开始现场采集");
     return Map.of("ok", true);
   }
 
@@ -1060,14 +2361,90 @@ public class FieldApi {
   }
 
   /**
+   * 坐标系换算（任务书 7(2)：地图或设备返回其他坐标系时须标明并统一转换，不能直接混用）。
+   * 系统内部与数据库统一存 WGS84；GCJ02（高德/腾讯）与 BD09（百度）在前端或导入时传入，
+   * 进来先转成 WGS84 再存 lat/lng，原始坐标进 raw_lat/raw_lng，crs 记原始坐标系。
+   * 转换采用业界通用的近似公式，误差约 1–2 米，课程演示足够；正式测绘应使用权威参数。
+   */
+  private static final double PI = Math.PI;
+  private static final double AXIS = 6378245.0;
+  private static final double EE = 0.00669342162296594323;
+  private static final double X_PI = PI * 3000.0 / 180.0;
+
+  private static double[] gcj02ToWgs84(double lat, double lng) {
+    double[] d = gcj02Delta(lat, lng);
+    return new double[] {lat - d[0], lng - d[1]};
+  }
+
+  private static double[] bd09ToGcj02(double lat, double lng) {
+    double x = lng - 0.0065;
+    double y = lat - 0.006;
+    double z = Math.sqrt(x * x + y * y) - 0.00002 * Math.sin(y * X_PI);
+    double theta = Math.atan2(y, x) - 0.000003 * Math.cos(x * X_PI);
+    return new double[] {z * Math.sin(theta), z * Math.cos(theta)};
+  }
+
+  private static double[] gcj02Delta(double lat, double lng) {
+    double dLat = transformLat(lng - 105.0, lat - 35.0);
+    double dLng = transformLng(lng - 105.0, lat - 35.0);
+    double radLat = lat / 180.0 * PI;
+    double magic = Math.sin(radLat);
+    magic = 1 - EE * magic * magic;
+    double sqrtMagic = Math.sqrt(magic);
+    dLat = (dLat * 180.0) / ((AXIS * (1 - EE)) / (magic * sqrtMagic) * PI);
+    dLng = (dLng * 180.0) / (AXIS / sqrtMagic * Math.cos(radLat) * PI);
+    return new double[] {dLat, dLng};
+  }
+
+  private static double transformLat(double x, double y) {
+    double ret =
+        -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+    ret += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+    ret += (20.0 * Math.sin(y * PI) + 40.0 * Math.sin(y / 3.0 * PI)) * 2.0 / 3.0;
+    ret += (160.0 * Math.sin(y / 12.0 * PI) + 320 * Math.sin(y * PI / 30.0)) * 2.0 / 3.0;
+    return ret;
+  }
+
+  private static double transformLng(double x, double y) {
+    double ret =
+        300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+    ret += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+    ret += (20.0 * Math.sin(x * PI) + 40.0 * Math.sin(x / 3.0 * PI)) * 2.0 / 3.0;
+    ret += (150.0 * Math.sin(x / 12.0 * PI) + 300.0 * Math.sin(x / 30.0 * PI)) * 2.0 / 3.0;
+    return ret;
+  }
+
+  /**
+   * 把不同来源坐标统一成 WGS84。返回 {wgsLat, wgsLng}。
+   * 传入的 crs 只接受 WGS84 / GCJ02 / BD09 三种，其他值直接报错，避免悄悄混用坐标系。
+   */
+  static double[] toWgs84(String crs, double lat, double lng) {
+    String c = crs == null ? "WGS84" : crs.trim().toUpperCase();
+    if ("WGS84".equals(c)) {
+      return new double[] {lat, lng};
+    }
+    if ("GCJ02".equals(c) || "GCJ-02".equals(c)) {
+      return gcj02ToWgs84(lat, lng);
+    }
+    if ("BD09".equals(c) || "BD-09".equals(c)) {
+      double[] g = bd09ToGcj02(lat, lng);
+      return gcj02ToWgs84(g[0], g[1]);
+    }
+    throw bad("坐标系只支持 WGS84 / GCJ02 / BD09");
+  }
+
+  /**
    * 提交点位采集（GPS 采集的入口）。
    *
-   * 任务书把位置来源分三种：GPS（设备定位）/ MANUAL（手工补位）/ DEMO（教学模拟）。
+   * 任务书把位置来源分四种：GPS（设备定位）/ MAP（地图选点）/ MANUAL（手工输入）/ DEMO（测试模拟）。
    * 只有 GPS 来源且距离、精度都在半径内，才算「定位通过」；否则进「定位例外」等带队人核验。
-   * 手工补位和教学坐标必须写明原因——不能把补位当成实测数据。
+   * 地图选点、手工补位和教学坐标必须写明原因——不能把补位当成实测数据。
    *
-   * 队员重新采集（换照片）时，旧证据要先归档进 visit_archive 再替换当前版本，
-   * 这是任务书「不得覆盖历史证据」的要求，见方法中部那段归档逻辑。
+   * 证据版本管理：队员重新采集（换照片/改观察记录）时，旧证据先归档进 visit_archive 与
+   * visit_photo_archive，再替换当前版本，历史版本仍可通过详情页/核验查看。
+   *
+   * 观察记录（任务书 7(6)）：日期、生境、数量、行为、暂定物种、是否待鉴定随本次采集保存；
+   * 物种不确定可勾「待鉴定」，不强迫填物种。一次采集可上传多张图片和一个音频。
    */
   @PostMapping("/tasks/{id}/points/{point}/visit")
   @Transactional
@@ -1077,125 +2454,342 @@ public class FieldApi {
       @PathVariable String id,
       @PathVariable String point,
       @RequestParam String source,
-      @RequestParam double lat,
-      @RequestParam double lng,
+      @RequestParam(required = false) Double lat,
+      @RequestParam(required = false) Double lng,
       @RequestParam(required = false) Double accuracy,
-      @RequestParam String note,
+      @RequestParam(required = false, defaultValue = "") String note,
+      @RequestParam(required = false, defaultValue = "WGS84") String crs,
+      @RequestParam(required = false, defaultValue = "") String locatedAt,
+      @RequestParam(required = false, defaultValue = "") String fixReason,
       @RequestParam(required = false) MultipartFile file,
-      @RequestParam(required = false) String sample) {
+      @RequestParam(required = false) MultipartFile[] files,
+      @RequestParam(required = false) MultipartFile audio,
+      @RequestParam(required = false) String sample,
+      @RequestParam(required = false, defaultValue = "") String obsDate,
+      @RequestParam(required = false, defaultValue = "") String obsHabitat,
+      @RequestParam(required = false) Integer obsQuantity,
+      @RequestParam(required = false, defaultValue = "") String obsBehavior,
+      @RequestParam(required = false, defaultValue = "") String obsSpecies,
+      @RequestParam(required = false, defaultValue = "false") boolean obsPending) {
     Accounts.Actor a = require(r, "RANGER");
     Map<String, Object> t = task(id, a, true);
     if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
-      throw conflict("请先接单开始走查");
+      throw conflict("请先接收任务并开始执行");
     }
-    if (!Set.of("GPS", "MANUAL", "DEMO").contains(source)) {
+    if (!Set.of("GPS", "MAP", "MANUAL", "DEMO").contains(source)) {
       throw bad("未知的位置来源");
     }
-    coord(lat, -90, 90);
-    coord(lng, -180, 180);
+    // 经纬度：GPS 由设备定位上报，MAP/MANUAL/DEMO 由地图或手填；都允许为空时取计划点坐标（地图选点场景由前端传）
+    double inputLat = lat == null ? 0 : coord(lat, -90, 90);
+    double inputLng = lng == null ? 0 : coord(lng, -180, 180);
+    if (lat == null || lng == null) {
+      throw bad("请填写有效坐标或定位精度");
+    }
     if ("GPS".equals(source) && (accuracy == null || accuracy <= 0 || !Double.isFinite(accuracy))) {
       throw bad("设备定位须附有效精度");
     }
+    // 坐标系：先校验再换算，原始值进 raw_lat/raw_lng，WGS84 值进 lat/lng
+    double[] wgs = toWgs84(crs, inputLat, inputLng);
+    double finalLat = wgs[0];
+    double finalLng = wgs[1];
     List<Map<String, Object>> pp = db.queryForList("select * from field_point where id=? and task_id=?", point, id);
     if (pp.isEmpty()) {
       throw missing();
     }
     Map<String, Object> p = pp.get(0);
-    String why = required(note, 500, "请填写观察说明，人工或教学补位须注明原因");
-    PhotoService.Photo photo = photos.read(file, sample);
+    String why = text(note, 500);
+    // 非 GPS 来源必须写原因：人工补位、地图选点、教学模拟都不是实测，必须说明
+    String reason = text(fixReason, 300);
+    if (!"GPS".equals(source) && reason.isBlank()) {
+      throw bad("非 GPS 来源（地图选点/手工输入/测试模拟）须填写补位原因");
+    }
+    if (why.isBlank()) {
+      why = reason.isBlank() ? "现场采集" : reason;
+    }
+    // 收集本次上传的图片：[0]=file 兼容旧页面，files=多张
+    List<PhotoService.Photo> pics = new ArrayList<>();
+    if (files != null) {
+      for (MultipartFile f : files) {
+        if (f != null && !f.isEmpty()) {
+          pics.add(photos.read(f, sample));
+        }
+      }
+    }
+    if (file != null && !file.isEmpty()) {
+      pics.add(photos.read(file, sample));
+    }
+    if (pics.isEmpty()) {
+      throw bad("请至少上传 1 张现场照片");
+    }
+    if (pics.size() > 5) {
+      throw bad("一次采集最多上传 5 张照片");
+    }
+    // 音频（任务书 7(6)：拍照、选图或上传音频）：可选，限 mp3/wav/m4a/ogg，10MB
+    byte[] audioBytes = null;
+    String audioMime = null;
+    if (audio != null && !audio.isEmpty()) {
+      if (audio.getSize() > 10 * 1024 * 1024L) {
+        throw bad("音频超过 10 MB");
+      }
+      String fn = audio.getOriginalFilename() == null ? "" : audio.getOriginalFilename().toLowerCase();
+      String mime = audio.getContentType() == null ? "" : audio.getContentType().toLowerCase();
+      if (fn.endsWith(".mp3") || mime.contains("mpeg")) {
+        audioMime = "audio/mpeg";
+      } else if (fn.endsWith(".wav") || mime.contains("wav")) {
+        audioMime = "audio/wav";
+      } else if (fn.endsWith(".m4a") || fn.endsWith(".mp4") || mime.contains("mp4")) {
+        audioMime = "audio/mp4";
+      } else if (fn.endsWith(".ogg") || mime.contains("ogg")) {
+        audioMime = "audio/ogg";
+      } else {
+        throw bad("音频仅支持 mp3 / wav / m4a / ogg");
+      }
+      try {
+        audioBytes = audio.getBytes();
+      } catch (java.io.IOException e) {
+        throw bad("音频无法读取");
+      }
+    }
+    // 观察记录：日期默认今天，生境、数量、行为、暂定物种、待鉴定。
+    // 任务是「地面走查汇报」，老接口/回归脚本只传 source/lat/lng/accuracy/note 时也允许；
+    // 只有用户实际填了生境/数量/行为/观察日期等记录字段时，才要求「暂定物种」或「待鉴定」二选一。
+    boolean obsGiven =
+        !obsDate.isBlank() || !obsHabitat.isBlank() || obsQuantity != null
+            || !obsBehavior.isBlank();
+    String od = text(obsDate, 20);
+    if (od.isBlank()) {
+      od = LocalDate.now().toString();
+    } else if (!od.matches("\\d{4}-\\d{2}-\\d{2}")) {
+      throw bad("观察日期格式应为 yyyy-MM-dd");
+    }
+    int oq = obsQuantity == null ? 0 : obsQuantity;
+    if (oq < 0 || oq > 100000) {
+      throw bad("观察数量需为 0–100000 的整数");
+    }
+    String oh = text(obsHabitat, 100);
+    String ob = text(obsBehavior, 200);
+    String os = text(obsSpecies, 100);
+    if (obsPending) {
+      os = "";
+    } else if (os.isBlank() && obsGiven) {
+      throw bad("请填写暂定物种，或勾选「待鉴定」");
+    }
+    // 观察日期不能早于 2000 年、晚于今天后一天（简单防误填）
+    try {
+      LocalDate ld = LocalDate.parse(od);
+      if (ld.isBefore(LocalDate.of(2000, 1, 1)) || ld.isAfter(LocalDate.now().plusDays(1))) {
+        throw bad("观察日期不合理，请检查");
+      }
+    } catch (java.time.format.DateTimeParseException e) {
+      throw bad("观察日期格式应为 yyyy-MM-dd");
+    }
     double planLat = ((Number) p.get("lat")).doubleValue();
     double planLng = ((Number) p.get("lng")).doubleValue();
-    double dist = meters(lat, lng, planLat, planLng);
+    double dist = meters(finalLat, finalLng, planLat, planLng);
     int radius = ((Number) p.get("radius")).intValue();
     // ---- 核验规则：四个条件同时满足才算「定位通过」----
-    // 条件 1：来源必须是 GPS
-    //          MANUAL（手工补位）和 DEMO（教学模拟）一律不算通过
-    // 条件 2：没用样图替身（sample == null）
-    //          防止拿一张内置图片冒充现场拍的照片。
+    // 条件 1：来源必须是 GPS（MAP/MANUAL/DEMO 一律不算自动通过）
+    // 条件 2：没用样图替身（sample == null），防止拿内置图片冒充现场照片
     // 条件 3：实测距离 ≤ 到达半径
-    // 条件 4：设备定位精度 ≤ 到达半径
-    //          这条容易被忽略：距离是对的但精度很差（比如 accuracy=500 米），
-    //          说明这个坐标本身就不可信，同样不能算通过。
+    // 条件 4：设备定位精度 ≤ 到达半径（距离对但精度差也不能算通过）
     // 只要有一条不满足，就进 EXCEPTION，交给带队人人工核验。
-    boolean good = source.equals("GPS") && sample == null && dist <= radius && accuracy <= radius;
+    boolean good =
+        source.equals("GPS") && sample == null && accuracy != null && dist <= radius && accuracy <= radius;
     String outcome = good ? "VERIFIED" : "EXCEPTION";
     String visitId = UUID.randomUUID().toString();
+    // 任务计划版本快照：执行时引用当前任务 plan_version / area_version
+    int planVersion = ((Number) t.get("plan_version")).intValue();
+    String located =
+        text(locatedAt, 30).isBlank()
+            ? LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+            : text(locatedAt, 30);
 
     // ---- 证据版本管理（任务书要求：不得覆盖历史证据）----
-    // 队员重新采集时，不能直接 update 掉原来那条记录。
-    // 做法是：先把旧记录整体复制进 visit_archive 归档表，
-    // 再删掉 field_visit 里的当前记录，最后插入新记录。
-    // 这样 field_visit 永远只有最新版本，visit_archive 里保留全部历史版本，
-    // 带队人核验时可以翻看历史照片。
+    // 先把旧记录与旧照片整体归档，再删掉当前记录，最后插入新记录。
     List<Map<String, Object>> prev = db.queryForList("select id from field_visit where point_id=?", point);
     if (!prev.isEmpty()) {
+      // 用显式列名 INSERT，不能 select *：旧库升级时追加列会让两张表列顺序不一致。
       db.update(
-          "insert into visit_archive select v.*,current_timestamp from field_visit v where"
-              + " v.point_id=?",
+          "insert into visit_archive(id,point_id,worker_id,lat,lng,accuracy_m,source_type,"
+              + " distance_m,result_code,note,image_data,check_note,captured_at,crs,located_at,"
+              + " raw_lat,raw_lng,fix_reason,obs_date,obs_habitat,obs_quantity,obs_behavior,"
+              + " obs_species,obs_pending,plan_version,archived_at)"
+              + " select v.id,v.point_id,v.worker_id,v.lat,v.lng,v.accuracy_m,v.source_type,"
+              + " v.distance_m,v.result_code,v.note,v.image_data,v.check_note,v.captured_at,v.crs,"
+              + " v.located_at,v.raw_lat,v.raw_lng,v.fix_reason,v.obs_date,v.obs_habitat,"
+              + " v.obs_quantity,v.obs_behavior,v.obs_species,v.obs_pending,v.plan_version,"
+              + " current_timestamp from field_visit v where v.point_id=?",
+          point);
+      // 归档旧照片：优先子表；没有子表行的旧数据把 image_data 当作一张归档
+      db.update(
+          "insert into visit_photo_archive(visit_id,ord,image_data,mime)"
+              + " select ph.visit_id,ph.ord,ph.image_data,ph.mime from field_visit_photo ph"
+              + " join field_visit v on v.id=ph.visit_id where v.point_id=?",
+          point);
+      db.update(
+          "insert into visit_photo_archive(visit_id,ord,image_data,mime)"
+              + " select v.id,1,v.image_data,'image/jpeg' from field_visit v"
+              + " where v.point_id=? and not exists (select 1 from field_visit_photo ph"
+              + " where ph.visit_id=v.id)",
+          point);
+      db.update(
+          "delete from field_visit_photo where visit_id in (select id from field_visit where point_id=?)",
           point);
       db.update("delete from field_visit where point_id=?", point);
     }
+    // image_data 保留首张以兼容旧接口/旧导出；其余在子表
     db.update(
-        "insert into"
-            + " field_visit(id,point_id,worker_id,lat,lng,accuracy_m,source_type,distance_m,result_code,note,image_data)"
-            + " values(?,?,?,?,?,?,?,?,?,?,?)",
+        "insert into field_visit(id,point_id,worker_id,lat,lng,accuracy_m,source_type,distance_m,"
+            + " result_code,note,image_data,crs,located_at,raw_lat,raw_lng,fix_reason,obs_date,"
+            + " obs_habitat,obs_quantity,obs_behavior,obs_species,obs_pending,plan_version)"
+            + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         visitId,
         point,
         a.getId(),
-        lat,
-        lng,
+        finalLat,
+        finalLng,
         source.equals("GPS") ? accuracy : null,
         source,
         Math.round(dist * 10) / 10.0,
         outcome,
         why,
-        photo.getJpeg());
-    event(id, a, "提交点位", p.get("label") + " · " + source + " · " + (good ? "定位通过" : "等待带队人核验"));
+        pics.get(0).getJpeg(),
+        crs == null || crs.isBlank() ? "WGS84" : crs.trim().toUpperCase(),
+        located,
+        inputLat,
+        inputLng,
+        reason,
+        java.sql.Date.valueOf(od),
+        oh,
+        oq,
+        ob,
+        os,
+        obsPending,
+        planVersion);
+    int ord = 0;
+    for (PhotoService.Photo pic : pics) {
+      db.update(
+          "insert into field_visit_photo(id,visit_id,ord,image_data,mime) values(?,?,?,?,?)",
+          UUID.randomUUID().toString(),
+          visitId,
+          ++ord,
+          pic.getJpeg(),
+          pic.getMime() == null ? "image/jpeg" : pic.getMime());
+    }
+    if (audioBytes != null) {
+      db.update(
+          "insert into field_visit_photo(id,visit_id,ord,image_data,mime) values(?,?,?,?,?)",
+          UUID.randomUUID().toString(),
+          visitId,
+          ++ord,
+          audioBytes,
+          audioMime);
+    }
+    event(
+        id,
+        a,
+        "提交点位",
+        p.get("label") + " · " + source + " · " + (good ? "定位通过" : "等待带队人核验")
+            + " · " + pics.size() + " 张照片" + (audioBytes != null ? " + 1 段音频" : ""));
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("result", outcome);
     out.put("distance", dist);
+    // 刚提交的这次采集共有多少张图片：从子表按 visitId 重新数，不能再用提交前查到的 p
+    // （p 是旧点位行，里面没有照片数；重采时它的数还是旧版本的，会算错）
+    Integer photoCount =
+        db.queryForObject(
+            "select count(*) from field_visit_photo where visit_id=? and mime like 'image/%'",
+            Integer.class,
+            visitId);
+    out.put("photo_count", photoCount == null ? pics.size() : photoCount);
+    out.put("photos", pics);
+    out.put("visitId", visitId);
     return out;
   }
 
-  /** 点位照片（当前版本或指定归档版本）。 */
+  /** 点位照片（按 visit 与序号取当前/历史版本，照片与音频统一从子表读）。 */
   @GetMapping("/tasks/{id}/points/{point}/photo")
   public ResponseEntity<byte[]> photo(
       HttpServletRequest r,
       @PathVariable String id,
       @PathVariable String point,
-      @RequestParam(defaultValue = "") String visit) {
+      @RequestParam(defaultValue = "") String visit,
+      @RequestParam(defaultValue = "1") int ord,
+      @RequestParam(defaultValue = "") String archived) {
     task(id, member(r), false);
-    // 为什么用 UNION 查两张表：点位照片有两个来源——
-    //   field_visit   当前最新版本
-    //   visit_archive 队员换过照片后归档的历史版本
-    // 页面点历史照片时带 ?visit=旧记录id，这时要能查到归档表里的版本。
-    // visit 为空表示看当前照片：第一段 ?='' or v.id=? 恒真，直接取 field_visit；
-    // 第二段要求 v.id=? 且 visit 为空，永远不匹配，所以不会重复取。
-    // visit 有值表示看指定版本：两段各按 v.id 精确匹配。
-    String sql =
-        "select v.image_data from field_visit v join field_point p on p.id=v.point_id"
-            + " where p.task_id=? and p.id=? and (?='' or v.id=?)"
-            + " union all"
-            + " select v.image_data from visit_archive v join field_point p on p.id=v.point_id"
-            + " where p.task_id=? and p.id=? and v.id=?";
-    List<byte[]> images =
-        db.query(
-            sql,
-            (rs, n) -> rs.getBytes(1),
-            id,
-            point,
-            visit,
-            visit,
-            id,
-            point,
-            visit);
-    if (images.isEmpty()) {
+    byte[] data = null;
+    String mime = "image/jpeg";
+    if (!"1".equals(archived)) {
+      // 当前版本：先查子表；没有子表行的旧数据回退 image_data
+      List<Map<String, Object>> rows =
+          db.queryForList(
+              "select ph.image_data,ph.mime from field_visit_photo ph join field_visit v"
+                  + " on v.id=ph.visit_id join field_point p on p.id=v.point_id"
+                  + " where p.task_id=? and p.id=? and (?='' or v.id=?) and ph.ord=?",
+              id,
+              point,
+              visit,
+              visit,
+              ord);
+      if (!rows.isEmpty()) {
+        data = (byte[]) rows.get(0).get("image_data");
+        Object m = rows.get(0).get("mime");
+        if (m != null && !String.valueOf(m).isBlank()) {
+          mime = String.valueOf(m);
+        }
+      } else {
+        List<byte[]> legacy =
+            db.query(
+                "select v.image_data from field_visit v join field_point p on p.id=v.point_id"
+                    + " where p.task_id=? and p.id=? and (?='' or v.id=?) and v.image_data is not null",
+                (rs, n) -> rs.getBytes(1),
+                id,
+                point,
+                visit,
+                visit);
+        if (!legacy.isEmpty()) {
+          data = legacy.get(0);
+        }
+      }
+    } else {
+      // 历史版本：查 visit_photo_archive；旧归档没有子表数据时回退 visit_archive.image_data
+      List<Map<String, Object>> rows =
+          db.queryForList(
+              "select ph.image_data,ph.mime from visit_photo_archive ph"
+                  + " join visit_archive va on va.id=ph.visit_id"
+                  + " join field_point p on p.id=va.point_id"
+                  + " where p.task_id=? and p.id=? and va.id=? and ph.ord=?",
+              id,
+              point,
+              visit,
+              ord);
+      if (!rows.isEmpty()) {
+        data = (byte[]) rows.get(0).get("image_data");
+        Object m = rows.get(0).get("mime");
+        if (m != null && !String.valueOf(m).isBlank()) {
+          mime = String.valueOf(m);
+        }
+      } else {
+        List<byte[]> legacy =
+            db.query(
+                "select v.image_data from visit_archive v join field_point p on p.id=v.point_id"
+                    + " where p.task_id=? and p.id=? and v.id=? and v.image_data is not null",
+                (rs, n) -> rs.getBytes(1),
+                id,
+                point,
+                visit);
+        if (!legacy.isEmpty()) {
+          data = legacy.get(0);
+        }
+      }
+    }
+    if (data == null) {
       throw missing();
     }
     return ResponseEntity.ok()
-        .contentType(MediaType.IMAGE_JPEG)
+        .contentType(MediaType.parseMediaType(mime))
         .cacheControl(CacheControl.noStore())
-        .body(images.get(0));
+        .body(data);
   }
 
   /**
@@ -1234,7 +2828,24 @@ public class FieldApi {
     if (n != 1) {
       throw conflict("点位材料已更新或已处理，请刷新后重新核对照片");
     }
-    event(id, a, "例外核验", why);
+    // 人工补位/越界/跳点等异常证据（任务书 7(6)）：核验通过时要把原因写进事件链，
+    // 并保留原始坐标与修正值，后续导出与统计才能说明「这是人工放行的例外」。
+    Map<String, Object> vrow =
+        db.queryForMap(
+            "select v.source_type,v.fix_reason,v.note,v.raw_lat,v.raw_lng,v.lat,v.lng"
+                + " from field_visit v join field_point p on p.id=v.point_id"
+                + " where v.point_id=? and p.task_id=?",
+            point,
+            id);
+    event(
+        id,
+        a,
+        "例外核验",
+        why + "（来源 " + vrow.get("source_type") + "，补位原因："
+            + (vrow.get("fix_reason") == null || String.valueOf(vrow.get("fix_reason")).isBlank()
+                ? "无"
+                : vrow.get("fix_reason"))
+            + "）");
     return Map.of("ok", true);
   }
 
@@ -1340,10 +2951,81 @@ public class FieldApi {
     }
     // 意见必填：通过时写评语，退回时写补正要求。没有意见的验收无法追溯。
     String note = required(b.get("note"), 400, "请填写验收意见");
+    // 验收完整性复核（任务书 7(8)）：通过前必须逐点核对，缺必到点/未核验例外/材料不足不得通过。
+    if ("DONE".equals(result)) {
+      checkAcceptanceComplete(id);
+    }
     db.update("update field_task set state_code=? where id=?", result, id);
+    // 验收记录（任务书 7(8)/(9)）：通过/退回都落库，保存计划快照与当前执行摘要，
+    // 通过后成果归档、后续修订另建版本；退回时保留原提交历史（visit_archive）。
+    String snapshot = buildAcceptanceSnapshot(id);
+    db.update(
+        "insert into field_acceptance(id,task_id,reviewer_id,result,note,snapshot_json)"
+            + " values(?,?,?,?,?,?)",
+        UUID.randomUUID().toString(),
+        id,
+        a.getId(),
+        result,
+        note,
+        snapshot);
     // 事件动作名跟着结论变（验收通过 / 退回补正），审计链一眼看出这次做了什么。
     event(id, a, result.equals("DONE") ? "验收通过" : "退回补正", note);
     return Map.of("ok", true);
+  }
+
+  /**
+   * 验收前完整性复核：必到点已采集、定位已通过、照片数达标，否则抛冲突并说明哪一点缺什么。
+   * 与队员送验 check 是同一套口径（points() 的 photo_count），避免「页面显示达标、验收说不足」。
+   */
+  private void checkAcceptanceComplete(String taskId) {
+    for (Map<String, Object> p : points(taskId)) {
+      boolean must = Accounts.truthy(p.get("must_visit"));
+      boolean has = p.get("visit_id") != null;
+      if (must && !has) {
+        throw conflict("必到点「" + p.get("label") + "」尚无执行记录，不能通过验收");
+      }
+      if (has) {
+        String r = String.valueOf(p.get("result_code"));
+        if (!Set.of("VERIFIED", "APPROVED").contains(r)) {
+          throw conflict("点位「" + p.get("label") + "」的定位例外尚未核验，不能通过验收");
+        }
+        int need = ((Number) p.get("min_photos")).intValue();
+        int have = ((Number) p.get("photo_count")).intValue();
+        if (have < need) {
+          throw conflict("点位「" + p.get("label") + "」要求至少 " + need + " 张照片，目前 " + have + " 张");
+        }
+      }
+    }
+  }
+
+  /** 生成验收快照 JSON：任务计划字段、边界版本、各点计划/实测/来源/原始与修正坐标/照片数/观察记录。 */
+  private String buildAcceptanceSnapshot(String taskId) {
+    try {
+      Map<String, Object> snap = new LinkedHashMap<>();
+      Map<String, Object> t =
+          db.queryForMap(
+              "select id,title,task_no,area_id,sub_area_id,project_id,target_species,exec_scope,"
+                  + " plan_version,area_version,boundary_snapshot,state_code from field_task where id=?",
+              taskId);
+      snap.put("task", t);
+      snap.put(
+          "points",
+          db.queryForList(
+              "select p.id,p.ord,p.label,p.lat,p.lng,p.radius,p.must_visit,p.min_photos,p.note,"
+                  + " v.source_type,v.crs,v.lat as actual_lat,v.lng as actual_lng,"
+                  + " v.raw_lat,v.raw_lng,v.accuracy_m,v.distance_m,v.result_code,v.fix_reason,"
+                  + " v.obs_date,v.obs_habitat,v.obs_quantity,v.obs_behavior,v.obs_species,"
+                  + " v.obs_pending,v.plan_version as visit_plan_version,"
+                  + " (select count(*) from field_visit_photo ph where ph.visit_id=v.id"
+                  + "   and ph.mime like 'image/%') as photos"
+                  + " from field_point p left join field_visit v on v.point_id=p.id"
+                  + " where p.task_id=? order by p.ord",
+              taskId));
+      snap.put("generatedAt", LocalDateTime.now().toString());
+      return json.writeValueAsString(snap);
+    } catch (Exception e) {
+      throw bad("验收快照生成失败");
+    }
   }
 
   /** 带队人取消任务：只允许取消还未开始执行的任务，记录原因（任务书 7(5)）。 */
@@ -1354,18 +3036,19 @@ public class FieldApi {
       HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
     Map<String, Object> t = task(id, a, true);
-    // 已开始执行（ACTIVE）就不能取消——野外已经跑了一半的工作不能一删了之，
-    // 只能走「归档」保留痕迹。ASSIGNED（还没接）和 REJECTED（被拒收）才可以取消。
-    if (!Set.of("ASSIGNED", "REJECTED").contains(t.get("state_code"))) {
+    // 未执行任务可按权限取消（任务书 7(5)）：DRAFT/ASSIGNED/PENDING_START/REJECTED 可取消；
+    // 已开始执行（ACTIVE）不能取消——野外已经跑了一半的工作只能走「归档」保留痕迹。
+    if (!Set.of("DRAFT", "ASSIGNED", "PENDING_START", "REJECTED").contains(t.get("state_code"))) {
       throw conflict("任务已开始执行，只能归档不能取消");
     }
-    db.update("update field_task set state_code='CANCELLED' where id=?", id);
+    db.update("update field_task set state_code='CANCELLED',worker_id=? where id=?",
+        t.get("worker_id"), id);
     // 取消原因必填，写进事件链，方便后面复盘。
     event(id, a, "取消任务", required(b.get("note"), 400, "请填写取消原因"));
     return Map.of("ok", true);
   }
 
-  /** 队员拒收任务：接单前可以拒绝，记录原因，由带队人重新分派（任务书 7(5)）。 */
+  /** 队员拒收任务：待接收时可以拒绝，记录原因，由带队人重新分派（任务书 7(5)）。 */
   @PostMapping("/tasks/{id}/reject")
   @Transactional
   @Audited("拒收任务")
@@ -1381,7 +3064,7 @@ public class FieldApi {
     return Map.of("ok", true);
   }
 
-  /** 带队人重新分派：拒收的任务可以换一名队员再分派。 */
+  /** 带队人重新分派：拒收的任务可以换一名有效队员再分派；同时允许改派待接收任务。 */
   @PostMapping("/tasks/{id}/reassign")
   @Transactional
   @Audited("重新分派任务")
@@ -1389,18 +3072,20 @@ public class FieldApi {
       HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
     Map<String, Object> t = task(id, a, true);
-    if (!"REJECTED".equals(t.get("state_code"))) {
-      throw conflict("只有被拒收的任务需要重新分派");
+    if (!Set.of("REJECTED", "ASSIGNED").contains(t.get("state_code"))) {
+      throw conflict("只有被拒收或待接收的任务可以重新分派");
     }
     String worker = required(b.get("workerId"), 50, "请选择执行队员");
+    // 过滤停用/删除账号：否则会把任务派给已禁用或已逻辑删除的队员
     int n =
         db.queryForObject(
-            "select count(*) from account where id=? and role_code='RANGER' and org_code=?",
+            "select count(*) from account where id=? and role_code='RANGER' and org_code=?"
+                + " and disabled=false and deleted=false",
             Integer.class,
             worker,
             t.get("org_code"));
     if (n != 1) {
-      throw bad("队员不属于本单位");
+      throw bad("队员不属于本单位或已停用");
     }
     db.update(
         "update field_task set state_code='ASSIGNED',worker_id=? where id=?", worker, id);
@@ -1427,11 +3112,30 @@ public class FieldApi {
     if (!"DRONE".equals(t.get("task_mode"))) {
       throw bad("只有无人机巡查任务可以记录架次");
     }
-    // 必须先接单（ACTIVE）才能记架次；已退回（RETURNED）的也允许补记，
+    // 必须先接收并开始任务（ACTIVE）才能记架次；已退回（RETURNED）的也允许补记，
     // 因为退回可能就是要队员补一条架次记录。
     if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
-      throw Accounts.conflict("请先接单开始任务");
+      throw Accounts.conflict("请先接收并开始任务");
     }
+    // 架次起止时间校验：任务书 7(7) 要求记录开始与结束时间，HH:mm 格式且结束不能早于开始
+    String st = text(start, 10);
+    String en = text(end, 10);
+    if (st.isBlank() || en.isBlank()) {
+      throw bad("请填写架次开始与结束时间");
+    }
+    if (!st.matches("\\d{2}:\\d{2}") || !en.matches("\\d{2}:\\d{2}")) {
+      throw bad("架次时间格式应为 HH:mm");
+    }
+    if (en.compareTo(st) < 0) {
+      throw bad("结束时间不能早于开始时间");
+    }
+    String flightNote = text(note, 400);
+    // 架次编号：任务内顺序号，形如 F-01，便于报告引用
+    Integer seqRow =
+        db.queryForObject(
+            "select count(*) from drone_flight where task_id=?", Integer.class, id);
+    int seq = (seqRow == null ? 0 : seqRow) + 1;
+    String flightNo = String.format("F-%02d", seq);
     // 影像是可选的：没上传就存 null，页面上显示「无影像」。
     byte[] image = null;
     if (file != null && !file.isEmpty()) {
@@ -1451,11 +3155,11 @@ public class FieldApi {
         UUID.randomUUID().toString(),
         id,
         a.getId(),
-        text(start, 30),
-        text(end, 30),
-        text(note, 400),
+        flightNo + " " + st,
+        flightNo + " " + en,
+        flightNote.isBlank() ? "架次 " + flightNo : flightNote,
         image);
-    event(id, a, "记录架次", "架次 " + start + " 至 " + end);
+    event(id, a, "记录架次", "架次 " + flightNo + " " + st + " 至 " + en);
     return Map.of("ok", true);
   }
 
@@ -1533,7 +3237,9 @@ public class FieldApi {
     // 每行以 \r\n 结尾（CRLF），是 Excel 认的换行风格。
     StringBuilder csv =
         new StringBuilder(
-            "\uFEFF计划点,计划纬度,计划经度,实测纬度,实测经度,坐标系,来源,精度米,距离米,核验结果,观察说明,核验意见\r\n");
+            "\uFEFF计划点,计划纬度,计划经度,实测纬度,实测经度,原始纬度,原始经度,坐标系,来源,"
+                + "精度米,距离米,核验结果,观察说明,补位原因,观察日期,观察生境,数量,行为说明,"
+                + "暂定物种,待鉴定,照片数,音频数,核验意见\r\n");
     // 每行 = 一个计划点。keys 数组的顺序就是表头列的顺序，改动时两处要一起改。
     for (Map<String, Object> p : points(id)) {
       List<String> values = new ArrayList<>();
@@ -1543,18 +3249,29 @@ public class FieldApi {
         "lng",
         "actual_lat",
         "actual_lng",
+        "raw_lat",
+        "raw_lng",
         "crs",
         "source_type",
         "accuracy_m",
         "distance_m",
         "result_code",
         "note",
+        "fix_reason",
+        "obs_date",
+        "obs_habitat",
+        "obs_quantity",
+        "obs_behavior",
+        "obs_species",
+        "obs_pending",
+        "photo_count",
+        "audio_count",
         "check_note"
       };
       for (String key : keys) {
-        // crs 不是数据库字段，常量填 WGS84（GPS 坐标系的正式名称）；
+        // 坐标系列直接取采集记录里的 crs（入库前已经把原始坐标换算成 WGS84，原始值另列）；
         // 其余字段从点位记录里取，null 由 cell() 转成空串。
-        values.add(cell(key.equals("crs") ? "WGS84" : p.get(key)));
+        values.add(cell(p.get(key)));
       }
       csv.append(String.join(",", values)).append("\r\n");
     }
@@ -1562,6 +3279,380 @@ public class FieldApi {
     // filename 是下载后的文件名；Content-Type 声明 UTF-8，这样浏览器另存也不乱码。
     return ResponseEntity.ok()
         .header("Content-Disposition", "attachment; filename=field-report.csv")
+        .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+        .body(csv.toString().getBytes(StandardCharsets.UTF_8));
+  }
+
+  // ==================== 六维统计与多类型导出（任务书 7(8)） ====================
+
+  /**
+   * 统计筛选条件：areaId 作业区、subAreaId 分区、mode 执行方式、from/to 日期区间、
+   * workerId 执行人、species 目标物种。所有条件都用于任务可见范围过滤，保证统计与列表同口径。
+   */
+  private List<Object> visibilityArgs(Accounts.Actor a) {
+    List<Object> args = new ArrayList<>();
+    if (!a.getRole().equals("ADMIN")) {
+      args.add(a.getOrg());
+      if (!supervises(a)) {
+        args.add(a.getId());
+      }
+    }
+    return args;
+  }
+
+  private String visibilitySql(Accounts.Actor a) {
+    if (a.getRole().equals("ADMIN")) {
+      return "1=1";
+    }
+    if (supervises(a)) {
+      return "t.org_code=?";
+    }
+    return "t.org_code=? and t.worker_id=?";
+  }
+
+  /** 按筛选条件拼出任务 where 子句与参数（统计和导出共用）。 */
+  private String reportWhere(Accounts.Actor a, Map<String, Object> filters, List<Object> args) {
+    StringBuilder w = new StringBuilder("t.deleted=false and " + visibilitySql(a));
+    // 不可见（队员只能看自己的任务）时，参数按 where 中 ? 的出现顺序追加；
+    // 队员多一个 worker_id 条件，见 visibilityArgs。
+    args.addAll(visibilityArgs(a));
+    String areaId = text(filters.get("areaId"), 50);
+    if (!areaId.isBlank()) {
+      w.append(" and t.area_id=?");
+      args.add(areaId);
+    }
+    String subAreaId = text(filters.get("subAreaId"), 50);
+    if (!subAreaId.isBlank()) {
+      w.append(" and t.sub_area_id=?");
+      args.add(subAreaId);
+    }
+    String mode = text(filters.get("mode"), 10);
+    if (Set.of("GROUND", "DRONE").contains(mode)) {
+      w.append(" and t.task_mode=?");
+      args.add(mode);
+    }
+    String workerId = text(filters.get("workerId"), 50);
+    if (!workerId.isBlank()) {
+      w.append(" and t.worker_id=?");
+      args.add(workerId);
+    }
+    String species = text(filters.get("species"), 40);
+    if (!species.isBlank()) {
+      w.append(" and t.target_species=?");
+      args.add(species);
+    }
+    String from = text(filters.get("from"), 20);
+    if (from.matches("\\d{4}-\\d{2}-\\d{2}")) {
+      w.append(" and t.start_date>=?");
+      args.add(java.sql.Date.valueOf(from));
+    }
+    String to = text(filters.get("to"), 20);
+    if (to.matches("\\d{4}-\\d{2}-\\d{2}")) {
+      w.append(" and t.start_date<=?");
+      args.add(java.sql.Date.valueOf(to));
+    }
+    return w.toString();
+  }
+
+  /**
+   * 六维统计（任务书 7(8)）：按作业区、分区、执行方式、日期、人员、物种汇总。
+   * 返回 summary 汇总 + 六个维度数组 + 筛选项（作业区/分区/队员/物种下拉用）。
+   * 口径说明：任务数按任务分组去重计；点位数按 field_point 计；采集数按当前 field_visit 计；
+   * 照片数只计 image/* 子表与归档；避免任务在多个维度重复相加（每个维度独立统计）。
+   */
+  @GetMapping("/report")
+  public Map<String, Object> report(
+      HttpServletRequest r,
+      @RequestParam(defaultValue = "") String areaId,
+      @RequestParam(defaultValue = "") String subAreaId,
+      @RequestParam(defaultValue = "") String mode,
+      @RequestParam(defaultValue = "") String from,
+      @RequestParam(defaultValue = "") String to,
+      @RequestParam(defaultValue = "") String workerId,
+      @RequestParam(defaultValue = "") String species) {
+    Accounts.Actor a = member(r);
+    Map<String, Object> filters = new LinkedHashMap<>();
+    filters.put("areaId", areaId);
+    filters.put("subAreaId", subAreaId);
+    filters.put("mode", mode);
+    filters.put("from", from);
+    filters.put("to", to);
+    filters.put("workerId", workerId);
+    filters.put("species", species);
+    List<Object> args = new ArrayList<>();
+    String where = reportWhere(a, filters, args);
+
+    Map<String, Object> out = new LinkedHashMap<>();
+    // 参数顺序必须与 SQL 文本顺序一致：summary 里 where 出现 5 次（5 个子查询）+ 外层 1 次 = 6 次
+    List<Object> six = new ArrayList<>();
+    for (int i = 0; i < 6; i++) {
+      six.addAll(args);
+    }
+    out.put("summary", db.queryForMap(
+        "select count(*) as tasks,"
+            + " sum(case when t.state_code='DONE' then 1 else 0 end) as done_tasks,"
+            + " sum(case when t.state_code='SUBMITTED' then 1 else 0 end) as submitted_tasks,"
+            + " sum(case when t.state_code='ACTIVE' then 1 else 0 end) as active_tasks,"
+            + " sum(case when t.state_code='PENDING_START' then 1 else 0 end) as pending_start_tasks,"
+            + " sum(case when t.state_code='RETURNED' then 1 else 0 end) as returned_tasks,"
+            + " sum(case when t.state_code='CANCELLED' then 1 else 0 end) as cancelled_tasks,"
+            + " (select count(*) from field_point p join field_task t2 on t2.id=p.task_id where "
+            + where.replace("t.", "t2.")
+            + ") as points_total,"
+            + " (select count(*) from field_visit v join field_point p on p.id=v.point_id"
+            + "   join field_task t2 on t2.id=p.task_id where " + where.replace("t.", "t2.")
+            + ") as visits_total,"
+            + " (select count(*) from field_visit_photo ph join field_visit v on v.id=ph.visit_id"
+            + "   join field_point p on p.id=v.point_id join field_task t2 on t2.id=p.task_id"
+            + "   where ph.mime like 'image/%' and " + where.replace("t.", "t2.")
+            + ") as photos_total,"
+            + " (select count(*) from field_visit_photo ph join field_visit v on v.id=ph.visit_id"
+            + "   join field_point p on p.id=v.point_id join field_task t2 on t2.id=p.task_id"
+            + "   where ph.mime not like 'image/%' and " + where.replace("t.", "t2.")
+            + ") as audios_total,"
+            + " (select count(*) from field_acceptance ac join field_task t2 on t2.id=ac.task_id"
+            + "   where ac.result='DONE' and " + where.replace("t.", "t2.")
+            + ") as accepted_tasks"
+            + " from field_task t where " + where,
+        six.toArray()));
+
+    // 六个维度：每个维度返回 k（显示名）、id、tasks、points、visits、done。
+    // 用「任务 left join 点位 left join 当前采集」再 count(distinct ...) 聚合：
+    // 这样每个维度只跑一条 SQL，筛选条件（单位/区域/日期/人员/物种）统一生效，
+    // 也不会把子查询的参数重复绑错。
+    String joinP =
+        " left join field_point p on p.task_id=t.id left join field_visit v on v.point_id=p.id";
+    String[] dimSql = {
+      "select coalesce(t.area_name,'未指定') as k, t.area_id as id,"
+          + " count(distinct t.id) as tasks, count(distinct p.id) as points,"
+          + " count(distinct v.id) as visits,"
+          + " count(distinct case when t.state_code='DONE' then t.id end) as done"
+          + " from field_task t" + joinP + " where " + where
+          + " group by k,id order by tasks desc",
+      "select coalesce(s.name,'整个作业区') as k, t.sub_area_id as id,"
+          + " count(distinct t.id) as tasks, count(distinct p.id) as points,"
+          + " count(distinct v.id) as visits,"
+          + " count(distinct case when t.state_code='DONE' then t.id end) as done"
+          + " from field_task t left join work_sub_area s on s.id=t.sub_area_id" + joinP
+          + " where " + where + " group by k,id order by tasks desc",
+      "select t.task_mode as k, t.task_mode as id,"
+          + " count(distinct t.id) as tasks, count(distinct p.id) as points,"
+          + " count(distinct v.id) as visits,"
+          + " count(distinct case when t.state_code='DONE' then t.id end) as done"
+          + " from field_task t" + joinP + " where " + where
+          + " group by k,id order by tasks desc",
+      "select coalesce(date_format(t.start_date,'%Y-%m'),'未设日期') as k,"
+          + " coalesce(date_format(t.start_date,'%Y-%m'),'') as id,"
+          + " count(distinct t.id) as tasks, count(distinct p.id) as points,"
+          + " count(distinct v.id) as visits,"
+          + " count(distinct case when t.state_code='DONE' then t.id end) as done"
+          + " from field_task t" + joinP + " where " + where
+          + " group by k,id order by tasks desc",
+      "select coalesce(w.display_name,'未分派') as k, t.worker_id as id,"
+          + " count(distinct t.id) as tasks, count(distinct p.id) as points,"
+          + " count(distinct v.id) as visits,"
+          + " count(distinct case when t.state_code='DONE' then t.id end) as done"
+          + " from field_task t left join account w on w.id=t.worker_id" + joinP
+          + " where " + where + " group by k,id order by tasks desc",
+      "select coalesce(sp.cn, case when t.target_species is null or t.target_species=''"
+          + " then '待鉴定' else t.target_species end) as k, t.target_species as id,"
+          + " count(distinct t.id) as tasks, count(distinct p.id) as points,"
+          + " count(distinct v.id) as visits,"
+          + " count(distinct case when t.state_code='DONE' then t.id end) as done"
+          + " from field_task t left join species sp on sp.id=t.target_species" + joinP
+          + " where " + where + " group by k,id order by tasks desc"
+    };
+    String[] dimKeys = {"byArea", "bySubArea", "byMode", "byDate", "byWorker", "bySpecies"};
+    for (int i = 0; i < dimKeys.length; i++) {
+      // 每个维度里 where 只出现 1 次，参数就是同一份 args
+      out.put(dimKeys[i], db.queryForList(dimSql[i], args.toArray()));
+    }
+    // 筛选项
+    out.put("areas", db.queryForList(
+        "select id,name from work_area where deleted=false"
+            + (a.getRole().equals("ADMIN") ? "" : " and org_code=?") + " order by name",
+        a.getRole().equals("ADMIN") ? new Object[0] : new Object[] {a.getOrg()}));
+    out.put("subs", db.queryForList(
+        "select s.id,s.name,s.area_id from work_sub_area s join work_area wa on wa.id=s.area_id"
+            + " where s.deleted=false and wa.deleted=false"
+            + (a.getRole().equals("ADMIN") ? "" : " and wa.org_code=?") + " order by s.name",
+        a.getRole().equals("ADMIN") ? new Object[0] : new Object[] {a.getOrg()}));
+    out.put("workers", db.queryForList(
+        "select id,display_name from account where role_code='RANGER' and disabled=false"
+            + " and deleted=false" + (a.getRole().equals("ADMIN") ? "" : " and org_code=?")
+            + " order by id",
+        a.getRole().equals("ADMIN") ? new Object[0] : new Object[] {a.getOrg()}));
+    out.put("speciesList", db.queryForList(
+        "select id,cn from species where deleted=false order by cn limit 200"));
+    // 批次任务结果（任务书 7(8)）：当前筛选下每条任务的状态、点位完成度、验收次数
+    out.put("batches", db.queryForList(
+        "select t.id,t.task_no,t.title,t.area_name,t.state_code,"
+            + " coalesce(w.display_name,'未分派') as worker_name,"
+            + " (select count(*) from field_point p where p.task_id=t.id) as points,"
+            + " (select count(*) from field_visit v join field_point p on p.id=v.point_id"
+            + "   where p.task_id=t.id) as visits,"
+            + " (select count(*) from field_visit v join field_point p on p.id=v.point_id"
+            + "   where p.task_id=t.id and v.result_code in ('VERIFIED','APPROVED')) as passed,"
+            + " (select count(*) from field_acceptance ac where ac.task_id=t.id) as acceptances"
+            + " from field_task t left join account w on w.id=t.worker_id where " + where
+            + " order by t.created_at desc",
+        args.toArray()));
+    out.put("filters", filters);
+    return out;
+  }
+
+  /**
+   * 成果导出（任务书 7(8)）：type = tasks（任务）/ points（点位）/ locations（定位）/
+   * samples（样本/媒体）/ acceptances（验收结果）。全部从数据库生成，并受单位、区域、任务权限约束。
+   */
+  @GetMapping("/export")
+  public ResponseEntity<byte[]> exportReport(
+      HttpServletRequest r,
+      @RequestParam(defaultValue = "tasks") String type,
+      @RequestParam(defaultValue = "") String areaId,
+      @RequestParam(defaultValue = "") String subAreaId,
+      @RequestParam(defaultValue = "") String mode,
+      @RequestParam(defaultValue = "") String from,
+      @RequestParam(defaultValue = "") String to,
+      @RequestParam(defaultValue = "") String workerId,
+      @RequestParam(defaultValue = "") String species) {
+    Accounts.Actor a = member(r);
+    Map<String, Object> filters = new LinkedHashMap<>();
+    filters.put("areaId", areaId);
+    filters.put("subAreaId", subAreaId);
+    filters.put("mode", mode);
+    filters.put("from", from);
+    filters.put("to", to);
+    filters.put("workerId", workerId);
+    filters.put("species", species);
+    List<Object> args = new ArrayList<>();
+    String where = reportWhere(a, filters, args);
+    String base =
+        "from field_task t left join work_sub_area sa on sa.id=t.sub_area_id"
+            + " left join project pr on pr.id=t.project_id left join species sp on sp.id=t.target_species"
+            + " left join account w on w.id=t.worker_id left join account m on m.id=t.manager_id"
+            + " where " + where;
+    String order = " order by t.created_at desc, t.id";
+    List<Map<String, Object>> rows;
+    String header;
+    String file = "field-" + type + ".csv";
+    if (!"tasks".equals(type) && !"points".equals(type) && !"locations".equals(type)
+        && !"samples".equals(type) && !"acceptances".equals(type)) {
+      throw bad("导出类型只能是 tasks / points / locations / samples / acceptances");
+    }
+    // 导出 SQL 里的 where 都只出现一次（每个分支都是一条查询），参数就是同一份 args
+    if ("points".equals(type)) {
+      header =
+          "\uFEFF任务编号,任务名称,作业区,分区,执行方式,点位序号,点位名称,计划纬度,计划经度,"
+              + "到达半径米,是否必到,最低照片数,已传照片数,音频数,来源,坐标系,"
+              + "实测纬度,实测经度,原始纬度,原始经度,定位精度米,距离米,核验结果,补位原因,"
+              + "观察日期,观察生境,数量,行为说明,暂定物种,待鉴定,现场说明\r\n";
+      rows = db.queryForList(
+          "select t.task_no,t.title,t.area_name,coalesce(sa.name,'') as sub_name,t.task_mode,"
+              + " p.ord,p.label,p.lat,p.lng,p.radius,p.must_visit,p.min_photos,"
+              + " (select count(*) from field_visit_photo ph where ph.visit_id=v.id"
+              + "   and ph.mime like 'image/%') as photos,"
+              + " (select count(*) from field_visit_photo ph where ph.visit_id=v.id"
+              + "   and ph.mime not like 'image/%') as audios,"
+              + " v.source_type,v.crs,v.lat as actual_lat,v.lng as actual_lng,"
+              + " v.raw_lat,v.raw_lng,v.accuracy_m,v.distance_m,v.result_code,v.fix_reason,"
+              + " v.obs_date,v.obs_habitat,v.obs_quantity,v.obs_behavior,v.obs_species,"
+              + " v.obs_pending,p.note "
+              + "from field_point p join field_task t on t.id=p.task_id"
+              + " left join work_sub_area sa on sa.id=t.sub_area_id"
+              + " left join field_visit v on v.point_id=p.id where "
+              + where + " order by t.created_at desc,t.id,p.ord",
+          args.toArray());
+    } else if ("locations".equals(type)) {
+      header =
+          "\uFEFF任务编号,任务名称,点位名称,计划纬度,计划经度,实测纬度,实测经度,原始纬度,"
+              + "原始经度,坐标系,来源,定位时间,精度米,距离米,核验结果,核验意见,补位原因,"
+              + "现场说明,观察日期\r\n";
+      rows = db.queryForList(
+          "select t.task_no,t.title,p.label,p.lat as plan_lat,p.lng as plan_lng,"
+              + " v.lat as actual_lat,v.lng as actual_lng,v.raw_lat,v.raw_lng,v.crs,"
+              + " v.source_type,v.located_at,v.accuracy_m,v.distance_m,v.result_code,"
+              + " v.check_note,v.fix_reason,v.note,v.obs_date "
+              + "from field_visit v join field_point p on p.id=v.point_id"
+              + " join field_task t on t.id=p.task_id left join work_sub_area sa on sa.id=t.sub_area_id"
+              + " where " + where + " order by t.created_at desc,t.id,p.ord",
+          args.toArray());
+    } else if ("samples".equals(type)) {
+      header =
+          "\uFEFF任务编号,任务名称,点位名称,媒体序号,媒体类型,访问地址,观察物种,待鉴定,"
+              + "观察日期,采集来源,坐标系,拍摄/采集时间\r\n";
+      rows = db.queryForList(
+          "select t.task_no,t.title,p.label,ph.ord,ph.mime,"
+              + " concat('/field/tasks/',t.id,'/points/',p.id,'/photo?ord=',ph.ord) as url,"
+              + " v.obs_species,v.obs_pending,v.obs_date,v.source_type,v.crs,"
+              + " date_format(v.captured_at,'%Y-%m-%d %H:%i') as captured "
+              + "from field_visit_photo ph join field_visit v on v.id=ph.visit_id"
+              + " join field_point p on p.id=v.point_id join field_task t on t.id=p.task_id"
+              + " where " + where + " order by t.created_at desc,t.id,p.ord,ph.ord",
+          args.toArray());
+    } else if ("acceptances".equals(type)) {
+      header =
+          "\uFEFF任务编号,任务名称,验收结论,验收意见,验收人,验收时间,计划版本,区域版本,"
+              + "计划点数,采集点数,已通过点数,照片数,音频数,验收快照\r\n";
+      rows = db.queryForList(
+          "select t.task_no,t.title,ac.result,ac.note,rv.display_name as reviewer_name,"
+              + " date_format(ac.created_at,'%Y-%m-%d %H:%i') as created,"
+              + " t.plan_version,t.area_version,"
+              + " (select count(*) from field_point p where p.task_id=t.id) as points,"
+              + " (select count(*) from field_visit v join field_point p on p.id=v.point_id"
+              + "   where p.task_id=t.id) as visits,"
+              + " (select count(*) from field_visit v join field_point p on p.id=v.point_id"
+              + "   where p.task_id=t.id and v.result_code in ('VERIFIED','APPROVED')) as passed,"
+              + " (select count(*) from field_visit_photo ph join field_visit v on v.id=ph.visit_id"
+              + "   join field_point p on p.id=v.point_id where p.task_id=t.id"
+              + "   and ph.mime like 'image/%') as photos,"
+              + " (select count(*) from field_visit_photo ph join field_visit v on v.id=ph.visit_id"
+              + "   join field_point p on p.id=v.point_id where p.task_id=t.id"
+              + "   and ph.mime not like 'image/%') as audios,"
+              + " case when ac.snapshot_json is null then '无' else '有' end as has_snapshot "
+              + "from field_acceptance ac join field_task t on t.id=ac.task_id"
+              + " join account rv on rv.id=ac.reviewer_id"
+              + " where " + where + " order by ac.created_at desc,ac.id desc",
+          args.toArray());
+    } else {
+      // tasks：任务清单
+      type = "tasks";
+      file = "field-tasks.csv";
+      header =
+          "\uFEFF任务编号,任务名称,项目,作业区,分区,执行方式,执行范围,目标物种,优先级,"
+              + "负责人,执行人,计划版本,区域版本,状态,开始日期,结束日期,计划点数,已采集点数,"
+              + "已验收通过点数,必到点数,照片数,验收次数\r\n";
+      rows = db.queryForList(
+          "select t.task_no,t.title,coalesce(pr.name,'') as project_name,t.area_name,"
+              + " coalesce(sa.name,'整个作业区') as sub_name,t.task_mode,t.exec_scope,"
+              + " coalesce(sp.cn, case when t.target_species is null or t.target_species=''"
+              + "   then '待鉴定' else t.target_species end) as target_cn,"
+              + " t.priority,coalesce(m.display_name,'') as manager_name,"
+              + " coalesce(w.display_name,'') as worker_name,t.plan_version,t.area_version,"
+              + " t.state_code,t.start_date,t.end_date,"
+              + " (select count(*) from field_point p where p.task_id=t.id) as points,"
+              + " (select count(*) from field_visit v join field_point p on p.id=v.point_id"
+              + "   where p.task_id=t.id) as visits,"
+              + " (select count(*) from field_visit v join field_point p on p.id=v.point_id"
+              + "   where p.task_id=t.id and v.result_code in ('VERIFIED','APPROVED')) as passed,"
+              + " (select count(*) from field_point p where p.task_id=t.id and p.must_visit=true) as must_points,"
+              + " (select count(*) from field_visit_photo ph join field_visit v on v.id=ph.visit_id"
+              + "   join field_point p on p.id=v.point_id where p.task_id=t.id"
+              + "   and ph.mime like 'image/%') as photos,"
+              + " (select count(*) from field_acceptance ac where ac.task_id=t.id) as acceptances "
+              + base + order,
+          args.toArray());
+    }
+    StringBuilder csv = new StringBuilder(header);
+    for (Map<String, Object> row : rows) {
+      List<String> vals = new ArrayList<>();
+      for (Object v : row.values()) {
+        vals.add(cell(v));
+      }
+      csv.append(String.join(",", vals)).append("\r\n");
+    }
+    return ResponseEntity.ok()
+        .header("Content-Disposition", "attachment; filename=" + file)
         .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
         .body(csv.toString().getBytes(StandardCharsets.UTF_8));
   }

@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS field_task (
   target_species VARCHAR(40),
   priority VARCHAR(10) NOT NULL DEFAULT '中',
   start_date DATE, end_date DATE,
+  task_no VARCHAR(40) NOT NULL DEFAULT '',
+  survey_goal VARCHAR(300) NOT NULL DEFAULT '',
+  material_req VARCHAR(300) NOT NULL DEFAULT '',
+  plan_version INT NOT NULL DEFAULT 1,
+  area_version INT NOT NULL DEFAULT 1,
+  exec_scope VARCHAR(20) NOT NULL DEFAULT 'AREA',
+  boundary_snapshot VARCHAR(1000) NOT NULL DEFAULT '',
+  task_boundary_json VARCHAR(1000) NOT NULL DEFAULT '',
   INDEX idx_field_org (org_code, created_at), INDEX idx_field_area (area_id)
 );
 
@@ -85,6 +93,7 @@ CREATE TABLE IF NOT EXISTS field_point (
   id VARCHAR(50) PRIMARY KEY, task_id VARCHAR(50) NOT NULL,
   ord INT NOT NULL, label VARCHAR(100) NOT NULL, lat DOUBLE NOT NULL, lng DOUBLE NOT NULL, radius INT NOT NULL,
   must_visit BOOLEAN NOT NULL DEFAULT TRUE, min_photos INT NOT NULL DEFAULT 1,
+  note VARCHAR(300) NOT NULL DEFAULT '',
   UNIQUE KEY uk_field_point (task_id, ord)
 );
 
@@ -93,7 +102,31 @@ CREATE TABLE IF NOT EXISTS field_visit (
   worker_id VARCHAR(50) NOT NULL, lat DOUBLE NOT NULL, lng DOUBLE NOT NULL,
   accuracy_m DOUBLE, source_type VARCHAR(20) NOT NULL, distance_m DOUBLE NOT NULL, result_code VARCHAR(20) NOT NULL,
   note VARCHAR(600) NOT NULL, image_data LONGBLOB NOT NULL, check_note VARCHAR(400), captured_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  crs VARCHAR(16) NOT NULL DEFAULT 'WGS84',
+  located_at VARCHAR(30) NOT NULL DEFAULT '',
+  raw_lat DOUBLE, raw_lng DOUBLE,
+  fix_reason VARCHAR(300) NOT NULL DEFAULT '',
+  obs_date DATE, obs_habitat VARCHAR(100) NOT NULL DEFAULT '',
+  obs_quantity INT, obs_behavior VARCHAR(200) NOT NULL DEFAULT '',
+  obs_species VARCHAR(100) NOT NULL DEFAULT '', obs_pending BOOLEAN NOT NULL DEFAULT FALSE,
+  plan_version INT NOT NULL DEFAULT 1,
   UNIQUE KEY uk_field_visit_point (point_id)
+);
+
+-- 现场照片（马越乐）：一次采集可传多张；field_visit.image_data 仍保留首张以兼容旧数据
+CREATE TABLE IF NOT EXISTS field_visit_photo (
+  id VARCHAR(50) PRIMARY KEY, visit_id VARCHAR(50) NOT NULL, ord INT NOT NULL,
+  image_data LONGBLOB NOT NULL, mime VARCHAR(40) NOT NULL DEFAULT 'image/jpeg',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_visit_photo (visit_id)
+);
+
+-- 验收记录与成果快照（马越乐）：通过/退回都留痕，通过时保存整任务计划与执行快照
+CREATE TABLE IF NOT EXISTS field_acceptance (
+  id VARCHAR(50) PRIMARY KEY, task_id VARCHAR(50) NOT NULL, reviewer_id VARCHAR(50) NOT NULL,
+  result VARCHAR(20) NOT NULL, note VARCHAR(400) NOT NULL, snapshot_json LONGTEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_acceptance_task (task_id, created_at)
 );
 
 CREATE TABLE IF NOT EXISTS field_event (
@@ -110,6 +143,7 @@ CREATE TABLE IF NOT EXISTS operation_log (
 -- 单位（任务书 7(1)）：至少两个测试单位，管理员维护
 CREATE TABLE IF NOT EXISTS unit (
   org_code VARCHAR(50) PRIMARY KEY, name VARCHAR(100) NOT NULL, intro VARCHAR(300),
+  manager_id VARCHAR(50),
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
 
@@ -127,7 +161,24 @@ CREATE TABLE IF NOT EXISTS visit_archive (
   lat DOUBLE NOT NULL, lng DOUBLE NOT NULL, accuracy_m DOUBLE, source_type VARCHAR(20) NOT NULL,
   distance_m DOUBLE NOT NULL, result_code VARCHAR(20) NOT NULL, note VARCHAR(600) NOT NULL,
   image_data LONGBLOB NOT NULL, check_note VARCHAR(400), captured_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  crs VARCHAR(16) NOT NULL DEFAULT 'WGS84',
+  located_at VARCHAR(30) NOT NULL DEFAULT '',
+  raw_lat DOUBLE, raw_lng DOUBLE,
+  fix_reason VARCHAR(300) NOT NULL DEFAULT '',
+  obs_date DATE, obs_habitat VARCHAR(100) NOT NULL DEFAULT '',
+  obs_quantity INT, obs_behavior VARCHAR(200) NOT NULL DEFAULT '',
+  obs_species VARCHAR(100) NOT NULL DEFAULT '', obs_pending BOOLEAN NOT NULL DEFAULT FALSE,
+  plan_version INT NOT NULL DEFAULT 1,
   archived_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 归档版本的现场照片（马越乐）：重采时把旧版本的全部照片一并归档，证据不丢失
+CREATE TABLE IF NOT EXISTS visit_photo_archive (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  visit_id VARCHAR(50) NOT NULL, ord INT NOT NULL,
+  image_data LONGBLOB NOT NULL, mime VARCHAR(40) NOT NULL DEFAULT 'image/jpeg',
+  archived_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_visit_photo_archive (visit_id)
 );
 
 -- 收藏（张悦文）：用户+物种组合主键，天然防重复收藏
@@ -143,6 +194,9 @@ CREATE TABLE IF NOT EXISTS work_area (
   center_lat DOUBLE NOT NULL, center_lng DOUBLE NOT NULL, boundary_json VARCHAR(1000) NOT NULL,
   state_code VARCHAR(20) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  key_species VARCHAR(200) NOT NULL DEFAULT '',
+  admin_region VARCHAR(100) NOT NULL DEFAULT '',
+  version INT NOT NULL DEFAULT 1,
   INDEX idx_area_org (org_code, deleted)
 );
 
@@ -152,7 +206,23 @@ CREATE TABLE IF NOT EXISTS work_sub_area (
   habitat VARCHAR(200), boundary_json VARCHAR(1000) NOT NULL,
   state_code VARCHAR(20) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  code VARCHAR(30) NOT NULL DEFAULT '',
+  manager_id VARCHAR(50),
+  version INT NOT NULL DEFAULT 1,
   INDEX idx_sub_area_parent (area_id, deleted)
+);
+
+-- 调查项目成员与关联作业区（任务书 7(1)）：将作业人员加入项目、同一项目关联多个作业区
+CREATE TABLE IF NOT EXISTS project_member (
+  project_id VARCHAR(50) NOT NULL, account_id VARCHAR(50) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (project_id, account_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_area (
+  project_id VARCHAR(50) NOT NULL, area_id VARCHAR(50) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (project_id, area_id)
 );
 
 -- 智能问答（岳家齐）：问答历史，mode 记录匹配方式（KEYWORD/OUT_OF_SCOPE）
