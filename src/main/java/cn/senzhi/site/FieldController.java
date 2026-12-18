@@ -332,8 +332,16 @@ public class FieldController {
       @RequestParam(defaultValue = "") String surveyGoal,
       @RequestParam(defaultValue = "") String materialReq,
       @RequestParam(defaultValue = "") String taskBoundary,
+      @RequestParam(defaultValue = "") String censusBoundary,
+      @RequestParam(defaultValue = "") String takeoffLat,
+      @RequestParam(defaultValue = "") String takeoffLng,
+      @RequestParam(defaultValue = "") String flightLines,
+      @RequestParam(defaultValue = "") String imageReq,
+      @RequestParam(defaultValue = "") String execTime,
+      @RequestParam(defaultValue = "") String sampleReq,
       RedirectAttributes redirect) {
-    List<Map<String, Object>> planPoints = parsePlanPoints(points);
+    boolean drone = "DRONE".equals(taskMode);
+    List<Map<String, Object>> planPoints = parsePlanPoints(points, drone);
     Map<String, Object> plan = new LinkedHashMap<>();
     plan.put("title", title);
     plan.put("area", area);
@@ -352,6 +360,15 @@ public class FieldController {
     plan.put("surveyGoal", surveyGoal);
     plan.put("materialReq", materialReq);
     plan.put("taskBoundary", taskBoundaryJson(taskBoundary));
+    // 无人机巡查计划（任务书 7(7)）：普查多边形复用 boundary_json 结构；样线按「样线编号,纬度,经度」
+    // 的文本行转成 [{name, vertices:[{lat,lng}]}]；起降点为空时传 null 交给后端报 400。
+    plan.put("censusBoundary", polygonJson(censusBoundary, "普查区域"));
+    plan.put("takeoffLat", takeoffLat.isBlank() ? null : parseNumber(takeoffLat, "起降点纬度"));
+    plan.put("takeoffLng", takeoffLng.isBlank() ? null : parseNumber(takeoffLng, "起降点经度"));
+    plan.put("flightLines", parseFlightLines(flightLines));
+    plan.put("imageReq", imageReq);
+    plan.put("execTime", execTime);
+    plan.put("sampleReq", sampleReq);
     // 真正的校验（作业区、分区、日期、执行人、计划点边界、物种）都在 field.create 里，
     // 这一层只做表单格式到对象图的转换，失败原因统一由异常处理器返回页面。
     Map<String, String> out = field.create(request, json.convertValue(plan, FieldApi.Plan.class));
@@ -363,8 +380,9 @@ public class FieldController {
   /**
    * 解析计划点文本：每行「名称,纬度,经度,半径米[,是否必到,最少照片数[,现场说明]]」。
    * 允许空行；列数只能 4 / 6 / 7；数字不合法、列数不对都抛 400 并给出行号与期望格式。
+   * 无人机任务（任务书 7(5)/(7)）可以没有走查点，因此 allowEmpty=true 时允许整段为空。
    */
-  private List<Map<String, Object>> parsePlanPoints(String points) {
+  private List<Map<String, Object>> parsePlanPoints(String points, boolean allowEmpty) {
     List<Map<String, Object>> list = new ArrayList<>();
     String[] lines = points.split("\\R", -1);
     for (int i = 0; i < lines.length; i++) {
@@ -395,10 +413,68 @@ public class FieldController {
       }
       list.add(p);
     }
-    if (list.isEmpty()) {
+    if (list.isEmpty() && !allowEmpty) {
       throw Accounts.bad("请至少填写 1 个计划点");
     }
     return list;
+  }
+
+  /**
+   * 解析计划样线文本（任务书 7(7)）：每行「样线编号,纬度,经度」，同一编号的连续行按顺序连成一条样线。
+   * 例：
+   *   L1,40.00195,116.33895
+   *   L1,40.00245,116.33945
+   *   L2,40.00240,116.33890
+   * 空文本返回空列表（无人机任务的「至少 1 条」校验由 FieldApi.create 统一报 400）。
+   */
+  private List<Map<String, Object>> parseFlightLines(String flightLines) {
+    List<Map<String, Object>> lines = new ArrayList<>();
+    if (flightLines == null || flightLines.isBlank()) {
+      return lines;
+    }
+    Map<String, List<Map<String, Double>>> grouped = new LinkedHashMap<>();
+    String[] rows = flightLines.split("\\R", -1);
+    for (int i = 0; i < rows.length; i++) {
+      String row = rows[i].strip();
+      if (row.isEmpty()) {
+        continue;
+      }
+      String[] parts = row.split("[,，\\s]+");
+      if (parts.length != 3) {
+        throw Accounts.bad(
+            "计划样线第 " + (i + 1) + " 行应为「样线编号,纬度,经度」，例如 L1,40.00195,116.33895");
+      }
+      String name = parts[0].strip();
+      if (name.isEmpty()) {
+        throw Accounts.bad("计划样线第 " + (i + 1) + " 行缺少样线编号");
+      }
+      Map<String, Double> v = new LinkedHashMap<>();
+      v.put("lat", parseNumber(parts[1], "样线第 " + (i + 1) + " 行纬度"));
+      v.put("lng", parseNumber(parts[2], "样线第 " + (i + 1) + " 行经度"));
+      grouped.computeIfAbsent(name, k -> new ArrayList<>()).add(v);
+    }
+    for (Map.Entry<String, List<Map<String, Double>>> e : grouped.entrySet()) {
+      Map<String, Object> line = new LinkedHashMap<>();
+      line.put("name", e.getKey());
+      line.put("vertices", e.getValue());
+      lines.add(line);
+    }
+    return lines;
+  }
+
+  /** 多边形文本转 boundary_json 结构；空文本返回空串（是否需要登记由 FieldApi 校验）。 */
+  private String polygonJson(String vertices, String label) {
+    if (vertices == null || vertices.isBlank()) {
+      return "";
+    }
+    try {
+      Map<String, Object> boundary = new LinkedHashMap<>();
+      boundary.put("type", "polygon");
+      boundary.put("vertices", parseVertices(vertices));
+      return json.writeValueAsString(boundary);
+    } catch (Exception e) {
+      throw Accounts.bad(label + "格式不正确：" + e.getMessage());
+    }
   }
 
   /** 表单数值解析：非数字不抛 500，统一转成 400 并说明是哪一行的哪个字段。 */
@@ -518,13 +594,33 @@ public class FieldController {
     return "redirect:/field/tasks/" + id;
   }
 
-  /** 记录无人机架次。 */
+  /** 记录无人机架次（任务书 7(7)：起止时间、说明、异常与原始影像）。 */
   @PostMapping("/field/tasks/{id}/flights")
   public String addFlight(HttpServletRequest request, @PathVariable String id,
       @RequestParam String start, @RequestParam String end, @RequestParam String note,
+      @RequestParam(defaultValue = "") String abnormal,
       @RequestParam(required = false) MultipartFile file, RedirectAttributes redirect) {
-    field.addFlight(request, id, start, end, note, file);
+    field.addFlight(request, id, start, end, note, abnormal, file);
     redirect.addFlashAttribute("flash", "架次已记录。");
+    return "redirect:/field/tasks/" + id;
+  }
+
+  /** 填写无人机任务现场总结（任务书 7(7)/(8)）。 */
+  @PostMapping("/field/tasks/{id}/summary")
+  public String saveSummary(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String summary, RedirectAttributes redirect) {
+    field.saveSummary(request, id, Map.of("summary", summary));
+    redirect.addFlashAttribute("flash", "现场总结已保存。");
+    return "redirect:/field/tasks/" + id;
+  }
+
+  /** 队员为本任务的某条架次样本申请专家复核（任务书 7(7)）。 */
+  @PostMapping("/field/tasks/{id}/samples/{sid}/request")
+  public String requestSampleReview(HttpServletRequest request, @PathVariable String id,
+      @PathVariable String sid, @RequestParam(defaultValue = "") String why,
+      RedirectAttributes redirect) {
+    field.requestSampleReview(request, id, sid, Map.of("why", why));
+    redirect.addFlashAttribute("flash", "已提交专家复核。");
     return "redirect:/field/tasks/" + id;
   }
 
@@ -550,6 +646,7 @@ public class FieldController {
       @RequestParam(defaultValue = "") String vertices,
       @RequestParam(defaultValue = "") String keySpecies,
       @RequestParam(defaultValue = "") String adminRegion,
+      @RequestParam(defaultValue = "") String managerId,
       @RequestParam(defaultValue = "") String id,
       RedirectAttributes redirect) {
     Map<String, Object> boundary = new LinkedHashMap<>();
@@ -577,6 +674,7 @@ public class FieldController {
     form.put("habitat", habitat);
     form.put("keySpecies", keySpecies);
     form.put("adminRegion", adminRegion);
+    form.put("managerId", managerId);
     form.put("centerLat", parseNumber(centerLat, "中心纬度"));
     form.put("centerLng", parseNumber(centerLng, "中心经度"));
     try {

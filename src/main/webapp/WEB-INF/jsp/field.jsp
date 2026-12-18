@@ -25,8 +25,9 @@
   <p class="actions">
     <%-- 只有带队人/管理员能发布任务；队员看不到这个按钮 --%>
     <c:if test="${mgr}"><a class="button" href="${ctx}/field/new">发布走查任务</a></c:if>
-    <%-- 统计与导出对带队人/管理员/队员都开放（队员只能统计与导出自己的任务），作业区与分区、单位成员只对带队人/管理员开放 --%>
-    <a class="button secondary" href="${ctx}/field/report">统计与导出</a>
+    <%-- 统计与导出对带队人/管理员/队员都开放；数据范围由后端按单位/区域/任务权限收紧
+         （队员只能统计与导出自己的任务，带队人为本单位，管理员全域），链接文案标出当前角色口径 --%>
+    <a class="button secondary" href="${ctx}/field/report">${actor.role == 'RANGER' ? '统计与导出（仅本人任务）' : (actor.role == 'ADMIN' ? '统计与导出（全域）' : '统计与导出（本单位）')}</a>
     <%-- 作业区与分区管理页只对带队人/管理员开放；队员看作业区用下面的名录/地图视图即可 --%>
     <c:if test="${mgr}"><a class="button secondary" href="${ctx}/field/area">作业区与分区</a></c:if>
     <c:if test="${mgr}"><a class="button secondary" href="${ctx}/field/members">单位成员</a></c:if>

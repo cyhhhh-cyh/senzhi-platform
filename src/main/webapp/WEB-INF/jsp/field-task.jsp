@@ -37,7 +37,7 @@
     <c:if test="${mgr}">
       <a href="${ctx}/field/tasks/${task.id}/export">导出 CSV</a>
     </c:if>
-    <a href="${ctx}/field/report?areaId=${task.area_id}">统计与导出</a>
+    <a href="${ctx}/field/report?areaId=${task.area_id}">${ranger ? '统计与导出（仅本人任务）' : '统计与导出'}</a>
   </p>
   <%-- 任务概要：作业区、分区、负责人、执行人、优先级、起止日期、项目、目标物种、说明 --%>
   <p class="meta">
@@ -53,6 +53,7 @@
   </p>
   <c:if test="${not empty task.survey_goal}"><p class="meta">调查目标：<c:out value="${task.survey_goal}"/></p></c:if>
   <c:if test="${not empty task.material_req}"><p class="meta">材料要求：<c:out value="${task.material_req}"/></p></c:if>
+  <c:if test="${not empty task.sample_req}"><p class="meta">样本采集要求：<c:out value="${task.sample_req}"/></p></c:if>
   <p class="meta">
     边界快照：${task.has_snapshot ? '发布时已锁定（边界与区域版本随任务保存）' : '未锁定（草稿尚未发布）'}
   </p>
@@ -263,8 +264,119 @@
         <h2>任务地图</h2>
         <div id="taskMap" class="area-map task-map" data-task="<c:out value='${planJson}'/>"></div>
         <p class="meta">深绿虚线为作业区/分区边界，暖色虚线为任务边界多边形（选填，在所选范围内进一步圈定执行范围），
-          蓝点为计划点，绿点为已采点；底图为本地经纬网格（WGS84，离线可用）。</p>
+          蓝点为计划点，绿点为已采点；无人机任务另画普查区域（橙红虚线）、计划样线（紫色）与起降点（红点）；
+          底图为本地经纬网格（WGS84，离线可用）。</p>
       </section>
+
+      <%-- 无人机巡查计划（任务书 7(7)）：发布时锁定的普查区域、起降点、计划样线、
+           影像要求与执行时间；区域与样线都在所选执行范围内，页面只读展示。 --%>
+      <c:if test="${task.task_mode == 'DRONE'}">
+        <section class="card">
+          <h2>无人机巡查计划</h2>
+          <div class="cand">
+            <span><strong>普查区域</strong>
+              <small class="meta">
+                <c:choose>
+                  <c:when test="${not empty task.survey_boundary_json}">已设置（多边形顶点见任务地图）</c:when>
+                  <c:otherwise>未设置</c:otherwise>
+                </c:choose>
+              </small>
+            </span>
+          </div>
+          <div class="cand">
+            <span><strong>起降点</strong>
+              <small class="meta">
+                <c:choose>
+                  <c:when test="${not empty task.takeoff_lat and not empty task.takeoff_lng}">
+                    <c:out value="${task.takeoff_lat}"/>, <c:out value="${task.takeoff_lng}"/>（WGS84，授权作业区内）
+                  </c:when>
+                  <c:otherwise>未设置</c:otherwise>
+                </c:choose>
+              </small>
+            </span>
+          </div>
+          <div class="cand">
+            <span><strong>计划样线</strong>
+              <small class="meta">
+                <c:choose>
+                  <c:when test="${not empty task.flight_lines}">
+                    <c:forEach var="ln" items="${task.flight_lines}" varStatus="st">
+                      <c:if test="${st.index > 0}">；</c:if><c:out value="${ln.name}"/>（<c:out value="${fn:length(ln.vertices)}"/> 点）
+                    </c:forEach>
+                  </c:when>
+                  <c:otherwise>未设置</c:otherwise>
+                </c:choose>
+              </small>
+            </span>
+          </div>
+          <c:if test="${not empty task.image_req}"><p class="meta">影像要求：<c:out value="${task.image_req}"/></p></c:if>
+          <c:if test="${not empty task.exec_time}"><p class="meta">执行时间：<c:out value="${task.exec_time}"/></p></c:if>
+          <c:if test="${not empty task.sample_req}"><p class="meta">样本采集要求：<c:out value="${task.sample_req}"/></p></c:if>
+          <c:if test="${not empty task.summary}"><p class="meta">现场总结：<c:out value="${task.summary}"/></p></c:if>
+        </section>
+      </c:if>
+
+      <%-- 无人机任务样本中心（任务书 7(7)/(8)）：原图、自动识别候选与计数、专家复核状态；
+           原图链接打开原始影像，不以识别结果图覆盖。 --%>
+      <c:if test="${task.task_mode == 'DRONE' and not empty task.samples}">
+        <section class="card">
+          <h2>任务样本中心</h2>
+          <c:forEach var="s" items="${task.samples}">
+            <div class="cand">
+              <span>
+                <strong><c:out value="${s.owner_name}"/></strong>
+                <small class="meta">
+                  <c:choose>
+                    <c:when test="${not empty s.flight_time}">架次 ${s.flight_time}</c:when>
+                    <c:otherwise>未关联架次</c:otherwise>
+                  </c:choose>
+                  · ${s.created}
+                  · 状态：
+                  <c:choose>
+                    <c:when test="${s.state_code == 'CONFIRMED'}">专家确认</c:when>
+                    <c:when test="${s.state_code == 'PENDING'}">待专家复核</c:when>
+                    <c:when test="${s.state_code == 'MORE'}">需补材料</c:when>
+                    <c:when test="${s.state_code == 'UNRESOLVED'}">暂不能确定</c:when>
+                    <c:otherwise>已保存（自动识别）</c:otherwise>
+                  </c:choose>
+                  <c:if test="${s.count_est != null}"> · 识图计数 ${s.count_est}（模拟）</c:if>
+                  <c:if test="${not empty s.model_name}"> · 模型 <c:out value="${s.model_name}"/></c:if>
+                </small>
+              </span>
+              <c:if test="${s.has_original}">
+                <a href="${ctx}/api/field/tasks/${task.id}/samples/${s.id}/original" target="_blank" rel="noopener">查看原图</a>
+              </c:if>
+              <c:if test="${not empty s.candidates}">
+                <small class="meta">
+                  候选：
+                  <c:forEach var="c" items="${s.candidates}" varStatus="cs">
+                    <c:if test="${cs.index > 0}">、</c:if><c:out value="${c.cn}"/><c:if test="${not empty c.latin}">（<c:out value="${c.latin}"/>）</c:if>
+                  </c:forEach>
+                </small>
+              </c:if>
+              <c:if test="${not empty s.note}"><small class="meta">说明：<c:out value="${s.note}"/></small></c:if>
+              <c:if test="${s.owner_id == actor.id and s.state_code == 'SAVED'}">
+                <form class="form" method="post" action="${ctx}/field/tasks/${task.id}/samples/${s.id}/request" style="margin-top:4px">
+                  <label>申请专家复核（选填说明）<input name="why" maxlength="300" placeholder="如：候选中两种难以区分"></label>
+                  <button type="submit" class="secondary">申请专家复核</button>
+                </form>
+              </c:if>
+            </div>
+          </c:forEach>
+        </section>
+      </c:if>
+
+      <%-- 现场总结：无人机任务执行人在进行中/退回补正时填写（任务书 7(7)/(8)）。 --%>
+      <c:if test="${task.task_mode == 'DRONE' and ranger and (task.state_code == 'ACTIVE' or task.state_code == 'RETURNED')}">
+        <section class="card">
+          <h3>现场总结</h3>
+          <p class="meta">填写本次无人机巡查的现场情况、异常与结论；送验前必须填写，验收时核对。</p>
+          <form class="form" method="post" action="${ctx}/field/tasks/${task.id}/summary">
+            <label>现场总结<textarea name="summary" required maxlength="1000" rows="3"><c:out value="${task.summary}"/></textarea></label>
+            <button type="submit">保存现场总结</button>
+          </form>
+        </section>
+      </c:if>
       <%-- ============ 队员侧操作卡片 ============ --%>
       <%-- 接收：ASSIGNED（待接收）→ PENDING_START（待开始）；任务书 7(5) --%>
       <c:if test="${ranger and task.state_code == 'ASSIGNED'}">
@@ -374,11 +486,13 @@
       <c:if test="${task.task_mode == 'DRONE' and ranger and (task.state_code == 'ACTIVE' or task.state_code == 'RETURNED')}">
         <section class="card">
           <h3>记录无人机架次</h3>
+          <p class="meta">按架次记录编号、执行人、起止时间、现场说明与异常情况，可上传原始影像（原图单独留存，不以识别结果图覆盖）。</p>
           <form class="form" method="post" action="${ctx}/field/tasks/${task.id}/flights" enctype="multipart/form-data">
             <label>起飞时间<input name="start" required placeholder="例如 14:30"></label>
             <label>降落时间<input name="end" required placeholder="例如 14:55"></label>
             <label>现场说明<textarea name="note" maxlength="400"></textarea></label>
-            <label>航拍影像（选填）<input type="file" name="file" accept="image/jpeg,image/png"></label>
+            <label>异常情况（无则留空）<input name="abnormal" maxlength="300" placeholder="如：局部阵风、返航提前"></label>
+            <label>航拍影像（选填，原图单独留存）<input type="file" name="file" accept="image/jpeg,image/png"></label>
             <button type="submit">记录架次</button>
           </form>
         </section>
@@ -389,7 +503,7 @@
           <h3>无人机架次</h3>
           <c:forEach var="f" items="${task.flights}">
             <div class="cand">
-              <span><strong><c:out value="${f.pilot}"/></strong><small class="meta">${f.start_time} - ${f.end_time} · <c:out value="${f.note}"/></small></span>
+              <span><strong><c:out value="${f.pilot}"/></strong><small class="meta"><c:out value="${f.start_time}"/> - <c:out value="${f.end_time}"/> · 计划 v${f.plan_version} · <c:out value="${f.note}"/><c:if test="${not empty f.abnormal}"> · 异常：<c:out value="${f.abnormal}"/></c:if></small></span>
               <c:if test="${f.has_image}">
                 <img class="img-frame" style="max-width:110px" src="${ctx}/api/field/tasks/${task.id}/flights/${f.id}/image" alt="航拍">
               </c:if>

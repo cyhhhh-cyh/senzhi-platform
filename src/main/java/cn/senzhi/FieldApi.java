@@ -60,11 +60,20 @@ public class FieldApi {
   private final JdbcTemplate db;
   private final PhotoService photos;
   private final ObjectMapper json; // 解析边界 JSON
+  private final ClipClassifier classifier; // 无人机影像自动识别（任务样本中心）
+  private final ObservationService observations; // 观察/复核记录的统一入口（识图与专家复核模块）
 
-  public FieldApi(JdbcTemplate db, PhotoService photos, ObjectMapper json) {
+  public FieldApi(
+      JdbcTemplate db,
+      PhotoService photos,
+      ObjectMapper json,
+      ClipClassifier classifier,
+      ObservationService observations) {
     this.db = db;
     this.photos = photos;
     this.json = json;
+    this.classifier = classifier;
+    this.observations = observations;
   }
 
   /** 是否带队人（含管理员）。 */
@@ -160,6 +169,40 @@ public class FieldApi {
       p.put("history", history);
     }
     return rows;
+  }
+
+  /**
+   * 把计划样线 JSON 解析回 [{name, vertices:[{lat,lng}]}]。
+   * 坏数据返回空数组，页面只是不画样线、不显示列表，不影响其它内容。
+   */
+  private List<Map<String, Object>> parseFlightLines(Object raw) {
+    String text = text(raw, 2000);
+    if (text.isBlank()) {
+      return List.of();
+    }
+    try {
+      JsonNode arr = json.readTree(text);
+      if (arr == null || !arr.isArray()) {
+        return List.of();
+      }
+      List<Map<String, Object>> out = new ArrayList<>();
+      for (JsonNode line : arr) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", line.path("name").asText(""));
+        List<Map<String, Object>> vs = new ArrayList<>();
+        for (JsonNode v : line.path("vertices")) {
+          Map<String, Object> p = new LinkedHashMap<>();
+          p.put("lat", v.path("lat").asDouble());
+          p.put("lng", v.path("lng").asDouble());
+          vs.add(p);
+        }
+        item.put("vertices", vs);
+        out.add(item);
+      }
+      return out;
+    } catch (Exception e) {
+      return List.of();
+    }
   }
 
   /** 写一条任务事件（任务历史）。 */
@@ -491,6 +534,8 @@ public class FieldApi {
     private Double centerLat;
     private Double centerLng;
     private String boundary;
+    /** 负责人（任务书 7(3)）：必须是本单位有效账号；留空时新建取当前操作者、编辑保留原值。 */
+    private String managerId;
 
     public String getId() {
       return id;
@@ -522,6 +567,10 @@ public class FieldApi {
 
     public String getBoundary() {
       return boundary;
+    }
+
+    public String getManagerId() {
+      return managerId;
     }
   }
 
@@ -620,6 +669,130 @@ public class FieldApi {
   }
 
   /**
+   * 普查多边形（任务书 7(7)）校验：必须是合法多边形（闭合、无自交、面积≥1000㎡），
+   * 且每个顶点都落在所选执行范围（作业区或分区）以及任务多边形（若有）之内，
+   * 避免「普查区域越出任务执行范围」。
+   */
+  private String validateCensusBoundary(
+      String raw, Map<String, Object> wa, Map<String, Object> sub,
+      double centerLat, double centerLng, String taskBoundary) {
+    JsonNode b;
+    try {
+      b = json.readTree(raw);
+    } catch (Exception e) {
+      throw bad("普查区域不是有效的 JSON");
+    }
+    if (b == null || !b.isObject() || !"polygon".equals(b.path("type").asText(""))) {
+      throw bad("普查区域只支持多边形（type=polygon）");
+    }
+    String v = validateAreaBoundary(raw);
+    for (double[] c : boundaryVertices(b)) {
+      if (!insideBoundary(json, (String) wa.get("boundary_json"), centerLat, centerLng, c[0], c[1])) {
+        throw bad("普查区域超出作业区边界");
+      }
+      if (sub != null
+          && !insideBoundary(
+              json, (String) sub.get("boundary_json"), centerLat, centerLng, c[0], c[1])) {
+        throw bad("普查区域超出分区边界");
+      }
+      if (taskBoundary != null
+          && !taskBoundary.isBlank()
+          && !insideBoundary(json, taskBoundary, centerLat, centerLng, c[0], c[1])) {
+        throw bad("普查区域超出任务边界多边形");
+      }
+    }
+    return v;
+  }
+
+  /**
+   * 计划样线（任务书 7(7)）校验并规范化 JSON：
+   *   1) 必须有至少 1 条样线，每条有名称、至少 2 个顶点；
+   *   2) 每个顶点经纬度合法，且落在所选作业区/分区和任务多边形内；
+   *   3) 起止点不能重合（零长度样线没有意义）。
+   * 返回规范化后的 JSON 文本（[{name, vertices:[{lat,lng}]}]）。
+   */
+  private String validateFlightLines(
+      List<FlightLine> lines, Map<String, Object> wa, Map<String, Object> sub,
+      double centerLat, double centerLng, String taskBoundary) {
+    if (lines == null || lines.isEmpty()) {
+      throw bad("无人机任务至少需要 1 条计划样线");
+    }
+    if (lines.size() > 20) {
+      throw bad("计划样线最多 20 条");
+    }
+    List<Map<String, Object>> out = new ArrayList<>();
+    Set<String> names = new LinkedHashSet<>();
+    int idx = 0;
+    for (FlightLine line : lines) {
+      idx++;
+      if (line == null) {
+        throw bad("样线不能为空");
+      }
+      String name = text(line.getName(), 30);
+      if (name.isBlank()) {
+        name = "L" + idx;
+      }
+      if (!names.add(name)) {
+        throw bad("样线名称「" + name + "」重复，请为每条样线取不同名称");
+      }
+      if (line.getVertices() == null || line.getVertices().size() < 2) {
+        throw bad("样线「" + name + "」至少需要 2 个坐标点");
+      }
+      if (line.getVertices().size() > 50) {
+        throw bad("样线「" + name + "」最多 50 个坐标点");
+      }
+      List<Map<String, Object>> vs = new ArrayList<>();
+      double firstLat = 0;
+      double firstLng = 0;
+      int i = 0;
+      for (Vertex v : line.getVertices()) {
+        i++;
+        if (v == null) {
+          throw bad("样线「" + name + "」第 " + i + " 个坐标点为空");
+        }
+        double lat = coord(v.getLat(), -90, 90);
+        double lng = coord(v.getLng(), -180, 180);
+        if (i == 1) {
+          firstLat = lat;
+          firstLng = lng;
+        }
+        if (i > 1 && Math.abs(lat - firstLat) < 1e-9 && Math.abs(lng - firstLng) < 1e-9) {
+          throw bad("样线「" + name + "」的起点与终点重合，请调整坐标");
+        }
+        if (!insideBoundary(json, (String) wa.get("boundary_json"), centerLat, centerLng, lat, lng)) {
+          throw bad("样线「" + name + "」的坐标超出作业区边界");
+        }
+        if (sub != null
+            && !insideBoundary(json, (String) sub.get("boundary_json"), centerLat, centerLng, lat, lng)) {
+          throw bad("样线「" + name + "」的坐标超出分区边界");
+        }
+        if (taskBoundary != null
+            && !taskBoundary.isBlank()
+            && !insideBoundary(json, taskBoundary, centerLat, centerLng, lat, lng)) {
+          throw bad("样线「" + name + "」的坐标超出任务边界多边形");
+        }
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("lat", lat);
+        p.put("lng", lng);
+        vs.add(p);
+      }
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("name", name);
+      item.put("vertices", vs);
+      out.add(item);
+    }
+    try {
+      String text = json.writeValueAsString(out);
+      if (text.length() > 2000) {
+        throw bad("计划样线坐标过多（保存后超过 2000 字符），请减少顶点数量");
+      }
+      return text;
+    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /**
    * 新建作业区。
    * 字段来自任务书 7(3)：名称、负责人、生境、重点动植物、行政区划、中心经纬度、边界、状态、版本。
    * 版本初始为 1；之后编辑边界/信息时版本 +1，任务发布时把当时的 area_version 快照进任务。
@@ -636,6 +809,13 @@ public class FieldApi {
     double lat = coord(f.getCenterLat(), -90, 90);
     double lng = coord(f.getCenterLng(), -180, 180);
     String raw = validateAreaBoundary(required(f.getBoundary(), 1000, "请填写边界参数"));
+    // 负责人（任务书 7(3)）：新建时默认当前操作者，也可在下拉里指定同单位有效账号。
+    String managerId = text(f.getManagerId(), 50);
+    if (managerId.isBlank()) {
+      managerId = a.getId();
+    } else if (!sameOrgAccount(managerId, a.getOrg())) {
+      throw bad("作业区负责人不属于本单位或已停用");
+    }
     String id = UUID.randomUUID().toString();
     db.update(
         "insert into work_area(id,name,org_code,manager_id,habitat,key_species,admin_region,"
@@ -644,7 +824,7 @@ public class FieldApi {
         id,
         name,
         a.getOrg(),
-        a.getId(),
+        managerId,
         habitat,
         keySpecies,
         adminRegion,
@@ -676,20 +856,63 @@ public class FieldApi {
     }
     String name = required(f.getName(), 100, "请填写作业区名称");
     String raw = validateAreaBoundary(required(f.getBoundary(), 1000, "请填写边界参数"));
+    double centerLat = coord(f.getCenterLat(), -90, 90);
+    double centerLng = coord(f.getCenterLng(), -180, 180);
+    // 改边界前做反向校验（任务书 7(4)）：既有分区必须仍完整落在这个作业区边界内，
+    // 否则改完作业区后原先合法的分区会变成越界分区，后续按分区校验就自相矛盾。
+    List<Map<String, Object>> subs =
+        db.queryForList(
+            "select name,boundary_json from work_sub_area where area_id=? and deleted=false", id);
+    for (Map<String, Object> sub : subs) {
+      JsonNode sb;
+      try {
+        sb = json.readTree(String.valueOf(sub.get("boundary_json")));
+      } catch (Exception e) {
+        continue;
+      }
+      for (double[] c : boundaryVertices(sb)) {
+        if (!insideBoundary(json, raw, centerLat, centerLng, c[0], c[1])) {
+          throw bad(
+              "修改后的作业区边界会使分区「"
+                  + sub.get("name")
+                  + "」越出作业区，请先调整分区或缩小边界");
+        }
+      }
+    }
+    // 负责人（任务书 7(3)）：可改，必须是本单位有效账号；留空则保留原负责人。
+    String managerId = text(f.getManagerId(), 50);
+    if (managerId.isBlank()) {
+      managerId = String.valueOf(wa.get("manager_id"));
+    } else if (!sameOrgAccount(managerId, String.valueOf(wa.get("org_code")))) {
+      throw bad("作业区负责人不属于该作业区所属单位或已停用");
+    }
     int version = ((Number) wa.get("version")).intValue() + 1;
     db.update(
-        "update work_area set name=?,habitat=?,key_species=?,admin_region=?,"
+        "update work_area set name=?,manager_id=?,habitat=?,key_species=?,admin_region=?,"
             + " center_lat=?,center_lng=?,boundary_json=?,version=? where id=?",
         name,
+        managerId,
         text(f.getHabitat(), 200),
         text(f.getKeySpecies(), 200),
         text(f.getAdminRegion(), 100),
-        coord(f.getCenterLat(), -90, 90),
-        coord(f.getCenterLng(), -180, 180),
+        centerLat,
+        centerLng,
         raw,
         version,
         id);
     return Map.of("ok", true, "version", version);
+  }
+
+  /** 负责人账号校验：同单位、未禁用、未删除（作业区与分区共用）。 */
+  private boolean sameOrgAccount(String accountId, String orgCode) {
+    Integer n =
+        db.queryForObject(
+            "select count(*) from account where id=? and org_code=? and disabled=false"
+                + " and deleted=false",
+            Integer.class,
+            accountId,
+            orgCode);
+    return n != null && n == 1;
   }
 
   /**
@@ -1687,15 +1910,49 @@ public class FieldApi {
                 + " field_event e join account a on e.actor_id=a.id where e.task_id=? order by"
                 + " e.id",
             id));
+    // 无人机巡查计划（任务书 7(7)）：把存库的样线 JSON 还原成数组，页面直接遍历显示。
+    t.put("flight_lines", parseFlightLines(t.get("flight_lines_json")));
     t.put(
         "flights",
         db.queryForList(
-            "select f.id,f.start_time,f.end_time,f.note,f.image_data is not null as has_image,"
+            "select f.id,f.start_time,f.end_time,f.note,f.abnormal,f.plan_version,"
+                + " f.image_data is not null as has_image,"
                 + " a.display_name as pilot,"
                 + " date_format(f.created_at,'%Y-%m-%d %H:%i') as created"
                 + " from drone_flight f join account a on a.id=f.pilot_id"
                 + " where f.task_id=? order by f.id",
             id));
+    // 任务样本中心（任务书 7(7)/(8)）：无人机架次上传的原始影像保存为 observation，
+    // 这里带出任务、架次、识别候选（只读展示，不改原图）与复核状态。
+    List<Map<String, Object>> samples =
+        db.queryForList(
+            "select o.id,o.created_at,o.state_code,o.model_name,o.uncertain,o.count_est,"
+                + " o.note,o.owner_id,o.flight_id,o.task_type,"
+                + " o.original_data is not null as has_original,"
+                + " date_format(o.created_at,'%Y-%m-%d %H:%i') as created,"
+                + " f.start_time,f.end_time,f.abnormal,f.plan_version,"
+                + " coalesce(f.start_time,'') as flight_time,"
+                + " a.display_name as owner_name,"
+                + " (select concat(s.cn,' / ',s.latin) from candidate c join species s on s.id=c.species_id"
+                + "   where c.observation_id=o.id order by c.rank_no limit 1) as top_species,"
+                + " (select c.similarity from candidate c where c.observation_id=o.id"
+                + "   order by c.rank_no limit 1) as top_similarity"
+                + " from observation o left join drone_flight f on f.id=o.flight_id"
+                + " left join account a on a.id=o.owner_id"
+                + " where o.task_id=? and o.deleted=false order by o.created_at desc, o.id",
+            id);
+    for (Map<String, Object> s : samples) {
+      s.put(
+          "candidates",
+          db.queryForList(
+              "select c.rank_no,c.similarity,c.species_id,s.cn,s.latin,s.kind"
+                  + " from candidate c join species s on s.id=c.species_id"
+                  + " where c.observation_id=? order by c.rank_no",
+              s.get("id")));
+      s.put("has_original", Accounts.truthy(s.get("has_original")));
+      s.put("uncertain", Accounts.truthy(s.get("uncertain")));
+    }
+    t.put("samples", samples);
     t.put(
         "acceptances",
         db.queryForList(
@@ -1966,6 +2223,14 @@ public class FieldApi {
     private String surveyGoal;
     private String materialReq;
     private String taskBoundary;
+    /** 无人机巡查计划（任务书 7(7)）：普查多边形、起降点、计划样线、影像要求、执行时间、样本要求。 */
+    private String censusBoundary;
+    private Double takeoffLat;
+    private Double takeoffLng;
+    private List<FlightLine> flightLines;
+    private String imageReq;
+    private String execTime;
+    private String sampleReq;
 
     public String getTitle() {
       return title;
@@ -2039,6 +2304,67 @@ public class FieldApi {
     public String getTaskBoundary() {
       return taskBoundary;
     }
+
+    /** 普查多边形（任务书 7(7)：无人机巡查必须设置，落在所选作业区/分区内）。 */
+    public String getCensusBoundary() {
+      return censusBoundary;
+    }
+
+    public Double getTakeoffLat() {
+      return takeoffLat;
+    }
+
+    public Double getTakeoffLng() {
+      return takeoffLng;
+    }
+
+    /** 计划样线（任务书 7(7)：每条至少 2 个顶点，顶点须落在所选执行范围内）。 */
+    public List<FlightLine> getFlightLines() {
+      return flightLines;
+    }
+
+    /** 影像要求（任务书 7(7)：无人机任务必填；地面任务为选填的采集要求补充）。 */
+    public String getImageReq() {
+      return imageReq;
+    }
+
+    /** 执行时间（任务书 7(7)：无人机任务必填，如 2026-12-12 09:00–11:00）。 */
+    public String getExecTime() {
+      return execTime;
+    }
+
+    /** 样本采集要求（任务书 7(6)：图像、音频及植物样本要求可按任务另行设置）。 */
+    public String getSampleReq() {
+      return sampleReq;
+    }
+  }
+
+  /** 一条计划样线：名称 + 有序顶点。 */
+  public static class FlightLine {
+    private String name;
+    private List<Vertex> vertices;
+
+    public String getName() {
+      return name;
+    }
+
+    public List<Vertex> getVertices() {
+      return vertices;
+    }
+  }
+
+  /** 单个经纬度点（样线顶点）。 */
+  public static class Vertex {
+    private Double lat;
+    private Double lng;
+
+    public Double getLat() {
+      return lat;
+    }
+
+    public Double getLng() {
+      return lng;
+    }
   }
 
   /**
@@ -2065,7 +2391,15 @@ public class FieldApi {
     if (!Set.of("GROUND", "DRONE").contains(taskMode)) {
       taskMode = "GROUND";
     }
-    if (plan.getPoints() == null || plan.getPoints().isEmpty() || plan.getPoints().size() > 12) {
+    boolean drone = "DRONE".equals(taskMode);
+    // 任务书 7(5)：地面任务至少有 1 个走查点；无人机任务以普查区域、起降点与计划样线为核心，
+    // 走查点可以不填（两项都允许 0–12 个；地面任务不能为 0）。
+    int pointCount = plan.getPoints() == null ? 0 : plan.getPoints().size();
+    if (drone) {
+      if (pointCount > 12) {
+        throw bad("计划点最多 12 个");
+      }
+    } else if (pointCount < 1 || pointCount > 12) {
       throw bad("请设置 1–12 个计划点");
     }
     // ---- 第 1 步：作业区校验 ----
@@ -2181,13 +2515,49 @@ public class FieldApi {
       taskBoundary =
           validateTaskBoundary(taskBoundary, wa, sub, areaCenterLat, areaCenterLng);
     }
+    // 无人机巡查计划（任务书 7(7)）：普查多边形、起降点、计划样线、影像要求、执行时间。
+    // 普查区域与样线不得越出任务执行范围（所选作业区/分区，以及任务多边形）；起降点须在授权作业区内。
+    String censusBoundary = "";
+    Double takeoffLat = null;
+    Double takeoffLng = null;
+    String flightLines = "";
+    String imageReq = "";
+    String execTime = "";
+    if (drone) {
+      String censusRaw = required(plan.getCensusBoundary(), 1000, "请设置普查区域多边形");
+      censusBoundary =
+          validateCensusBoundary(
+              censusRaw, wa, sub, areaCenterLat, areaCenterLng, taskBoundary);
+      if (plan.getTakeoffLat() == null || plan.getTakeoffLng() == null) {
+        throw bad("请设置起降点坐标（纬度与经度）");
+      }
+      takeoffLat = coord(plan.getTakeoffLat(), -90, 90);
+      takeoffLng = coord(plan.getTakeoffLng(), -180, 180);
+      if (!insideBoundary(
+          json, (String) wa.get("boundary_json"), areaCenterLat, areaCenterLng, takeoffLat, takeoffLng)) {
+        throw bad("起降点超出授权作业区边界，请重新选取");
+      }
+      if (sub != null
+          && !insideBoundary(
+              json, (String) sub.get("boundary_json"), areaCenterLat, areaCenterLng, takeoffLat, takeoffLng)) {
+        throw bad("起降点超出所选分区边界，请重新选取");
+      }
+      flightLines =
+          validateFlightLines(
+              plan.getFlightLines(), wa, sub, areaCenterLat, areaCenterLng, taskBoundary);
+      imageReq = required(plan.getImageReq(), 300, "请填写影像要求");
+      execTime = required(plan.getExecTime(), 200, "请填写执行时间");
+    }
+    // 样本采集要求（任务书 7(6)）：图像、音频及植物样本要求可按任务另行设置（两种任务均可填）
+    String sampleReq = text(plan.getSampleReq(), 200);
     String id = UUID.randomUUID().toString();
     db.update(
         "insert into field_task(id,title,area_name,org_code,manager_id,worker_id,brief,state_code,"
             + " task_mode,area_id,sub_area_id,project_id,target_species,priority,start_date,end_date,"
             + " task_no,survey_goal,material_req,plan_version,area_version,exec_scope,boundary_snapshot,"
-            + " task_boundary_json)"
-            + " values(?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
+            + " task_boundary_json,survey_boundary_json,takeoff_lat,takeoff_lng,flight_lines_json,"
+            + " image_req,exec_time,sample_req)"
+            + " values(?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?)",
         id,
         title,
         wa.get("name"),
@@ -2209,9 +2579,16 @@ public class FieldApi {
         areaVersion,
         execScope,
         snapshot,
-        taskBoundary);
+        taskBoundary,
+        censusBoundary,
+        takeoffLat,
+        takeoffLng,
+        flightLines,
+        imageReq,
+        execTime,
+        sampleReq);
     int ord = 0;
-    for (PlanPoint p : plan.getPoints()) {
+    for (PlanPoint p : plan.getPoints() == null ? List.<PlanPoint>of() : plan.getPoints()) {
       if (p == null) {
         throw bad("计划点不能为空");
       }
@@ -2262,8 +2639,11 @@ public class FieldApi {
         id,
         a,
         "发布任务",
-        "已锁定作业区边界、点位与到达半径（计划 v1 · 区域 v" + areaVersion + " · "
-            + (sub != null ? "分区 " + sub.get("name") : "整个作业区") + "）");
+        drone
+            ? "已锁定作业区边界、普查区域、起降点、计划样线与影像要求（计划 v1 · 区域 v" + areaVersion
+                + " · " + (sub != null ? "分区 " + sub.get("name") : "整个作业区") + "）"
+            : "已锁定作业区边界、点位与到达半径（计划 v1 · 区域 v" + areaVersion + " · "
+                + (sub != null ? "分区 " + sub.get("name") : "整个作业区") + "）");
     return Map.of("id", id, "taskNo", taskNo);
   }
 
@@ -2902,9 +3282,70 @@ public class FieldApi {
         }
       }
     }
+    // 无人机巡查（任务书 7(7)/(8)）：送验前须有架次、每架次有原始影像、填写现场总结，
+    // 且架次须与当前计划版本一致（重开计划后旧架次不能当作新计划的执行结果）。
+    if ("DRONE".equals(t.get("task_mode"))) {
+      checkDroneComplete(id, t, false);
+    }
     db.update("update field_task set state_code='SUBMITTED' where id=?", id);
-    event(id, a, "送交验收", "必到点材料与照片数要求已满足");
+    event(
+        id,
+        a,
+        "送交验收",
+        "DRONE".equals(t.get("task_mode"))
+            ? "已提交架次、原始影像与现场总结，等待带队人核对计划版本与架次材料"
+            : "必到点材料与照片数要求已满足");
     return Map.of("ok", true);
+  }
+
+  /**
+   * 无人机任务执行完整性检查（任务书 7(7)/(8)）：
+   *   · 至少记录 1 个架次，且至少 1 个架次上传了原始影像（drone_flight.image_data 非空）；
+   *   · 每个架次的起止时间完整；
+   *   · 架次所依据的计划版本 = 任务当前计划版本（重开计划后须按新版本补记架次）；
+   *   · 已填写现场总结。
+   * acceptance=true 时消息用于验收核对（不得通过），false 时用于送验提示。
+   */
+  private void checkDroneComplete(String taskId, Map<String, Object> t, boolean acceptance) {
+    String prefix = acceptance ? "无人机任务不能通过验收：" : "无人机任务送验前：";
+    int planVersion = t.get("plan_version") == null ? 1 : ((Number) t.get("plan_version")).intValue();
+    List<Map<String, Object>> flights =
+        db.queryForList(
+            "select id,start_time,end_time,plan_version,image_data is not null as has_image,"
+                + " abnormal from drone_flight where task_id=? order by id",
+            taskId);
+    if (flights.isEmpty()) {
+      throw conflict(prefix + "尚未记录任何架次");
+    }
+    boolean hasImage = false;
+    for (Map<String, Object> f : flights) {
+      String no = flightNo(f);
+      if (Accounts.truthy(f.get("has_image"))) {
+        hasImage = true;
+      }
+      if (text(f.get("start_time"), 30).isBlank() || text(f.get("end_time"), 30).isBlank()) {
+        throw conflict(prefix + "架次 " + no + " 缺少开始或结束时间");
+      }
+      int fv = f.get("plan_version") == null ? 0 : ((Number) f.get("plan_version")).intValue();
+      if (fv != planVersion) {
+        throw conflict(
+            prefix + "架次 " + no + " 依据计划 v" + fv + "，与当前计划 v" + planVersion
+                + " 不一致，请按最新计划补记架次");
+      }
+    }
+    if (!hasImage) {
+      throw conflict(prefix + "没有任何架次上传原始影像");
+    }
+    if (text(t.get("summary"), 1000).isBlank()) {
+      throw conflict(prefix + "尚未填写现场总结");
+    }
+  }
+
+  /** 架次编号：start_time 形如「F-01 14:30」，取空格前的编号。 */
+  private String flightNo(Map<String, Object> f) {
+    String st = text(f.get("start_time"), 30);
+    int sp = st.indexOf(' ');
+    return sp > 0 ? st.substring(0, sp) : st;
   }
 
   /**
@@ -2978,6 +3419,14 @@ public class FieldApi {
    * 与队员送验 check 是同一套口径（points() 的 photo_count），避免「页面显示达标、验收说不足」。
    */
   private void checkAcceptanceComplete(String taskId) {
+    // 无人机任务（任务书 7(7)/(8)）：核对计划版本、架次起止、影像和现场总结。
+    Map<String, Object> t =
+        db.queryForMap(
+            "select id,task_mode,plan_version,state_code,summary from field_task where id=?",
+            taskId);
+    if ("DRONE".equals(t.get("task_mode"))) {
+      checkDroneComplete(taskId, t, true);
+    }
     for (Map<String, Object> p : points(taskId)) {
       boolean must = Accounts.truthy(p.get("must_visit"));
       boolean has = p.get("visit_id") != null;
@@ -3095,7 +3544,7 @@ public class FieldApi {
 
   // ==================== 无人机巡查（加分项） ====================
 
-  /** 记录一次无人机架次：起止时间、现场说明、可选影像。 */
+  /** 记录一次无人机架次：起止时间、执行人、现场说明、异常情况、可选原始影像（任务书 7(7)）。 */
   @PostMapping("/tasks/{id}/flights")
   @Transactional
   @Audited("记录无人机架次")
@@ -3105,6 +3554,7 @@ public class FieldApi {
       @RequestParam String start,
       @RequestParam String end,
       @RequestParam String note,
+      @RequestParam(required = false, defaultValue = "") String abnormal,
       @RequestParam(required = false) MultipartFile file) {
     Accounts.Actor a = require(r, "RANGER");
     Map<String, Object> t = task(id, a, true);
@@ -3130,14 +3580,17 @@ public class FieldApi {
       throw bad("结束时间不能早于开始时间");
     }
     String flightNote = text(note, 400);
+    String abnormalText = text(abnormal, 300);
     // 架次编号：任务内顺序号，形如 F-01，便于报告引用
     Integer seqRow =
         db.queryForObject(
             "select count(*) from drone_flight where task_id=?", Integer.class, id);
     int seq = (seqRow == null ? 0 : seqRow) + 1;
     String flightNo = String.format("F-%02d", seq);
-    // 影像是可选的：没上传就存 null，页面上显示「无影像」。
+    String flightId = UUID.randomUUID().toString();
+    // 影像是可选的：没上传就存 null，页面上显示「无影像」；送验时要求每架次都有影像与总结。
     byte[] image = null;
+    PhotoService.Photo photo = null;
     if (file != null && !file.isEmpty()) {
       // 10 MB 上限，和后端 multipart 配置、页面提示保持一致。
       if (file.getSize() > 10 * 1024 * 1024L) {
@@ -3148,19 +3601,144 @@ public class FieldApi {
       } catch (java.io.IOException e) {
         throw bad("影像无法读取");
       }
+      // 原始影像先解码校验（非图片或损坏直接拒绝），之后的识别只用于生成候选，不覆盖原图。
+      photo = photos.readStored(image, null);
     }
+    // 架次所依据的计划版本：发布/重开时的计划版本，送验与验收按它核对。
+    int planVersion = ((Number) t.get("plan_version")).intValue();
     db.update(
-        "insert into drone_flight(id,task_id,pilot_id,start_time,end_time,note,image_data)"
-            + " values(?,?,?,?,?,?,?)",
-        UUID.randomUUID().toString(),
+        "insert into drone_flight(id,task_id,pilot_id,start_time,end_time,note,image_data,"
+            + " abnormal,plan_version) values(?,?,?,?,?,?,?,?,?)",
+        flightId,
         id,
         a.getId(),
         flightNo + " " + st,
         flightNo + " " + en,
         flightNote.isBlank() ? "架次 " + flightNo : flightNote,
-        image);
-    event(id, a, "记录架次", "架次 " + flightNo + " " + st + " 至 " + en);
+        image,
+        abnormalText,
+        planVersion);
+    // 上传了原始影像 → 任务样本中心：保存为 observation（任务/架次/区域/计划版本可追溯），
+    // 自动跑本地识别生成候选与模拟计数，不覆盖原始影像。
+    String sampleMsg = "";
+    if (photo != null) {
+      try {
+        ClipClassifier.Result result = classifier.predict(photo.getPixels());
+        // 模拟计数：1–3，仅用于演示「识图计数」展示（任务书 7(7) 允许模拟接口）
+        int countEst = 1 + Math.floorMod(java.util.Arrays.hashCode(image), 3);
+        String sampleId =
+            observations.create(
+                a,
+                photo,
+                result,
+                "无人机架次 " + flightNo + " 原始影像",
+                "DRONE",
+                ClipClassifier.NAME,
+                "无人机架次原始影像已保存，自动识别候选已生成");
+        db.update(
+            "update observation set task_id=?,flight_id=?,count_est=? where id=?",
+            id,
+            flightId,
+            countEst,
+            sampleId);
+        sampleMsg = "，影像已存入任务样本中心（模拟计数 " + countEst + "）";
+      } catch (Exception e) {
+        // 识别失败不能影响架次记录本身：影像已存 drone_flight，页面仍可看原图。
+        sampleMsg = "，但自动识别未成功（" + e.getMessage() + "），已保留原始影像";
+      }
+    }
+    event(
+        id,
+        a,
+        "记录架次",
+        "架次 " + flightNo + " " + st + " 至 " + en + (abnormalText.isBlank() ? "" : "，异常：" + abnormalText)
+            + (image == null ? "（未上传影像）" : sampleMsg) + "；计划 v" + planVersion);
     return Map.of("ok", true);
+  }
+
+  /** 填写/修改现场总结（任务书 7(7)/(8)）：执行人在送验前填写，验收时核对。 */
+  @PostMapping("/tasks/{id}/summary")
+  @Transactional
+  @Audited("填写现场总结")
+  public Map<String, Boolean> saveSummary(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "RANGER");
+    Map<String, Object> t = task(id, a, true);
+    if (!"DRONE".equals(t.get("task_mode"))) {
+      throw bad("只有无人机巡查任务需要填写飞行现场总结");
+    }
+    if (!Set.of("ACTIVE", "RETURNED").contains(t.get("state_code"))) {
+      throw conflict("当前状态不能填写现场总结");
+    }
+    String summary = required(b.get("summary"), 1000, "请填写现场总结");
+    db.update("update field_task set summary=? where id=?", summary, id);
+    event(id, a, "填写现场总结", summary);
+    return Map.of("ok", true);
+  }
+
+  /**
+   * 任务样本申请专家复核（任务书 7(7)）：队员把本任务某条架次样本提交专家复核。
+   * 观察记录本身是识图/复核模块的数据，这里只做任务权限校验与归属校验，再复用 submit。
+   */
+  @PostMapping("/tasks/{id}/samples/{sid}/request")
+  @Transactional
+  @Audited("申请样本复核")
+  public Map<String, Boolean> requestSampleReview(
+      HttpServletRequest r,
+      @PathVariable String id,
+      @PathVariable String sid,
+      @RequestBody(required = false) Map<String, Object> b) {
+    Accounts.Actor a = member(r);
+    task(id, a, false);
+    Integer n =
+        db.queryForObject(
+            "select count(*) from observation where id=? and task_id=? and deleted=false",
+            Integer.class,
+            sid,
+            id);
+    if (n == null || n == 0) {
+      throw missing();
+    }
+    String why = text(b == null ? "" : b.get("why"), 300);
+    observations.submit(sid, a, why);
+    event(id, a, "申请样本复核", "样本 " + sid + " 提交专家复核" + (why.isBlank() ? "" : "：" + why));
+    return Map.of("ok", true);
+  }
+
+  /**
+   * 任务样本原图（任务书 7(7)）：显示架次原始影像，不以识别结果图覆盖原图。
+   * 权限与任务详情一致（本任务可见者才可看），因此带队人也能在任务页核对原图。
+   */
+  @GetMapping("/tasks/{id}/samples/{sid}/original")
+  public ResponseEntity<byte[]> sampleOriginal(
+      HttpServletRequest r, @PathVariable String id, @PathVariable String sid) {
+    task(id, member(r), false);
+    List<Map<String, Object>> rows =
+        db.queryForList(
+            "select original_data,original_mime,image_data from observation"
+                + " where id=? and task_id=? and deleted=false",
+            sid,
+            id);
+    if (rows.isEmpty()) {
+      throw missing();
+    }
+    Map<String, Object> row = rows.get(0);
+    byte[] data = (byte[]) row.get("original_data");
+    String mime = text(row.get("original_mime"), 30);
+    if (data == null) {
+      data = (byte[]) row.get("image_data");
+      mime = "image/jpeg";
+    }
+    if (data == null) {
+      throw missing();
+    }
+    MediaType type;
+    try {
+      type = MediaType.parseMediaType(mime.isBlank() ? "image/jpeg" : mime);
+    } catch (Exception e) {
+      type = MediaType.IMAGE_JPEG;
+    }
+    return ResponseEntity.ok().contentType(type).cacheControl(CacheControl.noStore()).body(data);
   }
 
   /** 架次影像。 */
@@ -3383,11 +3961,16 @@ public class FieldApi {
     String where = reportWhere(a, filters, args);
 
     Map<String, Object> out = new LinkedHashMap<>();
-    // 参数顺序必须与 SQL 文本顺序一致：summary 里 where 出现 5 次（5 个子查询）+ 外层 1 次 = 6 次
-    List<Object> six = new ArrayList<>();
-    for (int i = 0; i < 6; i++) {
-      six.addAll(args);
+    // 参数顺序必须与 SQL 文本顺序一致：summary 里 where 依次出现于
+    //   5 个原汇总子查询 → 4 个无人机子查询 → 外层 from 子句，共 10 次。
+    List<Object> summaryArgs = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      summaryArgs.addAll(args);
     }
+    for (int i = 0; i < 4; i++) {
+      summaryArgs.addAll(args);
+    }
+    summaryArgs.addAll(args);
     out.put("summary", db.queryForMap(
         "select count(*) as tasks,"
             + " sum(case when t.state_code='DONE' then 1 else 0 end) as done_tasks,"
@@ -3412,9 +3995,19 @@ public class FieldApi {
             + ") as audios_total,"
             + " (select count(*) from field_acceptance ac join field_task t2 on t2.id=ac.task_id"
             + "   where ac.result='DONE' and " + where.replace("t.", "t2.")
-            + ") as accepted_tasks"
+            + ") as accepted_tasks,"
+            + " (select count(*) from field_task t2 where " + where.replace("t.", "t2.")
+            + "   and t2.task_mode='DRONE') as drone_tasks,"
+            + " (select count(*) from drone_flight f join field_task t2 on t2.id=f.task_id"
+            + "   where " + where.replace("t.", "t2.") + ") as flights_total,"
+            + " (select count(*) from drone_flight f join field_task t2 on t2.id=f.task_id"
+            + "   where f.image_data is not null and " + where.replace("t.", "t2.")
+            + ") as flight_images,"
+            + " (select count(*) from observation o join field_task t2 on t2.id=o.task_id"
+            + "   where o.task_type='DRONE' and o.deleted=false and " + where.replace("t.", "t2.")
+            + ") as drone_samples"
             + " from field_task t where " + where,
-        six.toArray()));
+        summaryArgs.toArray()));
 
     // 六个维度：每个维度返回 k（显示名）、id、tasks、points、visits、done。
     // 用「任务 left join 点位 left join 当前采集」再 count(distinct ...) 聚合：
@@ -3537,11 +4130,45 @@ public class FieldApi {
     String header;
     String file = "field-" + type + ".csv";
     if (!"tasks".equals(type) && !"points".equals(type) && !"locations".equals(type)
-        && !"samples".equals(type) && !"acceptances".equals(type)) {
-      throw bad("导出类型只能是 tasks / points / locations / samples / acceptances");
+        && !"samples".equals(type) && !"acceptances".equals(type) && !"flights".equals(type)) {
+      throw bad("导出类型只能是 tasks / points / locations / samples / acceptances / flights");
     }
     // 导出 SQL 里的 where 都只出现一次（每个分支都是一条查询），参数就是同一份 args
-    if ("points".equals(type)) {
+    if ("flights".equals(type)) {
+      // 无人机架次与任务样本（任务书 7(7)/(8)）：架次编号、执行人、起止时间、异常、计划版本、
+      // 影像数量与样本识别/复核状态；同一任务多个样本时按架次分组，任务与样本数保持一致口径。
+      file = "field-flights.csv";
+      header =
+          "\uFEFF任务编号,任务名称,作业区,分区,架次编号,执行人,开始时间,结束时间,现场说明,异常情况,"
+              + "计划版本,架次影像数,样本数,样本原图数,样本最高候选,复核状态,现场总结\r\n";
+      rows = db.queryForList(
+          "select t.task_no,t.title,t.area_name,coalesce(sa.name,'') as sub_name,"
+              + " coalesce(substring_index(f.start_time,' ',1),'') as flight_no,"
+              + " coalesce(a.display_name,'') as pilot,f.start_time,f.end_time,f.note,f.abnormal,"
+              + " f.plan_version,"
+              + " (select count(*) from drone_flight f2 where f2.id=f.id"
+              + "   and f2.image_data is not null) as images,"
+              + " (select count(*) from observation o where o.flight_id=f.id"
+              + "   and o.task_id=t.id and o.deleted=false) as samples,"
+              + " (select count(*) from observation o where o.flight_id=f.id"
+              + "   and o.task_id=t.id and o.deleted=false and o.original_data is not null) as originals,"
+              + " (select concat(s.cn,' ',round(c.similarity,3)) from observation o"
+              + "   join candidate c on c.observation_id=o.id join species s on s.id=c.species_id"
+              + "   where o.flight_id=f.id and o.task_id=t.id and o.deleted=false"
+              + "   order by c.rank_no limit 1) as top_candidate,"
+              + " (select case when sum(o.state_code='CONFIRMED')>0 then '已通过'"
+              + "   when sum(o.state_code='PENDING')>0 then '待复核'"
+              + "   when sum(o.state_code='MORE')>0 then '需补材料'"
+              + "   when sum(o.state_code='UNRESOLVED')>0 then '暂不能确定'"
+              + "   else '已保存' end from observation o"
+              + "   where o.flight_id=f.id and o.task_id=t.id and o.deleted=false) as review_state,"
+              + " t.summary "
+              + "from drone_flight f join field_task t on t.id=f.task_id"
+              + " left join work_sub_area sa on sa.id=t.sub_area_id"
+              + " left join account a on a.id=f.pilot_id where " + where
+              + " order by t.created_at desc,t.id,f.start_time,f.id",
+          args.toArray());
+    } else if ("points".equals(type)) {
       header =
           "\uFEFF任务编号,任务名称,作业区,分区,执行方式,点位序号,点位名称,计划纬度,计划经度,"
               + "到达半径米,是否必到,最低照片数,已传照片数,音频数,来源,坐标系,"
@@ -3621,7 +4248,7 @@ public class FieldApi {
       header =
           "\uFEFF任务编号,任务名称,项目,作业区,分区,执行方式,执行范围,目标物种,优先级,"
               + "负责人,执行人,计划版本,区域版本,状态,开始日期,结束日期,计划点数,已采集点数,"
-              + "已验收通过点数,必到点数,照片数,验收次数\r\n";
+              + "已验收通过点数,必到点数,照片数,验收次数,架次数,架次影像数,任务样本数\r\n";
       rows = db.queryForList(
           "select t.task_no,t.title,coalesce(pr.name,'') as project_name,t.area_name,"
               + " coalesce(sa.name,'整个作业区') as sub_name,t.task_mode,t.exec_scope,"
@@ -3639,7 +4266,12 @@ public class FieldApi {
               + " (select count(*) from field_visit_photo ph join field_visit v on v.id=ph.visit_id"
               + "   join field_point p on p.id=v.point_id where p.task_id=t.id"
               + "   and ph.mime like 'image/%') as photos,"
-              + " (select count(*) from field_acceptance ac where ac.task_id=t.id) as acceptances "
+              + " (select count(*) from field_acceptance ac where ac.task_id=t.id) as acceptances,"
+              + " (select count(*) from drone_flight f where f.task_id=t.id) as flights,"
+              + " (select count(*) from drone_flight f where f.task_id=t.id"
+              + "   and f.image_data is not null) as flight_images,"
+              + " (select count(*) from observation o where o.task_id=t.id"
+              + "   and o.task_type='DRONE' and o.deleted=false) as drone_samples "
               + base + order,
           args.toArray());
     }

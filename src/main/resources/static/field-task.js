@@ -380,8 +380,70 @@
         // 解析失败只是不画任务多边形，不影响计划点与实测点
       }
     }
-    var pts = data.points || [];
+    // 任务多边形（可选）：发布时在作业区/分区内进一步圈定的任务边界，用暖色虚线区分
+    var taskBoundary = false;
+    if (data.task_boundary_json) {
+      try {
+        var tb = typeof data.task_boundary_json === 'string'
+          ? JSON.parse(data.task_boundary_json) : data.task_boundary_json;
+        if (tb && tb.type === 'polygon' && Array.isArray(tb.vertices) && tb.vertices.length >= 3) {
+          drawBoundary(map, tb, {
+            color: '#b07d2b', weight: 2, fillOpacity: 0.04, dashArray: '4 3'
+          }, data.area_center_lat, data.area_center_lng);
+          taskBoundary = true;
+        }
+      } catch (e) {
+        // 解析失败只是不画任务多边形，不影响计划点与实测点
+      }
+    }
+    // 无人机巡查计划（任务书 7(7)）：普查区域（橙红虚线）、起降点（红点）、计划样线（紫色）
     var bounds = [];
+    if (data.survey_boundary_json) {
+      try {
+        var cb = typeof data.survey_boundary_json === 'string'
+          ? JSON.parse(data.survey_boundary_json) : data.survey_boundary_json;
+        if (cb && cb.type === 'polygon' && Array.isArray(cb.vertices) && cb.vertices.length >= 3) {
+          var cpts = cb.vertices.map(function (v) { return [Number(v.lat), Number(v.lng)]; })
+            .filter(function (p) { return isFinite(p[0]) && isFinite(p[1]); });
+          if (cpts.length >= 3) {
+            L.polygon(cpts, {
+              color: '#c2410c', weight: 2, fillOpacity: 0.08, dashArray: '5 4'
+            }).addTo(map).bindTooltip('普查区域（任务书 7(7)）');
+            for (var cv = 0; cv < cpts.length; cv++) bounds.push(cpts[cv]);
+          }
+        }
+      } catch (e) {
+        // 普查区域解析失败只是不画，不影响其它图层
+      }
+    }
+    if (data.flight_lines && data.flight_lines.length) {
+      for (var fl = 0; fl < data.flight_lines.length; fl++) {
+        var line = data.flight_lines[fl];
+        var lpts = (line.vertices || []).map(function (v) {
+          return [Number(v.lat), Number(v.lng)];
+        }).filter(function (p) { return isFinite(p[0]) && isFinite(p[1]); });
+        for (var lp = 0; lp < lpts.length; lp++) bounds.push(lpts[lp]);
+        if (lpts.length >= 2) {
+          L.polyline(lpts, { color: '#6d28d9', weight: 3, opacity: 0.9 }).addTo(map)
+            .bindTooltip('计划样线 ' + (line.name || ''));
+        }
+        for (var lv = 0; lv < lpts.length; lv++) {
+          L.circleMarker(lpts[lv], {
+            radius: 4, color: '#6d28d9', fillColor: '#6d28d9', fillOpacity: 0.9
+          }).addTo(map).bindTooltip('样线 ' + (line.name || '') + ' 顶点 ' + (lv + 1));
+        }
+      }
+    }
+    if (data.takeoff_lat != null && data.takeoff_lng != null) {
+      var tk = [Number(data.takeoff_lat), Number(data.takeoff_lng)];
+      if (isFinite(tk[0]) && isFinite(tk[1])) {
+        bounds.push(tk);
+        L.circleMarker(tk, {
+          radius: 7, color: '#dc2626', fillColor: '#dc2626', fillOpacity: 0.95, weight: 2
+        }).addTo(map).bindTooltip('起降点（授权作业区内）');
+      }
+    }
+    var pts = data.points || [];
     if (taskBoundary && data.task_boundary_json) {
       try {
         var tbv = (typeof data.task_boundary_json === 'string'

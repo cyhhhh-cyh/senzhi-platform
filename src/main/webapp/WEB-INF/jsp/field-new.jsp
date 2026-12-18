@@ -45,6 +45,10 @@
           </label>
           <label>调查目标<input name="surveyGoal" maxlength="300" placeholder="例如：摸清东山样地鸟类与叶片病害情况"></label>
           <label>材料要求<input name="materialReq" maxlength="300" placeholder="例如：每点至少 1 张全景照，记录生境与数量"></label>
+          <%-- 样本采集要求（任务书 7(6)）：图像、音频及植物样本要求可按任务另行设置；两种执行方式都可填。 --%>
+          <label>样本采集要求（选填：图像 / 音频 / 植物样本）
+            <input name="sampleReq" maxlength="200" placeholder="例如：每点 1 张全景 + 1 段鸟鸣音频；植物样本另附编号">
+          </label>
           <label>优先级
             <select name="priority">
               <option value="高">高</option>
@@ -84,8 +88,8 @@
             </select>
           </label>
           <label>执行方式
-            <select name="taskMode">
-              <option value="GROUND">地面走查</option>
+            <select name="taskMode" id="taskModeSelect">
+              <option value="GROUND" selected>地面走查</option>
               <option value="DRONE">无人机巡查（加分项）</option>
             </select>
           </label>
@@ -102,6 +106,13 @@
           <span class="map-actions">
             <button type="button" class="secondary" id="taskBoundaryModeBtn">画任务边界（点地图）</button>
             <button type="button" class="secondary" id="clearTaskBoundaryBtn">清空任务边界</button>
+            <%-- 无人机巡查绘制工具（任务书 7(7)）：只在执行方式为「无人机巡查」时显示 --%>
+            <span id="droneTools" hidden>
+              <button type="button" class="secondary" id="censusModeBtn">画普查区域（点地图）</button>
+              <button type="button" class="secondary" id="takeoffPickBtn">取起降点（点地图）</button>
+              <button type="button" class="secondary" id="flightLineModeBtn">画计划样线（点地图）</button>
+              <button type="button" class="secondary" id="clearDroneBtn">清空巡查绘制</button>
+            </span>
             <button type="button" class="secondary" id="clearPickBtn">清空全部计划点</button>
             <span class="meta coord-tag">坐标系：WGS84</span>
           </span>
@@ -112,12 +123,59 @@
         <p class="meta" id="planMapHint">尚未在地图上取点。</p>
       </section>
 
-      <label>计划点（每行一个：名称,纬度,经度,到达半径米[,是否必到,最少照片数[,现场说明]]）
-        <textarea name="points" id="pointsText" required rows="4" placeholder="林缘入口,40.00140,116.33840,80&#10;水岸步道,40.00210,116.33930,80,是,1,水岸巡查"></textarea>
-      </label>
-      <p class="meta">计划点由你自行设计：可以点地图取点、拖动圆点调整，也可以直接按格式手填；本页不预置任何计划点，至少填 1 个。
-        每个点默认「必到、至少 1 张照片」。需要调整时追加「是否必到（是/否）,最少照片数」，第 7 列现场说明可再追加。
-        发布时锁定空间范围与区域版本；发布后计划不能直接修改，确需调整由带队人「重开计划」生成新版本。</p>
+      <%-- 地面走查计划点：无人机任务以普查区域、起降点和计划样线为核心，可不填走查点 --%>
+      <div id="groundBlock">
+        <label>计划点（每行一个：名称,纬度,经度,到达半径米[,是否必到,最少照片数[,现场说明]]）
+          <textarea name="points" id="pointsText" required rows="4" placeholder="林缘入口,40.00140,116.33840,80&#10;水岸步道,40.00210,116.33930,80,是,1,水岸巡查"></textarea>
+        </label>
+        <p class="meta">计划点由你自行设计：可以点地图取点、拖动圆点调整，也可以直接按格式手填；本页不预置任何计划点，至少填 1 个。
+          每个点默认「必到、至少 1 张照片」。需要调整时追加「是否必到（是/否）,最少照片数」，第 7 列现场说明可再追加。
+          发布时锁定空间范围与区域版本；发布后计划不能直接修改，确需调整由带队人「重开计划」生成新版本。</p>
+      </div>
+
+      <%-- 无人机巡查计划（任务书 7(7)）：普查多边形、起降点、计划样线、影像要求与执行时间。
+           只在执行方式选择「无人机巡查」时显示；所有几何都受所选作业区/分区（及任务边界）约束，后端统一校验。 --%>
+      <div id="droneBlock" hidden>
+        <h2>无人机巡查计划（任务书 7(7)）</h2>
+        <div class="two-panels">
+          <div>
+            <label>普查区域多边形（每行：纬度,经度，首尾须闭合；顶点落在所选作业区/分区与任务边界内）
+              <textarea name="censusBoundary" id="censusText" rows="4"
+                        placeholder="40.00190,116.33880&#10;40.00190,116.33970&#10;40.00250,116.33970&#10;40.00250,116.33880&#10;40.00190,116.33880"></textarea>
+            </label>
+            <p class="meta">可点上方「画普查区域」后连续点地图追加顶点，也可直接手填；须落在所选执行范围（作业区或分区）与任务边界内。</p>
+          </div>
+          <div>
+            <label>起降点纬度
+              <input name="takeoffLat" id="takeoffLat" type="number" step="any" placeholder="点「取起降点」后自动填入">
+            </label>
+            <label>起降点经度
+              <input name="takeoffLng" id="takeoffLng" type="number" step="any" placeholder="40.00195, 116.33890 等">
+            </label>
+            <p class="meta">起降点须在授权作业区（选择了分区时也须在分区）内；可点地图选取或手工填写。</p>
+          </div>
+        </div>
+        <div class="two-panels">
+          <div>
+            <label>计划样线（每行：样线编号,纬度,经度；同一编号连续行按顺序连成一条，每条至少 2 个点）
+              <textarea name="flightLines" id="flightLinesText" rows="4"
+                        placeholder="L1,40.00195,116.33895&#10;L1,40.00245,116.33945&#10;L2,40.00240,116.33890&#10;L2,40.00200,116.33960"></textarea>
+            </label>
+            <p class="meta">可点「画计划样线」后在地图上连续取点：按下方「当前样线编号」写入文本，改编号后再点即开始下一条样线。</p>
+          </div>
+          <div>
+            <label>当前样线编号（点地图画样线时写入此行编号）
+              <input id="lineName" maxlength="30" value="L1" placeholder="L1">
+            </label>
+            <label>影像要求（必填）
+              <input name="imageReq" id="imageReq" maxlength="300" placeholder="例如：每架次至少 1 张航拍原图，覆盖普查区岸线植被">
+            </label>
+            <label>执行时间（必填）
+              <input name="execTime" id="execTime" maxlength="200" placeholder="例如：2026-12-12 09:00–11:00">
+            </label>
+          </div>
+        </div>
+      </div>
 
       <%-- 可选：在所选作业区/分区内再圈一个任务多边形（每行 纬度,经度，首尾闭合）。
            留空表示整个所选范围；填了则计划点必须落在多边形内，服务端会校验。 --%>

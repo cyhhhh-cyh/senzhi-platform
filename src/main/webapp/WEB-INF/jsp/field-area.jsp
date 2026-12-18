@@ -109,6 +109,14 @@
           <input name="adminRegion" maxlength="100" placeholder="例如：北京市海淀区"
                  value="<c:out value='${editArea.admin_region}'/>">
         </label>
+        <label>作业区负责人（任务书 7(3)）
+          <select name="managerId">
+            <option value="">${not empty editArea ? '保留原负责人' : '默认当前操作者'}</option>
+            <c:forEach var="m" items="${managers}">
+              <option value="${m.id}" ${editArea.manager_id == m.id ? 'selected' : ''}><c:out value="${m.display_name}"/></option>
+            </c:forEach>
+          </select>
+        </label>
         <label>边界类型
           <%-- id="boundaryType" 是 field-area.js 的挂载点：变化时 sync() 切显隐 --%>
           <select name="type" id="boundaryType">
@@ -181,6 +189,8 @@
           <p class="meta">
             分区编号在作业区内唯一；顶点须落在父作业区边界内；与同区其它分区重叠时须勾选「确认重叠」。
           </p>
+          <p class="meta">提示：父作业区下拉里只有已保存的作业区；新建的作业区请先点左栏「建档」保存，再回来建分区，
+            未保存的作业区在地图上不会作为可选的父区出现。</p>
         </c:otherwise>
       </c:choose>
       <c:set var="subAction" value="${empty editSub ? ctx.concat('/field/subareas') : ctx.concat('/field/subareas/').concat(editSub.id).concat('/update')}"/>

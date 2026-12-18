@@ -38,6 +38,10 @@
   // 草稿相关图层统一放一个图层组：清空只需 clearLayers()
   var draftGroup = null;
   var draftShape = null;
+  // 参考层：另一张表单的临时几何（建分区时左栏作业区尚未保存的边界）。
+  // 不能放进 draftGroup，因为切换表单时 redrawFromForm 会清空 draftGroup；
+  // 单独一层才能在当前草稿清空后仍把父区草稿画成灰绿虚线，避免「刚画的作业区不见了」。
+  var refGroup = null;
   var mapRef = null;
   // 当前草稿的控制点（矩形两角 / 圆心 / 多边形顶点）。
   // 单独记数组是因为清空草稿、首尾闭合同步、拖拽后重画都要遍历它们。
@@ -312,6 +316,7 @@
 
     mapRef = initMap(mapEl, areas);
     draftGroup = L.layerGroup().addTo(mapRef);
+    refGroup = L.layerGroup().addTo(mapRef);
 
     initMapToolbar(mapRef);
     initMapClick(mapRef, areaForm, subForm);
@@ -754,6 +759,7 @@
   function redrawFromForm(form) {
     if (!draftGroup) return;
     clearDraftOnly();
+    drawParentDraftRef(form);
     if (!form) return;
     var type = typeOf(form);
 
@@ -796,6 +802,37 @@
         }).addTo(draftGroup);
       }
     }
+  }
+
+  /**
+   * 在参考层画出「另一张表单」的临时几何，只显不编辑：
+   *   - 正在建/改分区时，左栏作业区表单里尚未保存的边界会画成灰绿虚线；
+   *   - 正在建/改作业区时，右栏分区的边界也照此显示，方便对照。
+   * 为什么需要：分区表单聚焦或输入会触发 redrawFromForm(subForm)，原先唯一的
+   * draftGroup 被清空后，左栏刚画的作业区草稿就从地图上消失了，用户会以为选错区，
+   * 进而在父区之外画出越界分区。参考层不参与拖拽，保存仍以后端校验为准。
+   */
+  function drawParentDraftRef(form) {
+    if (!refGroup || !mapRef) return;
+    refGroup.clearLayers();
+    var other = form && form.id === 'subareaForm'
+      ? document.getElementById('areaForm')
+      : document.getElementById('subareaForm');
+    var shape = shapeFromForm(other);
+    if (!shape) return;
+    // 父区草稿用比当前草稿更淡的样式，避免和正在编辑的边界混淆。
+    drawShape(mapRef, shape, {
+      color: '#7d9c88', weight: 2, dashArray: '5 4', fillOpacity: 0.06
+    }, refGroup);
+  }
+
+  /**
+   * 清空另一张表单的参考草稿（不碰输入框）。
+   * 新建分区后点击「清空绘制」时，清掉的是当前分区草稿；父区未保存草稿仍留在参考层，
+   * 因为用户没说要清空作业区表单。
+   */
+  function clearRefOnly() {
+    if (refGroup) refGroup.clearLayers();
   }
 
   /**

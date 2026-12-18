@@ -30,11 +30,15 @@ DELETE FROM field_event WHERE task_id NOT IN ('campus-walk','campus-bird','campu
 DELETE FROM drone_flight WHERE id <> 'seed-flight-1';
 DELETE FROM project_member;
 DELETE FROM project_area;
+-- 任务样本中心（任务书 7(7)）：清掉挂在任务上的观察记录及其候选/复核记录
+DELETE FROM review_event WHERE observation_id IN (SELECT id FROM observation WHERE task_id IS NOT NULL);
+DELETE FROM candidate WHERE observation_id IN (SELECT id FROM observation WHERE task_id IS NOT NULL);
+DELETE FROM observation WHERE task_id IS NOT NULL;
 
--- 1.1 种子架次若之前被清掉则补回（SeedData 只在表为空时插入）
-INSERT IGNORE INTO drone_flight(id,task_id,pilot_id,start_time,end_time,note) VALUES
+-- 1.1 种子架次若之前被清掉则补回（SeedData 只在表为空时插入）；补计划版本与异常列默认值
+INSERT IGNORE INTO drone_flight(id,task_id,pilot_id,start_time,end_time,note,plan_version,abnormal) VALUES
   ('seed-flight-1','campus-drone','ranger','2026-12-12 09:10','2026-12-12 09:35',
-   '教学演示架次：沿普查点航线拍摄岸线植被。');
+   '教学演示架次：沿普查点航线拍摄岸线植被。',1,'');
 
 -- 2. 清掉演示时新建的作业区与分区（保留种子 3 个作业区 + 2 个分区）
 DELETE FROM work_sub_area WHERE id NOT IN ('sub-west','sub-east');
@@ -65,6 +69,19 @@ UPDATE field_task SET
     boundary_snapshot = (SELECT boundary_json FROM work_sub_area s WHERE s.id = field_task.sub_area_id),
     exec_scope = 'SUB', task_boundary_json = ''
  WHERE id = 'campus-drone';
+
+-- 4.1.1 无人机巡查计划（任务书 7(7)）恢复为 FieldSchemaInit 回填的种子值；现场总结清空
+UPDATE field_task SET
+    survey_boundary_json = '{"type":"polygon","vertices":[{"lat":40.00190,"lng":116.33880},{"lat":40.00190,"lng":116.33970},{"lat":40.00250,"lng":116.33970},{"lat":40.00250,"lng":116.33880},{"lat":40.00190,"lng":116.33880}]}',
+    takeoff_lat = 40.00195, takeoff_lng = 116.33890,
+    flight_lines_json = '[{"name":"L1","vertices":[{"lat":40.00195,"lng":116.33895},{"lat":40.00245,"lng":116.33945}]},{"name":"L2","vertices":[{"lat":40.00240,"lng":116.33890},{"lat":40.00200,"lng":116.33960}]}]',
+    image_req = '每架次至少 1 张航拍原图，覆盖普查区岸线植被；原图单独留存不得覆盖',
+    exec_time = '2026-12-12 09:00–11:00',
+    sample_req = '每个架次提交 1 条样本记录，重点识别岸线植被优势种',
+    summary = ''
+ WHERE id = 'campus-drone';
+UPDATE field_task SET sample_req = '' WHERE id <> 'campus-drone';
+UPDATE drone_flight SET plan_version = 1 WHERE id = 'seed-flight-1';
 
 -- 4.2 计划点：半径、照片要求、备注恢复为种子值
 UPDATE field_point SET radius = 80, must_visit = TRUE, min_photos = 1, note = '' WHERE task_id = 'campus-walk';

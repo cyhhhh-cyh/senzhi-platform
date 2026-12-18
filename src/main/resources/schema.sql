@@ -43,7 +43,9 @@ CREATE TABLE IF NOT EXISTS observation (
   task_type VARCHAR(20) NOT NULL DEFAULT 'GENERAL',
   sound_task_id VARCHAR(50),
   lat DOUBLE, lng DOUBLE,
-  INDEX idx_obs_owner (owner_id, created_at), INDEX idx_obs_expert (expert_id, state_code)
+  task_id VARCHAR(50), flight_id VARCHAR(50), count_est INT,
+  INDEX idx_obs_owner (owner_id, created_at), INDEX idx_obs_expert (expert_id, state_code),
+  INDEX idx_obs_task (task_id)
 );
 
 CREATE TABLE IF NOT EXISTS candidate (
@@ -86,6 +88,13 @@ CREATE TABLE IF NOT EXISTS field_task (
   exec_scope VARCHAR(20) NOT NULL DEFAULT 'AREA',
   boundary_snapshot VARCHAR(1000) NOT NULL DEFAULT '',
   task_boundary_json VARCHAR(1000) NOT NULL DEFAULT '',
+  survey_boundary_json VARCHAR(1000) NOT NULL DEFAULT '',
+  takeoff_lat DOUBLE, takeoff_lng DOUBLE,
+  flight_lines_json VARCHAR(2000) NOT NULL DEFAULT '',
+  image_req VARCHAR(300) NOT NULL DEFAULT '',
+  exec_time VARCHAR(200) NOT NULL DEFAULT '',
+  sample_req VARCHAR(200) NOT NULL DEFAULT '',
+  summary VARCHAR(1000) NOT NULL DEFAULT '',
   INDEX idx_field_org (org_code, created_at), INDEX idx_field_area (area_id)
 );
 
@@ -337,5 +346,7 @@ CREATE TABLE IF NOT EXISTS species_sample (
 CREATE TABLE IF NOT EXISTS drone_flight (
   id VARCHAR(50) PRIMARY KEY, task_id VARCHAR(50) NOT NULL,
   pilot_id VARCHAR(50) NOT NULL, start_time VARCHAR(30), end_time VARCHAR(30),
-  note VARCHAR(400), image_data LONGBLOB, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  note VARCHAR(400), image_data LONGBLOB, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  abnormal VARCHAR(300) NOT NULL DEFAULT '',
+  plan_version INT NOT NULL DEFAULT 1
 );

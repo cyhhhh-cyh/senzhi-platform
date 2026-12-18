@@ -7,9 +7,9 @@
   页面组成：
     ① 筛选条件：作业区、分区、执行方式、执行人、目标物种、开始日期区间 from/to（与列表同口径）
     ② 汇总卡片：任务数、已完成、待验收、进行中、待开始、需补正、已取消、验收通过次数、
-       点位数、采集数、照片数、音频数
+       点位数、采集数、照片数、音频数、无人机任务、架次、架次影像、任务样本
     ③ 六维统计表：按作业区 / 分区 / 执行方式 / 月份 / 执行人 / 目标物种
-    ④ 五类导出：任务、点位、定位、样本（照片与音频）、验收结果 —— 均受当前筛选与权限约束
+    ④ 六类导出：任务、点位、定位、样本（照片与音频）、验收结果、无人机架次与任务样本 —— 均受当前筛选与权限约束
     ⑤ 批次任务结果：当前筛选下任务的状态与完成情况
 
   说明：
@@ -78,6 +78,17 @@
     <a class="button secondary" href="${ctx}/field/report">清空筛选</a>
   </form>
 
+  <%-- 数据范围说明（任务书 7(8)：统计和导出受单位、区域、任务权限约束，超级管理员可查询全域） --%>
+  <p class="meta">
+    当前数据范围：
+    <c:choose>
+      <c:when test="${actor.role == 'ADMIN'}">全域（超级管理员）</c:when>
+      <c:when test="${actor.role == 'MANAGER'}">本单位（<c:out value="${actor.org}"/>）全部任务</c:when>
+      <c:otherwise>仅本人任务（队员只能统计与导出分派给自己且已接收执行的任务）</c:otherwise>
+    </c:choose>
+    ；统计与导出用同一套筛选条件与权限条件，数字与 CSV 一致；超级管理员可查询全域。
+  </p>
+
   <%-- 当前筛选摘要（导出链接与筛选参数一致） --%>
   <c:set var="q" value="areaId=${report.filters.areaId}&subAreaId=${report.filters.subAreaId}&mode=${report.filters.mode}&workerId=${report.filters.workerId}&species=${report.filters.species}&from=${report.filters.from}&to=${report.filters.to}"/>
   <p class="actions">
@@ -86,6 +97,7 @@
     <a class="button" href="${ctx}/api/field/export?type=locations&${q}">导出定位 CSV</a>
     <a class="button" href="${ctx}/api/field/export?type=samples&${q}">导出样本/媒体 CSV</a>
     <a class="button" href="${ctx}/api/field/export?type=acceptances&${q}">导出验收结果 CSV</a>
+    <a class="button" href="${ctx}/api/field/export?type=flights&${q}">导出无人机架次与任务样本 CSV</a>
   </p>
 
   <%-- 汇总卡片 --%>
@@ -102,6 +114,10 @@
     <div class="stat"><span class="stat-num">${report.summary.visits_total}</span><span class="meta">采集记录</span></div>
     <div class="stat"><span class="stat-num">${report.summary.photos_total}</span><span class="meta">照片</span></div>
     <div class="stat"><span class="stat-num">${report.summary.audios_total}</span><span class="meta">音频</span></div>
+    <div class="stat"><span class="stat-num">${report.summary.drone_tasks}</span><span class="meta">无人机任务</span></div>
+    <div class="stat"><span class="stat-num">${report.summary.flights_total}</span><span class="meta">无人机架次</span></div>
+    <div class="stat"><span class="stat-num">${report.summary.flight_images}</span><span class="meta">架次影像</span></div>
+    <div class="stat"><span class="stat-num">${report.summary.drone_samples}</span><span class="meta">任务样本</span></div>
   </div>
 
   <%-- 六维统计表：两两并排，避免每个维度独占一整行把页面拉得很长；空维度显示「无数据」 --%>
