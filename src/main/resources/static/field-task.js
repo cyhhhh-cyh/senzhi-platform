@@ -380,22 +380,6 @@
         // 解析失败只是不画任务多边形，不影响计划点与实测点
       }
     }
-    // 任务多边形（可选）：发布时在作业区/分区内进一步圈定的任务边界，用暖色虚线区分
-    var taskBoundary = false;
-    if (data.task_boundary_json) {
-      try {
-        var tb = typeof data.task_boundary_json === 'string'
-          ? JSON.parse(data.task_boundary_json) : data.task_boundary_json;
-        if (tb && tb.type === 'polygon' && Array.isArray(tb.vertices) && tb.vertices.length >= 3) {
-          drawBoundary(map, tb, {
-            color: '#b07d2b', weight: 2, fillOpacity: 0.04, dashArray: '4 3'
-          }, data.area_center_lat, data.area_center_lng);
-          taskBoundary = true;
-        }
-      } catch (e) {
-        // 解析失败只是不画任务多边形，不影响计划点与实测点
-      }
-    }
     // 无人机巡查计划（任务书 7(7)）：普查区域（橙红虚线）、起降点（红点）、计划样线（紫色）
     var bounds = [];
     if (data.survey_boundary_json) {

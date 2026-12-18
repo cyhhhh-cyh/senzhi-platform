@@ -915,7 +915,7 @@ public class FieldController {
     return "redirect:/field/members";
   }
 
-  /** 统计报表页（六维统计 + 五类导出 + 批次任务结果）。 */
+  /** 统计报表页（六维统计 + 六类导出 + 批次任务结果）。 */
   @GetMapping("/field/report")
   public String report(HttpServletRequest request, Model model,
       @RequestParam(defaultValue = "") String areaId,
