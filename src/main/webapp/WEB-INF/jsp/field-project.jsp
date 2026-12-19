@@ -24,7 +24,16 @@
   <p class="actions">
     <a class="button secondary" href="${ctx}/field">返回任务列表</a>
     <a class="button secondary" href="${ctx}/field/report">统计与导出</a>
+    <c:if test="${mgr}">
+      <form class="inline" method="post" action="${ctx}/field/projects/${project.id}/archive"
+            data-site-confirm="确认归档该项目？归档后不再出现在项目列表；项目下还有未归档任务时会被拒绝。">
+        <button class="danger" type="submit">归档项目</button>
+      </form>
+    </c:if>
   </p>
+  <c:if test="${mgr}">
+    <p class="meta">归档项目不删除历史数据；若项目下还有未归档任务，请先归档任务再归档项目。</p>
+  </c:if>
   <p class="meta">
     所属单位 <c:out value="${project.org_name}"/> · 负责人 <c:out value="${project.manager_name}"/> ·
     创建时间 ${project.created}

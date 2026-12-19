@@ -224,6 +224,7 @@ public class FieldController {
     // 地图参考图层的数据源：把已有作业区（含 boundary_json）序列化成 JSON 字符串。
     model.addAttribute("areasJson", areasJson(request));
     // 编辑模式：把要编辑的作业区原样带到页面（含 boundary_json），由 JS 还原到地图与输入框
+    Map<String, Object> editArea = null;
     if (!editId.isBlank()) {
       try {
         Map<String, Object> all = field.areas(request, 1, 200, "", "");
@@ -231,8 +232,7 @@ public class FieldController {
         List<Map<String, Object>> list = (List<Map<String, Object>>) all.get("items");
         for (Map<String, Object> a : list) {
           if (editId.equals(a.get("id"))) {
-            model.addAttribute("editArea", a);
-            model.addAttribute("editAreaJson", json.writeValueAsString(a));
+            editArea = a;
             break;
           }
         }
@@ -240,26 +240,56 @@ public class FieldController {
         // 找不到就退化为普通新建
       }
     }
+    if (editArea != null) {
+      model.addAttribute("editArea", editArea);
+      try {
+        model.addAttribute("editAreaJson", json.writeValueAsString(editArea));
+      } catch (Exception ignored) {
+        model.addAttribute("editAreaJson", "{}");
+      }
+    }
     // 新建分区时的负责人下拉：本单位有效账号
     model.addAttribute("managers", field.orgManagers(request));
     // 分区列表（含已有分区，供页面列表展示与编辑回填）
-    List<Map<String, Object>> subList = field.subAreas(request, "", "");
-    model.addAttribute("subs", subList);
-    model.addAttribute("subList", subList);
-    // 编辑分区模式：把要编辑的分区原样带到页面，由 JSP 回填表单
+    List<Map<String, Object>> allSubs = field.subAreas(request, "", "");
+    // 编辑分区模式：先从全量里找到要编辑的分区
+    Map<String, Object> editSub = null;
     if (!editSubId.isBlank()) {
-      for (Map<String, Object> s : subList) {
+      for (Map<String, Object> s : allSubs) {
         if (editSubId.equals(s.get("id"))) {
-          model.addAttribute("editSub", s);
-          try {
-            model.addAttribute("editSubJson", json.writeValueAsString(s));
-          } catch (Exception ignored) {
-            model.addAttribute("editSubJson", "{}");
-          }
+          editSub = s;
           break;
         }
       }
     }
+    if (editSub != null) {
+      model.addAttribute("editSub", editSub);
+      try {
+        model.addAttribute("editSubJson", json.writeValueAsString(editSub));
+      } catch (Exception ignored) {
+        model.addAttribute("editSubJson", "{}");
+      }
+    }
+    // 已有分区只显示当前上下文的分区：编辑作业区时只看该区；编辑分区时只看它所在的父区；
+    // 新建（还没有选中作业区）时保留本单位全部，方便直接切换编辑某个分区。
+    String focusAreaId = "";
+    if (editArea != null) {
+      focusAreaId = String.valueOf(editArea.get("id"));
+    } else if (editSub != null) {
+      focusAreaId = String.valueOf(editSub.get("area_id"));
+    }
+    List<Map<String, Object>> subList = allSubs;
+    if (!focusAreaId.isBlank()) {
+      subList = new ArrayList<>();
+      for (Map<String, Object> s : allSubs) {
+        if (focusAreaId.equals(s.get("area_id"))) {
+          subList.add(s);
+        }
+      }
+    }
+    model.addAttribute("subs", subList);
+    model.addAttribute("subList", subList);
+    model.addAttribute("subAreaScoped", !focusAreaId.isBlank());
     return "field-area";
   }
 
@@ -949,6 +979,15 @@ public class FieldController {
     Map<String, Object> out = field.deleteTasks(request, Map.of("ids", ids == null ? List.of() : ids));
     redirect.addFlashAttribute(
         "flash", "已归档 " + out.get("okCount") + " 个，失败 " + out.get("failCount") + " 个。");
+    return "redirect:/field";
+  }
+
+  /** 归档调查项目（软删除；项目下还有未归档任务时拒绝，提示先归档任务）。 */
+  @PostMapping("/field/projects/{id}/archive")
+  public String archiveProject(HttpServletRequest request, @PathVariable String id,
+      RedirectAttributes redirect) {
+    field.archiveProject(request, id);
+    redirect.addFlashAttribute("flash", "项目已归档，历史任务与证据保留。");
     return "redirect:/field";
   }
 }

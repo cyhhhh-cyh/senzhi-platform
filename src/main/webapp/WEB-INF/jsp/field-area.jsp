@@ -277,7 +277,7 @@
 
       <%-- 已有分区：一行一个，紧凑展示编号/父区/负责人/状态/版本，并提供编辑与停用入口 --%>
       <div class="sub-list">
-        <h3>已有分区 <span class="meta">（共 ${subList.size()} 个）</span></h3>
+        <h3>已有分区 <span class="meta">（${subAreaScoped ? '当前作业区' : '本单位'} · 共 ${subList.size()} 个）</span></h3>
         <c:forEach var="s" items="${subList}">
           <div class="row">
             <span>

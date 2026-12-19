@@ -4288,4 +4288,32 @@ public class FieldApi {
         .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
         .body(csv.toString().getBytes(StandardCharsets.UTF_8));
   }
+
+  /**
+   * 归档调查项目（软删除，任务书 7(1) 项目管理）。
+   *
+   * 权限：仅本单位带队人或管理员（project() 统一做单位隔离，外单位 403、不存在 404）。
+   * 约定：项目下还有未归档任务时拒绝，避免任务失去项目归属；先把任务归档后再归档项目。
+   * 只把 project.deleted 置 true，项目成员、关联作业区与任务历史证据全部保留。
+   */
+  @PostMapping("/projects/{id}/archive")
+  @Transactional
+  @Audited("归档调查项目")
+  public Map<String, Boolean> archiveProject(HttpServletRequest r, @PathVariable String id) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    project(id, a, true);
+    Integer tasks =
+        db.queryForObject(
+            "select count(*) from field_task where project_id=? and deleted=false",
+            Integer.class,
+            id);
+    if (tasks != null && tasks > 0) {
+      throw conflict("项目下还有 " + tasks + " 个未归档任务，请先归档这些任务后再归档项目");
+    }
+    int n = db.update("update project set deleted=true where id=? and deleted=false", id);
+    if (n != 1) {
+      throw conflict("项目不存在或已归档");
+    }
+    return Map.of("ok", true);
+  }
 }
