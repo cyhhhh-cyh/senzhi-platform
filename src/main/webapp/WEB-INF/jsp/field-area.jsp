@@ -109,7 +109,7 @@
           <input name="adminRegion" maxlength="100" placeholder="例如：北京市海淀区"
                  value="<c:out value='${editArea.admin_region}'/>">
         </label>
-        <label>作业区负责人（任务书 7(3)）
+        <label>作业区负责人
           <select name="managerId">
             <option value="">${not empty editArea ? '保留原负责人' : '默认当前操作者'}</option>
             <c:forEach var="m" items="${managers}">
