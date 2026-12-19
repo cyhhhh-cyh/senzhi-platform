@@ -179,9 +179,9 @@
   // 为什么 ② 必须做：浏览器校验 required 时，对「隐藏但仍带 required」
   // 的输入框一样会拦截提交并提示「请填写此字段」，但用户看不到那个框，就卡死。
   var HINTS = {
-    rect: '填两个对角点即可，或直接在地图上点两次取对角点。',
+    rect: '填两个对角点即可（中心点会按边界自动算出，也可手动修改），或直接在地图上点两次取对角点。',
     circle: '填圆心（中心点两个框）和半径即可，也可以在图上点圆心。',
-    polygon: '每行一个顶点，首尾须闭合；也可以在地图上连续点选顶点。'
+    polygon: '每行一个顶点，首尾须闭合；中心点会按边界自动算出，也可手动修改；也可以在地图上连续点选顶点。'
   };
   var SUB_HINTS = {
     rect: '分区用矩形最快：在地图上点两次分别取两个对角点。',
@@ -252,6 +252,7 @@
       currentForm = form;
       sync(sel, form, document.getElementById(hintIdFor(form)), hintsFor(form));
       clearDraftOnly();
+      syncCenterFromBoundary(form);
       var opt = sel.options[sel.selectedIndex];
       setHint('已切换为「' + (opt ? opt.text : '') + '」。' +
         (hintsFor(form)[sel.value] || '') +
@@ -700,12 +701,14 @@
           draftShape.setBounds(L.latLngBounds(sw, ne));
         }
       }
+      syncCenterFromBoundary(form);
       return;
     }
 
     if (ref.role === 'circle') {
       writeInput(form, 'centerLat', fmt6(la));
       writeInput(form, 'centerLng', fmt6(lo));
+      form._centerAuto = null;
       if (draftShape && draftShape.setLatLng) draftShape.setLatLng([la, lo]);
       return;
     }
@@ -734,6 +737,7 @@
       // 文本域每行 lat,lng，保留 6 位小数；拖顶点后整份重写，
       // 免得出现「地图上动了、框里没动」的不一致。
       writeInput(form, 'vertices', verticesTextOf(pts));
+      syncCenterFromBoundary(form);
     }
   }
 
@@ -801,6 +805,74 @@
           color: '#2f6f4f', weight: 2
         }).addTo(draftGroup);
       }
+    }
+  }
+
+  /**
+   * 由当前边界算一个默认中心点：
+   *   矩形   → 两个对角点的中点
+   *   多边形 → 顶点外接矩形的中心（中心点只用于地图定位视野，不参与边界判断）
+   *   圆形   → 不推算（圆心就是中心点本身，由用户在图上点或手填）
+   * 分区表单没有中心点输入框，直接返回 null。
+   */
+  function boundaryCenter(form) {
+    if (!form || !field(form, 'centerLat') || !field(form, 'centerLng')) return null;
+    var type = typeOf(form);
+    if (type === 'rect') {
+      var rp = readRectPoints(form);
+      if (!rp.p1 || !rp.p2) return null;
+      return [(rp.p1[0] + rp.p2[0]) / 2, (rp.p1[1] + rp.p2[1]) / 2];
+    }
+    if (type === 'polygon') {
+      var pts = parseVertices(verticesText(form));
+      if (pts.length < 3) return null;
+      var minLat = pts[0][0], maxLat = pts[0][0];
+      var minLng = pts[0][1], maxLng = pts[0][1];
+      for (var i = 1; i < pts.length; i++) {
+        minLat = Math.min(minLat, pts[i][0]);
+        maxLat = Math.max(maxLat, pts[i][0]);
+        minLng = Math.min(minLng, pts[i][1]);
+        maxLng = Math.max(maxLng, pts[i][1]);
+      }
+      return [(minLat + maxLat) / 2, (minLng + maxLng) / 2];
+    }
+    return null;
+  }
+
+  /**
+   * 边界坐标变化后同步中心点。
+   * 只有「中心点还是空的」或「中心点等于上次自动算出的值」才写回；
+   * 用户手动改过中心点（form._centerAuto 为 null）时不覆盖，尊重手填值。
+   */
+  function syncCenterFromBoundary(form) {
+    if (!form) return;
+    var cla = field(form, 'centerLat');
+    var clo = field(form, 'centerLng');
+    if (!cla || !clo) return;
+    var c = boundaryCenter(form);
+    if (!c) return;
+    var curLa = readNum(cla), curLo = readNum(clo);
+    var auto = form._centerAuto;
+    var untouched = (curLa === null && curLo === null) ||
+      (auto && curLa !== null && curLo !== null &&
+       fmt6(curLa) === fmt6(auto[0]) && fmt6(curLo) === fmt6(auto[1]));
+    if (!untouched) return;
+    cla.value = fmt6(c[0]);
+    clo.value = fmt6(c[1]);
+    form._centerAuto = c;
+  }
+
+  /** 编辑回填后：原中心点正好等于边界中心时按「自动中心」对待，拖边界时跟着更新。 */
+  function markCenterAutoIfMatches(form) {
+    if (!form) return;
+    var c = boundaryCenter(form);
+    var curLa = readNum(field(form, 'centerLat'));
+    var curLo = readNum(field(form, 'centerLng'));
+    if (c && curLa !== null && curLo !== null &&
+        fmt6(curLa) === fmt6(c[0]) && fmt6(curLo) === fmt6(c[1])) {
+      form._centerAuto = c;
+    } else {
+      form._centerAuto = null;
     }
   }
 
@@ -974,6 +1046,8 @@
     // 类型设置好后同步一次显隐/required，避免在 initFormSwitching 之前表格是错的
     var sel = typeSelect(form);
     if (sel) sync(sel, form, document.getElementById(hintIdFor(form)), hintsFor(form));
+    // 原中心点若正好等于边界中心，当作自动中心；拖边界时继续跟随
+    markCenterAutoIfMatches(form);
   }
 
   /**
@@ -1176,6 +1250,7 @@
           la2.value = '';
           lo2.value = '';
           redrawFromForm(form);
+          syncCenterFromBoundary(form);
           setHint('已取第 1 个对角点（' + fmt6(lat) + ', ' + fmt6(lng) +
             '）。请再点一次取第 2 个对角点。');
         } else {
@@ -1183,6 +1258,7 @@
           la2.value = fmt6(lat);
           lo2.value = fmt6(lng);
           redrawFromForm(form);
+          syncCenterFromBoundary(form);
           var rp = readRectPoints(form);
           if (rp.p1 && rp.p2) {
             map.fitBounds([
@@ -1206,6 +1282,7 @@
         if (!clat || !clng) return;
         clat.value = fmt6(lat);
         clng.value = fmt6(lng);
+        form._centerAuto = null;
         redrawFromForm(form);
         var c = readCircle(form);
         setHint('圆心已取（' + fmt6(lat) + ', ' + fmt6(lng) +
@@ -1225,6 +1302,7 @@
         // 只 push 内存里的 points 会让提示的「第 N 个顶点」和实际行数对不上，
         // 所以整份重画最稳。
         redrawFromForm(form);
+        syncCenterFromBoundary(form);
         setHint('已追加第 ' + state.points.length + ' 个顶点。首尾要闭合' +
           '（最后一个点和第一个点相同），至少 3 个顶点、面积 ≥ 1000 ㎡。');
         return;
@@ -1246,6 +1324,18 @@
         var name = target.getAttribute('name');
         if (COORD_FIELDS.indexOf(name) < 0) return;
         currentForm = form;
+        if (name === 'centerLat' || name === 'centerLng') {
+          // 用户手改了中心点：之后边界再变也不覆盖；两格都清空则恢复「按边界自动计算」
+          form._centerAuto = null;
+          var cla = field(form, 'centerLat');
+          var clo = field(form, 'centerLng');
+          if (cla && clo && cla.value.trim() === '' && clo.value.trim() === '') {
+            syncCenterFromBoundary(form);
+          }
+        } else {
+          // 边界坐标一改就立刻算/更新中心点，避免点提交时中心点还是空的、被 required 拦住
+          syncCenterFromBoundary(form);
+        }
         // 拖拽控制点时写回输入框也会触发 input，不能让它重建图层删掉正在拖的 marker
         if (dragInProgress) return;
         if (inputSyncTimer) clearTimeout(inputSyncTimer);
@@ -1257,6 +1347,8 @@
       // input 覆盖边打字边改，change 覆盖失焦/上下箭头/浏览器自动填充
       form.addEventListener('input', onEdit);
       form.addEventListener('change', onEdit);
+      // 兜底：提交前再算一次（手填中心点或已清空中心点的场景由上面的规则保护）
+      form.addEventListener('submit', function () { syncCenterFromBoundary(form); });
     });
   }
 
@@ -1407,6 +1499,7 @@
     }
     writeInput(form, 'centerLat', fmt6(lat));
     writeInput(form, 'centerLng', fmt6(lng));
+    form._centerAuto = null;   // GPS 定位是用户现场选的中心，后续改边界不覆盖它
     currentForm = form;
     redrawFromForm(form);
     map.setView([Number(lat), Number(lng)], Math.max(map.getZoom(), 17));

@@ -169,7 +169,7 @@
         </div>
 
         <p class="meta" id="areaHint">
-          按所选边界类型填写对应参数；点地图也可以自动填进去。
+          按所选边界类型填写对应参数；点地图也可以自动填进去。矩形/多边形的中心点会按边界自动计算，也可手动修改；圆形的中心点就是圆心。
         </p>
         <button type="submit">${not empty editArea ? '保存修改' : '建档'}</button>
       </form>
