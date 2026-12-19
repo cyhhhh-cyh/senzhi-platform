@@ -223,8 +223,7 @@ public class FieldController {
     model.addAttribute("areas", areaData.get("items"));
     // 地图参考图层的数据源：把已有作业区（含 boundary_json）序列化成 JSON 字符串。
     model.addAttribute("areasJson", areasJson(request));
-    // 编辑模式：把要编辑的作业区原样带到页面（含 boundary_json），由 JS 还原到地图与输入框
-    Map<String, Object> editArea = null;
+    Object ea = null;
     if (!editId.isBlank()) {
       try {
         Map<String, Object> all = field.areas(request, 1, 200, "", "");
@@ -232,64 +231,35 @@ public class FieldController {
         List<Map<String, Object>> list = (List<Map<String, Object>>) all.get("items");
         for (Map<String, Object> a : list) {
           if (editId.equals(a.get("id"))) {
-            editArea = a;
+            ea = a; model.addAttribute("editArea", a);
+            model.addAttribute("editAreaJson", json.writeValueAsString(a));
             break;
           }
         }
-      } catch (Exception ignored) {
-        // 找不到就退化为普通新建
-      }
-    }
-    if (editArea != null) {
-      model.addAttribute("editArea", editArea);
-      try {
-        model.addAttribute("editAreaJson", json.writeValueAsString(editArea));
-      } catch (Exception ignored) {
-        model.addAttribute("editAreaJson", "{}");
-      }
+      } catch (Exception ignored) { }
     }
     // 新建分区时的负责人下拉：本单位有效账号
     model.addAttribute("managers", field.orgManagers(request));
-    // 分区列表（含已有分区，供页面列表展示与编辑回填）
-    List<Map<String, Object>> allSubs = field.subAreas(request, "", "");
-    // 编辑分区模式：先从全量里找到要编辑的分区
-    Map<String, Object> editSub = null;
-    if (!editSubId.isBlank()) {
-      for (Map<String, Object> s : allSubs) {
+    // 分区列表：编辑作业区时只取该区，编辑分区时下面再收窄到它所在的父区
+    List<Map<String, Object>> subList =
+        field.subAreas(request, ea == null ? "" : editId, "");
+    Map<String, Object> editSub = null; if (!editSubId.isBlank()) {
+      for (Map<String, Object> s : subList) {
         if (editSubId.equals(s.get("id"))) {
           editSub = s;
+          model.addAttribute("editSub", s);
+          try { model.addAttribute("editSubJson", json.writeValueAsString(s)); }
+          catch (Exception ignored) { model.addAttribute("editSubJson", "{}"); }
           break;
         }
       }
     }
-    if (editSub != null) {
-      model.addAttribute("editSub", editSub);
-      try {
-        model.addAttribute("editSubJson", json.writeValueAsString(editSub));
-      } catch (Exception ignored) {
-        model.addAttribute("editSubJson", "{}");
-      }
-    }
-    // 已有分区只显示当前上下文的分区：编辑作业区时只看该区；编辑分区时只看它所在的父区；
-    // 新建（还没有选中作业区）时保留本单位全部，方便直接切换编辑某个分区。
-    String focusAreaId = "";
-    if (editArea != null) {
-      focusAreaId = String.valueOf(editArea.get("id"));
-    } else if (editSub != null) {
-      focusAreaId = String.valueOf(editSub.get("area_id"));
-    }
-    List<Map<String, Object>> subList = allSubs;
-    if (!focusAreaId.isBlank()) {
-      subList = new ArrayList<>();
-      for (Map<String, Object> s : allSubs) {
-        if (focusAreaId.equals(s.get("area_id"))) {
-          subList.add(s);
-        }
-      }
+    if (ea == null && editSub != null) {
+      String aid = String.valueOf(editSub.get("area_id")); subList.removeIf(s -> !aid.equals(s.get("area_id")));
     }
     model.addAttribute("subs", subList);
     model.addAttribute("subList", subList);
-    model.addAttribute("subAreaScoped", !focusAreaId.isBlank());
+    model.addAttribute("subAreaScoped", ea != null || editSub != null);
     return "field-area";
   }
 
