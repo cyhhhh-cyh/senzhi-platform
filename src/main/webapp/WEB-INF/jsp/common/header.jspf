@@ -25,6 +25,7 @@
     <a href="${ctx}/species" class="${section == 'species' ? 'current' : ''}">图鉴</a>
     <a href="${ctx}/identify/upload" class="${section == 'identify' ? 'current' : ''}">识图与知音</a>
     <a href="${ctx}/observations" class="${section == 'records' ? 'current' : ''}">我的观察</a>
+    <c:if test="${actor.role == 'EXPERT'}"><a href="${ctx}/expert" class="${section == 'expert' ? 'current' : ''}">待复核</a></c:if>
     <a href="${ctx}/field" class="${section == 'field' ? 'current' : ''}">调查任务</a>
     <a href="${ctx}/community" class="${section == 'community' ? 'current' : ''}">社区问答</a>
     <a href="${ctx}/qa" class="${section == 'qa' ? 'current' : ''}">知道</a>

@@ -1,10 +1,10 @@
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <c:set var="pageTitle" value="专家复核"/>
-<c:set var="section" value="records"/>
+<c:set var="section" value="expert"/>
 <%@ include file="common/header.jspf" %>
   <h1>专家复核队列</h1>
-  <p class="meta">分派给我的观察 · 共 ${total} 条</p>
+  <p class="meta">分派给我的观察（含任务样本中心的样本） · 共 ${total} 条 · 点「复核」进入观察详情给出结论</p>
   <section class="card">
     <c:forEach var="o" items="${items}">
       <div class="row">

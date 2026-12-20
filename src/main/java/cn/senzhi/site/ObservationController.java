@@ -118,7 +118,7 @@ public class ObservationController {
   public String expertQueue(HttpServletRequest request,
       @RequestParam(defaultValue = "0") int offset, Model model) {
     Accounts.require(request, "EXPERT");
-    model.addAttribute("section", "records");
+    model.addAttribute("section", "expert");
     Map<String, Object> data = nature.list(request, true, offset, 20);
     model.addAttribute("items", data.get("items"));
     model.addAttribute("total", data.get("total"));

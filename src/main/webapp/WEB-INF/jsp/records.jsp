@@ -4,6 +4,9 @@
 <c:set var="section" value="records"/>
 <%@ include file="common/header.jspf" %>
   <h1>我的观察</h1>
+  <c:if test="${actor.role == 'EXPERT'}">
+    <p class="notice">专家的待复核观察（包括任务样本中心的样本）请到 <a href="${ctx}/expert">专家复核队列</a> 处理；“我的观察”只列本人上传的记录。</p>
+  </c:if>
   <p class="meta">共 ${total} 条 · <a href="${ctx}/favorites">我的收藏</a></p>
   <p class="actions">
     <form class="inline" method="get" action="${ctx}/observations">

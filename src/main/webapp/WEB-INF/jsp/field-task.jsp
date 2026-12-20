@@ -64,6 +64,37 @@
 
   <div class="two-cols">
     <div>
+      <%-- 无人机架次：只有 DRONE 模式的任务、队员、且任务进行中才显示（加分项仅保留已有架次记录） --%>
+      <c:if test="${task.task_mode == 'DRONE' and ranger and (task.state_code == 'ACTIVE' or task.state_code == 'RETURNED')}">
+        <section class="card">
+          <h2>记录无人机架次</h2>
+          <p class="meta">按架次记录编号、执行人、起止时间、现场说明与异常情况，可上传原始影像（原图单独留存，不以识别结果图覆盖）。</p>
+          <form class="form" method="post" action="${ctx}/field/tasks/${task.id}/flights" enctype="multipart/form-data">
+            <div class="grid2">
+              <label>起飞时间<input name="start" required placeholder="例如 14:30"></label>
+              <label>降落时间<input name="end" required placeholder="例如 14:55"></label>
+            </div>
+            <label>现场说明<textarea name="note" maxlength="400"></textarea></label>
+            <label>异常情况（无则留空）<input name="abnormal" maxlength="300" placeholder="如：局部阵风、返航提前"></label>
+            <label>航拍影像（选填，原图单独留存）<input type="file" name="file" accept="image/jpeg,image/png"></label>
+            <button type="submit">记录架次</button>
+          </form>
+        </section>
+      </c:if>
+      <%-- 架次列表：有架次就显示，谁都看得到 --%>
+      <c:if test="${not empty task.flights}">
+        <section class="card">
+          <h2>无人机架次</h2>
+          <c:forEach var="f" items="${task.flights}">
+            <div class="cand">
+              <span><strong><c:out value="${f.pilot}"/></strong><small class="meta"><c:out value="${f.start_time}"/> - <c:out value="${f.end_time}"/> · 计划 v${f.plan_version} · <c:out value="${f.note}"/><c:if test="${not empty f.abnormal}"> · 异常：<c:out value="${f.abnormal}"/></c:if></small></span>
+              <c:if test="${f.has_image}">
+                <img class="img-frame" style="max-width:110px" src="${ctx}/api/field/tasks/${task.id}/flights/${f.id}/image" alt="航拍">
+              </c:if>
+            </div>
+          </c:forEach>
+        </section>
+      </c:if>
       <section class="card">
         <h2>计划点与采集情况</h2>
         <%-- 遍历任务的计划点。每个点显示：名称、计划坐标、半径、必到/可选、
@@ -480,35 +511,6 @@
             </label>
             <button type="submit">重新分派</button>
           </form>
-        </section>
-      </c:if>
-      <%-- 无人机架次：只有 DRONE 模式的任务、队员、且任务进行中才显示（加分项仅保留已有架次记录） --%>
-      <c:if test="${task.task_mode == 'DRONE' and ranger and (task.state_code == 'ACTIVE' or task.state_code == 'RETURNED')}">
-        <section class="card">
-          <h3>记录无人机架次</h3>
-          <p class="meta">按架次记录编号、执行人、起止时间、现场说明与异常情况，可上传原始影像（原图单独留存，不以识别结果图覆盖）。</p>
-          <form class="form" method="post" action="${ctx}/field/tasks/${task.id}/flights" enctype="multipart/form-data">
-            <label>起飞时间<input name="start" required placeholder="例如 14:30"></label>
-            <label>降落时间<input name="end" required placeholder="例如 14:55"></label>
-            <label>现场说明<textarea name="note" maxlength="400"></textarea></label>
-            <label>异常情况（无则留空）<input name="abnormal" maxlength="300" placeholder="如：局部阵风、返航提前"></label>
-            <label>航拍影像（选填，原图单独留存）<input type="file" name="file" accept="image/jpeg,image/png"></label>
-            <button type="submit">记录架次</button>
-          </form>
-        </section>
-      </c:if>
-      <%-- 架次列表：有架次就显示，谁都看得到 --%>
-      <c:if test="${not empty task.flights}">
-        <section class="card">
-          <h3>无人机架次</h3>
-          <c:forEach var="f" items="${task.flights}">
-            <div class="cand">
-              <span><strong><c:out value="${f.pilot}"/></strong><small class="meta"><c:out value="${f.start_time}"/> - <c:out value="${f.end_time}"/> · 计划 v${f.plan_version} · <c:out value="${f.note}"/><c:if test="${not empty f.abnormal}"> · 异常：<c:out value="${f.abnormal}"/></c:if></small></span>
-              <c:if test="${f.has_image}">
-                <img class="img-frame" style="max-width:110px" src="${ctx}/api/field/tasks/${task.id}/flights/${f.id}/image" alt="航拍">
-              </c:if>
-            </div>
-          </c:forEach>
         </section>
       </c:if>
     </div>
