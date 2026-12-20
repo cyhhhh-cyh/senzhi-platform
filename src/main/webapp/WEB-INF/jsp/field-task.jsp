@@ -444,7 +444,8 @@
       <c:if test="${mgr and task.state_code == 'DRAFT'}">
         <section class="card">
           <h3>发布草稿</h3>
-          <p class="meta">发布时锁定边界快照与区域版本，执行人必须为本单位有效队员。</p>
+          <p class="meta">当前为草稿（计划 v${task.plan_version}）。可直接发布，也可先点「编辑计划」修改执行范围、计划点/巡查样线、时间与要求；发布时锁定边界快照与区域版本，执行人必须为本单位有效队员。</p>
+          <p class="actions"><a class="button secondary" href="${ctx}/field/new?editTaskId=${task.id}">编辑计划</a></p>
           <form method="post" action="${ctx}/field/tasks/${task.id}/publish">
             <button type="submit">发布任务</button>
           </form>
@@ -465,11 +466,12 @@
         </section>
       </c:if>
       <%-- 重开计划：尚未执行、未被验收的任务回到草稿（计划版本 +1） --%>
-      <c:if test="${mgr and (task.state_code == 'DRAFT' or task.state_code == 'ASSIGNED' or task.state_code == 'PENDING_START' or task.state_code == 'REJECTED')}">
+      <c:if test="${mgr and (task.state_code == 'ASSIGNED' or task.state_code == 'PENDING_START' or task.state_code == 'REJECTED')}">
         <section class="card">
           <h3>重开计划</h3>
-          <p class="meta">计划版本 +1，回到草稿待重新设计；执行人保留，可重新分派。</p>
-          <form method="post" action="${ctx}/field/tasks/${task.id}/reopen">
+          <p class="meta">把已发布但尚未执行的任务退回草稿，计划版本 +1；点击后会直接进入「编辑计划」页，改完再重新发布。执行人保留，也可重新分派。</p>
+          <form method="post" action="${ctx}/field/tasks/${task.id}/reopen"
+                data-site-confirm="确认重开计划？计划版本将 +1，任务回到草稿并进入编辑页。">
             <button class="secondary" type="submit">重开计划</button>
           </form>
         </section>

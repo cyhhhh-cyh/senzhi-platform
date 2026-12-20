@@ -12,26 +12,55 @@
   安全：所有来自数据库的名称用 <c:out> 输出；地图交互在外部 field-new.js（CSP 禁止内联脚本）。
   说明：发布后任务进入「待接收」，执行人接收 → 待开始 → 开始执行 → 进行中。
 --%>
-<c:set var="pageTitle" value="发布走查任务"/>
+<c:set var="editing" value="${not empty editTask}"/>
+<c:set var="pageTitle" value="${editing ? '编辑任务计划' : '发布走查任务'}"/>
 <c:set var="section" value="field"/>
 <%@ include file="common/header.jspf" %>
-  <h1>发布走查任务</h1>
+  <h1>${editing ? '编辑任务计划' : '发布走查任务'}</h1>
+  <c:if test="${editing}">
+    <p class="meta">当前为草稿 · 计划版本 v${editTask.plan_version} · 任务编号 <c:out value="${editTask.task_no}"/>；保存后仍为草稿，确认无误后点「发布任务」重新发布。</p>
+  </c:if>
+  <c:set var="curTitle" value="${editing ? editTask.title : ''}"/>
+  <c:set var="curTaskNo" value="${editing ? editTask.task_no : ''}"/>
+  <c:set var="curProjectId" value="${editing ? editTask.project_id : ''}"/>
+  <c:set var="curSpeciesId" value="${editing ? editTask.target_species : ''}"/>
+  <c:set var="curSurveyGoal" value="${editing ? editTask.survey_goal : ''}"/>
+  <c:set var="curMaterialReq" value="${editing ? editTask.material_req : ''}"/>
+  <c:set var="curSampleReq" value="${editing ? editTask.sample_req : ''}"/>
+  <c:set var="curPriority" value="${editing ? editTask.priority : '中'}"/>
+  <c:set var="curStartDate" value="${editing ? editStartDate : ''}"/>
+  <c:set var="curEndDate" value="${editing ? editEndDate : ''}"/>
+  <c:set var="curAreaId" value="${editing ? editTask.area_id : ''}"/>
+  <c:set var="curSubAreaId" value="${editing ? editTask.sub_area_id : ''}"/>
+  <c:set var="curWorkerId" value="${editing ? editTask.worker_id : ''}"/>
+  <c:set var="curTaskMode" value="${editing ? editTask.task_mode : 'GROUND'}"/>
+  <c:set var="curNote" value="${editing ? editTask.brief : ''}"/>
+  <c:set var="curPoints" value="${editing ? editPointsText : ''}"/>
+  <c:set var="curTaskBoundary" value="${editing ? editTaskBoundaryText : ''}"/>
+  <c:set var="curCensus" value="${editing ? editCensusText : ''}"/>
+  <c:set var="curFlightLines" value="${editing ? editFlightLinesText : ''}"/>
+  <c:set var="curTakeoffLat" value="${(editing and editTask.takeoff_lat != null) ? editTask.takeoff_lat : ''}"/>
+  <c:set var="curTakeoffLng" value="${(editing and editTask.takeoff_lng != null) ? editTask.takeoff_lng : ''}"/>
+  <c:set var="curImageReq" value="${editing ? editTask.image_req : ''}"/>
+  <c:set var="curExecTime" value="${editing ? editTask.exec_time : ''}"/>
+  <c:set var="curLineName" value="${editing ? editLineName : 'L1'}"/>
   <link rel="stylesheet" href="${ctx}/lib/leaflet/leaflet.css"/>
   <link rel="stylesheet" href="${ctx}/field-area.css"/>
   <section class="card">
     <form class="form" method="post" action="${ctx}/field/tasks" id="planForm">
+      <c:if test="${editing}"><input type="hidden" name="editTaskId" value="<c:out value='${editTask.id}'/>"></c:if>
       <div class="two-panels">
         <div>
           <h2>任务信息</h2>
-          <label>任务名称<input name="title" required maxlength="120" placeholder="校园花坛观察"></label>
-          <label>任务编号（留空自动生成 T-日期-序号）
-            <input name="taskNo" maxlength="40" placeholder="如 T-20261215-0001">
+          <label>任务名称<input name="title" required maxlength="120" placeholder="校园花坛观察" value="<c:out value='${curTitle}'/>"></label>
+          <label>任务编号（留空自动生成 T-日期-序号；编辑草稿时保持不变）
+            <input name="taskNo" maxlength="40" placeholder="如 T-20261215-0001" value="<c:out value='${curTaskNo}'/>" ${editing ? 'readonly' : ''}>
           </label>
           <label>调查项目
             <select name="projectId">
               <option value="">不关联项目</option>
               <c:forEach var="p" items="${projects}">
-                <option value="${p.id}"><c:out value="${p.name}"/></option>
+                <option value="${p.id}" ${curProjectId == p.id ? 'selected' : ''}><c:out value="${p.name}"/></option>
               </c:forEach>
             </select>
           </label>
@@ -39,26 +68,26 @@
             <select name="targetSpecies">
               <option value="">待鉴定</option>
               <c:forEach var="sp" items="${speciesList}">
-                <option value="${sp.id}"><c:out value="${sp.cn}"/></option>
+                <option value="${sp.id}" ${curSpeciesId == sp.id ? 'selected' : ''}><c:out value="${sp.cn}"/></option>
               </c:forEach>
             </select>
           </label>
-          <label>调查目标<input name="surveyGoal" maxlength="300" placeholder="例如：摸清东山样地鸟类与叶片病害情况"></label>
-          <label>材料要求<input name="materialReq" maxlength="300" placeholder="例如：每点至少 1 张全景照，记录生境与数量"></label>
+          <label>调查目标<input name="surveyGoal" maxlength="300" placeholder="例如：摸清东山样地鸟类与叶片病害情况" value="<c:out value='${curSurveyGoal}'/>"></label>
+          <label>材料要求<input name="materialReq" maxlength="300" placeholder="例如：每点至少 1 张全景照，记录生境与数量" value="<c:out value='${curMaterialReq}'/>"></label>
           <%-- 样本采集要求（任务书 7(6)）：图像、音频及植物样本要求可按任务另行设置；两种执行方式都可填。 --%>
           <label>样本采集要求（选填：图像 / 音频 / 植物样本）
-            <input name="sampleReq" maxlength="200" placeholder="例如：每点 1 张全景 + 1 段鸟鸣音频；植物样本另附编号">
+            <input name="sampleReq" maxlength="200" placeholder="例如：每点 1 张全景 + 1 段鸟鸣音频；植物样本另附编号" value="<c:out value='${curSampleReq}'/>">
           </label>
           <label>优先级
             <select name="priority">
-              <option value="高">高</option>
-              <option value="中" selected>中</option>
-              <option value="低">低</option>
+              <option value="高" ${curPriority == '高' ? 'selected' : ''}>高</option>
+              <option value="中" ${curPriority == '中' ? 'selected' : ''}>中</option>
+              <option value="低" ${curPriority == '低' ? 'selected' : ''}>低</option>
             </select>
           </label>
           <label>起止时间（选填，格式 yyyy-MM-dd）
-            <input name="startDate" type="date">
-            <input name="endDate" type="date">
+            <input name="startDate" type="date" value="<c:out value='${curStartDate}'/>">
+            <input name="endDate" type="date" value="<c:out value='${curEndDate}'/>">
           </label>
         </div>
         <div>
@@ -67,7 +96,7 @@
             <select name="areaId" id="areaSelect" required>
               <option value="">选择作业区</option>
               <c:forEach var="a" items="${areas}">
-                <option value="${a.id}"><c:out value="${a.name}"/>（<c:out value="${a.habitat}"/>）</option>
+                <option value="${a.id}" ${curAreaId == a.id ? 'selected' : ''}><c:out value="${a.name}"/>（<c:out value="${a.habitat}"/>）</option>
               </c:forEach>
             </select>
           </label>
@@ -75,7 +104,7 @@
             <select name="subAreaId" id="subSelect">
               <option value="">整个作业区</option>
               <c:forEach var="s" items="${subs}">
-                <option value="${s.id}" data-area="${s.area_id}"><c:out value="${s.area_name}"/> / <c:out value="${s.name}"/></option>
+                <option value="${s.id}" data-area="${s.area_id}" ${curSubAreaId == s.id ? 'selected' : ''}><c:out value="${s.area_name}"/> / <c:out value="${s.name}"/></option>
               </c:forEach>
             </select>
           </label>
@@ -83,17 +112,17 @@
             <select name="workerId" id="workerSelect" required>
               <option value="">选择执行人</option>
               <c:forEach var="r" items="${rangers}">
-                <option value="${r.id}"><c:out value="${r.display_name}"/></option>
+                <option value="${r.id}" ${curWorkerId == r.id ? 'selected' : ''}><c:out value="${r.display_name}"/></option>
               </c:forEach>
             </select>
           </label>
           <label>执行方式
             <select name="taskMode" id="taskModeSelect">
-              <option value="GROUND" selected>地面走查</option>
-              <option value="DRONE">无人机巡查（加分项）</option>
+              <option value="GROUND" ${curTaskMode == 'GROUND' ? 'selected' : ''}>地面走查</option>
+              <option value="DRONE" ${curTaskMode == 'DRONE' ? 'selected' : ''}>无人机巡查（加分项）</option>
             </select>
           </label>
-          <label>任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"></textarea></label>
+          <label>任务说明<textarea name="note" maxlength="400" placeholder="每个点拍一张，记录环境和特征。"><c:out value="${curNote}"/></textarea></label>
           <p class="meta">发布后任务状态为「待接收」，执行人接收后进入「待开始」，点击开始执行才进入「进行中」。</p>
         </div>
       </div>
@@ -126,7 +155,7 @@
       <%-- 地面走查计划点：无人机任务以普查区域、起降点和计划样线为核心，可不填走查点 --%>
       <div id="groundBlock">
         <label>计划点（每行一个：名称,纬度,经度,到达半径米[,是否必到,最少照片数[,现场说明]]）
-          <textarea name="points" id="pointsText" required rows="4" placeholder="林缘入口,40.00140,116.33840,80&#10;水岸步道,40.00210,116.33930,80,是,1,水岸巡查"></textarea>
+          <textarea name="points" id="pointsText" required rows="4" placeholder="林缘入口,40.00140,116.33840,80&#10;水岸步道,40.00210,116.33930,80,是,1,水岸巡查"><c:out value="${curPoints}"/></textarea>
         </label>
         <p class="meta">计划点由你自行设计：可以点地图取点、拖动圆点调整，也可以直接按格式手填；本页不预置任何计划点，至少填 1 个。
           每个点默认「必到、至少 1 张照片」。需要调整时追加「是否必到（是/否）,最少照片数」，第 7 列现场说明可再追加。
@@ -141,16 +170,16 @@
           <div>
             <label>普查区域多边形（每行：纬度,经度，首尾须闭合；顶点落在所选作业区/分区与任务边界内）
               <textarea name="censusBoundary" id="censusText" rows="4"
-                        placeholder="40.00190,116.33880&#10;40.00190,116.33970&#10;40.00250,116.33970&#10;40.00250,116.33880&#10;40.00190,116.33880"></textarea>
+                        placeholder="40.00190,116.33880&#10;40.00190,116.33970&#10;40.00250,116.33970&#10;40.00250,116.33880&#10;40.00190,116.33880"><c:out value="${curCensus}"/></textarea>
             </label>
             <p class="meta">可点上方「画普查区域」后连续点地图追加顶点，也可直接手填；须落在所选执行范围（作业区或分区）与任务边界内。</p>
           </div>
           <div>
             <label>起降点纬度
-              <input name="takeoffLat" id="takeoffLat" type="number" step="any" placeholder="点「取起降点」后自动填入">
+              <input name="takeoffLat" id="takeoffLat" type="number" step="any" placeholder="点「取起降点」后自动填入" value="<c:out value='${curTakeoffLat}'/>">
             </label>
             <label>起降点经度
-              <input name="takeoffLng" id="takeoffLng" type="number" step="any" placeholder="40.00195, 116.33890 等">
+              <input name="takeoffLng" id="takeoffLng" type="number" step="any" placeholder="40.00195, 116.33890 等" value="<c:out value='${curTakeoffLng}'/>">
             </label>
             <p class="meta">起降点须在授权作业区（选择了分区时也须在分区）内；可点地图选取或手工填写。</p>
           </div>
@@ -159,19 +188,19 @@
           <div>
             <label>计划样线（每行：样线编号,纬度,经度；同一编号连续行按顺序连成一条，每条至少 2 个点）
               <textarea name="flightLines" id="flightLinesText" rows="4"
-                        placeholder="L1,40.00195,116.33895&#10;L1,40.00245,116.33945&#10;L2,40.00240,116.33890&#10;L2,40.00200,116.33960"></textarea>
+                        placeholder="L1,40.00195,116.33895&#10;L1,40.00245,116.33945&#10;L2,40.00240,116.33890&#10;L2,40.00200,116.33960"><c:out value="${curFlightLines}"/></textarea>
             </label>
             <p class="meta">可点「画计划样线」后在地图上连续取点：按下方「当前样线编号」写入文本，改编号后再点即开始下一条样线。</p>
           </div>
           <div>
             <label>当前样线编号（点地图画样线时写入此行编号）
-              <input id="lineName" maxlength="30" value="L1" placeholder="L1">
+              <input id="lineName" maxlength="30" value="<c:out value='${curLineName}'/>" placeholder="L1">
             </label>
             <label>影像要求（必填）
-              <input name="imageReq" id="imageReq" maxlength="300" placeholder="例如：每架次至少 1 张航拍原图，覆盖普查区岸线植被">
+              <input name="imageReq" id="imageReq" maxlength="300" placeholder="例如：每架次至少 1 张航拍原图，覆盖普查区岸线植被" value="<c:out value='${curImageReq}'/>">
             </label>
             <label>执行时间（必填）
-              <input name="execTime" id="execTime" maxlength="200" placeholder="例如：2026-12-12 09:00–11:00">
+              <input name="execTime" id="execTime" maxlength="200" placeholder="例如：2026-12-12 09:00–11:00" value="<c:out value='${curExecTime}'/>">
             </label>
           </div>
         </div>
@@ -181,10 +210,10 @@
            留空表示整个所选范围；填了则计划点必须落在多边形内，服务端会校验。 --%>
       <label>任务边界多边形（选填，每行：纬度,经度，首尾须闭合）
         <textarea name="taskBoundary" id="taskBoundaryText" rows="3"
-                  placeholder="40.0008,116.3378&#10;40.0008,116.3394&#10;40.0028,116.3394&#10;40.0008,116.3378"></textarea>
+                  placeholder="40.0008,116.3378&#10;40.0008,116.3394&#10;40.0028,116.3394&#10;40.0008,116.3378"><c:out value="${curTaskBoundary}"/></textarea>
       </label>
       <p class="meta">不填 = 整个所选作业区/分区都是执行范围；填写后任务只在多边形内进行，顶点与计划点都不得越出所选范围。</p>
-      <button type="submit">发布任务</button>
+      <button type="submit">${editing ? '保存计划修改' : '发布任务'}</button>
     </form>
   </section>
 

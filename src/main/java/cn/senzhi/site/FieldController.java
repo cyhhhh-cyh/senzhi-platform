@@ -181,7 +181,8 @@ public class FieldController {
 
   /** 发布任务表单页（带作业区、分区、项目、执行人、物种下拉框与区域边界 JSON）。 */
   @GetMapping("/field/new")
-  public String newTask(HttpServletRequest request, Model model) {
+  public String newTask(HttpServletRequest request, Model model,
+      @RequestParam(defaultValue = "") String editTaskId, RedirectAttributes redirect) {
     Accounts.require(request, "MANAGER", "ADMIN");
     model.addAttribute("section", "field");
     Map<String, Object> areaData = field.areas(request, 1, 50, "", "ACTIVE");
@@ -198,6 +199,22 @@ public class FieldController {
     model.addAttribute("speciesList", speciesCatalog(request));
     // 执行人下拉：仅本单位有效队员（任务书 7(5) 要求管理者显式指定执行人）
     model.addAttribute("rangers", field.orgRangers(request));
+    // 重开后的草稿：?editTaskId=xxx 时把任务原计划还原到同一张设计表单
+    if (!editTaskId.isBlank()) {
+      Map<String, Object> t = field.detail(request, editTaskId);
+      if (!"DRAFT".equals(t.get("state_code"))) {
+        redirect.addFlashAttribute("flash", "只有重开后的草稿任务可以编辑计划；请先在任务页点「重开计划」。");
+        return "redirect:/field/tasks/" + editTaskId;
+      }
+      model.addAttribute("editTask", t);
+      model.addAttribute("editPointsText", planPointsText(t.get("points")));
+      model.addAttribute("editTaskBoundaryText", verticesText(t.get("task_boundary_json")));
+      model.addAttribute("editCensusText", verticesText(t.get("survey_boundary_json")));
+      model.addAttribute("editFlightLinesText", flightLinesText(t.get("flight_lines")));
+      model.addAttribute("editLineName", firstFlightLineName(t.get("flight_lines")));
+      model.addAttribute("editStartDate", dateText(t.get("start_date")));
+      model.addAttribute("editEndDate", dateText(t.get("end_date")));
+    }
     return "field-new";
   }
 
@@ -339,6 +356,7 @@ public class FieldController {
       @RequestParam(defaultValue = "") String imageReq,
       @RequestParam(defaultValue = "") String execTime,
       @RequestParam(defaultValue = "") String sampleReq,
+      @RequestParam(defaultValue = "") String editTaskId,
       RedirectAttributes redirect) {
     boolean drone = "DRONE".equals(taskMode);
     List<Map<String, Object>> planPoints = parsePlanPoints(points, drone);
@@ -369,8 +387,15 @@ public class FieldController {
     plan.put("imageReq", imageReq);
     plan.put("execTime", execTime);
     plan.put("sampleReq", sampleReq);
-    // 真正的校验（作业区、分区、日期、执行人、计划点边界、物种）都在 field.create 里，
-    // 这一层只做表单格式到对象图的转换，失败原因统一由异常处理器返回页面。
+    // 编辑重开后的草稿：同一个表单带 editTaskId 时走 updatePlan；新建任务仍走 create。
+    // 真正的校验（作业区、分区、日期、执行人、计划点边界、物种）都在 FieldApi 里。
+    if (!editTaskId.isBlank()) {
+      Map<String, Object> out =
+          field.updatePlan(request, editTaskId, json.convertValue(plan, FieldApi.Plan.class));
+      redirect.addFlashAttribute(
+          "flash", "计划已修改（仍为草稿，计划 v" + out.get("planVersion") + "），确认无误后点「发布任务」重新发布。");
+      return "redirect:/field/tasks/" + editTaskId;
+    }
     Map<String, String> out = field.create(request, json.convertValue(plan, FieldApi.Plan.class));
     redirect.addFlashAttribute(
         "flash", "任务已发布（编号 " + out.get("taskNo") + "），等待执行人接收。");
@@ -551,12 +576,13 @@ public class FieldController {
     return "redirect:/field/tasks/" + id;
   }
 
-  /** 重开任务计划（计划版本 +1，回到草稿）。 */
+  /** 重开任务计划（计划版本 +1，回到草稿），并直接进入编辑计划页。 */
   @PostMapping("/field/tasks/{id}/reopen")
   public String reopen(HttpServletRequest request, @PathVariable String id, RedirectAttributes redirect) {
     Map<String, Object> out = field.reopen(request, id);
-    redirect.addFlashAttribute("flash", "计划已重开，版本升为 v" + out.get("planVersion") + "，可修改后重新发布。");
-    return "redirect:/field/tasks/" + id;
+    redirect.addFlashAttribute(
+        "flash", "计划已重开，版本升为 v" + out.get("planVersion") + "；请在下方修改计划后保存，再重新发布。");
+    return "redirect:/field/new?editTaskId=" + id;
   }
 
   /** 发布草稿（必须已指定执行人）。 */
@@ -959,5 +985,125 @@ public class FieldController {
     field.archiveProject(request, id);
     redirect.addFlashAttribute("flash", "项目已归档，历史任务与证据保留。");
     return "redirect:/field";
+  }
+
+  // ---- 重开计划后编辑草稿：把数据库里的计划还原成表单文本 ----
+
+  /** 计划点（List<Map>）→ 表单文本（名称,纬度,经度,半径,是否必到,最少照片数,现场说明）。 */
+  private String planPointsText(Object raw) {
+    if (!(raw instanceof List)) {
+      return "";
+    }
+    StringBuilder sb = new StringBuilder();
+    for (Object o : (List<?>) raw) {
+      if (!(o instanceof Map)) {
+        continue;
+      }
+      Map<?, ?> p = (Map<?, ?>) o;
+      boolean must = Accounts.truthy(p.get("must_visit"));
+      Object min = p.get("min_photos");
+      String note =
+          p.get("note") == null ? "" : String.valueOf(p.get("note")).replace(',', '，');
+      if (sb.length() > 0) {
+        sb.append('\n');
+      }
+      sb.append(p.get("label"))
+          .append(',')
+          .append(p.get("lat"))
+          .append(',')
+          .append(p.get("lng"))
+          .append(',')
+          .append(p.get("radius"))
+          .append(',')
+          .append(must ? "是" : "否")
+          .append(',')
+          .append(min == null ? 1 : min)
+          .append(',')
+          .append(note);
+    }
+    return sb.toString();
+  }
+
+  /** 边界 JSON（type=polygon, vertices）→ 每行「纬度,经度」。 */
+  private String verticesText(Object raw) {
+    if (raw == null || String.valueOf(raw).isBlank()) {
+      return "";
+    }
+    try {
+      Map<String, Object> b =
+          json.readValue(String.valueOf(raw), new TypeReference<Map<String, Object>>() {});
+      Object vs = b == null ? null : b.get("vertices");
+      if (!(vs instanceof List)) {
+        return "";
+      }
+      StringBuilder sb = new StringBuilder();
+      for (Object o : (List<?>) vs) {
+        if (!(o instanceof Map)) {
+          continue;
+        }
+        Map<?, ?> v = (Map<?, ?>) o;
+        if (sb.length() > 0) {
+          sb.append('\n');
+        }
+        sb.append(v.get("lat")).append(',').append(v.get("lng"));
+      }
+      return sb.toString();
+    } catch (Exception e) {
+      return "";
+    }
+  }
+
+  /** 计划样线（[{name, vertices}]）→ 每行「样线编号,纬度,经度」。 */
+  private String flightLinesText(Object raw) {
+    if (!(raw instanceof List)) {
+      return "";
+    }
+    StringBuilder sb = new StringBuilder();
+    for (Object o : (List<?>) raw) {
+      if (!(o instanceof Map)) {
+        continue;
+      }
+      Map<?, ?> line = (Map<?, ?>) o;
+      Object vs = line.get("vertices");
+      if (!(vs instanceof List)) {
+        continue;
+      }
+      for (Object vo : (List<?>) vs) {
+        if (!(vo instanceof Map)) {
+          continue;
+        }
+        Map<?, ?> v = (Map<?, ?>) vo;
+        if (sb.length() > 0) {
+          sb.append('\n');
+        }
+        sb.append(line.get("name"))
+            .append(',')
+            .append(v.get("lat"))
+            .append(',')
+            .append(v.get("lng"));
+      }
+    }
+    return sb.toString();
+  }
+
+  private String firstFlightLineName(Object raw) {
+    if (raw instanceof List && !((List<?>) raw).isEmpty()) {
+      Object first = ((List<?>) raw).get(0);
+      if (first instanceof Map) {
+        Object name = ((Map<?, ?>) first).get("name");
+        if (name != null && !String.valueOf(name).isBlank()) {
+          return String.valueOf(name);
+        }
+      }
+    }
+    return "L1";
+  }
+
+  private String dateText(Object raw) {
+    if (raw == null) {
+      return "";
+    }
+    String s = String.valueOf(raw);
+    return s.length() >= 10 ? s.substring(0, 10) : s;
   }
 }

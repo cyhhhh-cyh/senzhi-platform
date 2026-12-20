@@ -1975,8 +1975,8 @@ public class FieldApi {
   public Map<String, Object> reopen(HttpServletRequest r, @PathVariable String id) {
     Accounts.Actor a = require(r, "MANAGER", "ADMIN");
     Map<String, Object> t = task(id, a, true);
-    if (!Set.of("DRAFT", "ASSIGNED", "PENDING_START", "REJECTED").contains(t.get("state_code"))) {
-      throw conflict("任务已开始执行或已验收，只能新建任务或归档，不能重开计划");
+    if (!Set.of("ASSIGNED", "PENDING_START", "REJECTED").contains(t.get("state_code"))) {
+      throw conflict("只有已发布但尚未执行的任务（待接收/待开始/已拒收）可以重开计划；草稿请直接编辑或发布");
     }
     Integer executed =
         db.queryForObject(
@@ -4315,5 +4315,266 @@ public class FieldApi {
       throw conflict("项目不存在或已归档");
     }
     return Map.of("ok", true);
+  }
+
+  /**
+   * 保存重开后的草稿计划（任务书 7(5)）：重开计划后，带队人在草稿状态修改执行范围、
+   * 计划点或无人机巡查计划。仅草稿且无执行记录/无人机架次时可改；任务编号、
+   * 计划版本与负责人保持不变，发布时仍由 publish() 重新锁定边界快照。
+   */
+  @Transactional
+  @Audited("调整任务计划")
+  public Map<String, Object> updatePlan(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Plan plan) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Map<String, Object> t = task(id, a, true);
+    if (!"DRAFT".equals(t.get("state_code"))) {
+      throw conflict("只有重开后的草稿任务可以修改计划；已发布任务请先点「重开计划」");
+    }
+    Integer executed =
+        db.queryForObject(
+            "select count(*) from field_visit v join field_point p on p.id=v.point_id"
+                + " where p.task_id=?",
+            Integer.class,
+            id);
+    if (executed != null && executed > 0) {
+      throw conflict("已有执行记录，重开计划会破坏证据，只能新建任务");
+    }
+    Integer flights =
+        db.queryForObject(
+            "select count(*) from drone_flight where task_id=?", Integer.class, id);
+    if (flights != null && flights > 0) {
+      throw conflict("任务已有无人机架次记录，不能修改计划，只能新建任务");
+    }
+    String title = required(plan.getTitle(), 120, "请填写任务名");
+    String taskMode = text(plan.getTaskMode(), 10);
+    if (!Set.of("GROUND", "DRONE").contains(taskMode)) {
+      taskMode = "GROUND";
+    }
+    boolean drone = "DRONE".equals(taskMode);
+    int pointCount = plan.getPoints() == null ? 0 : plan.getPoints().size();
+    if (drone) {
+      if (pointCount > 12) {
+        throw bad("计划点最多 12 个");
+      }
+    } else if (pointCount < 1 || pointCount > 12) {
+      throw bad("请设置 1–12 个计划点");
+    }
+    String areaId = text(plan.getAreaId(), 50);
+    List<Map<String, Object>> areaRows =
+        areaId.isBlank()
+            ? List.of()
+            : db.queryForList("select * from work_area where id=? and deleted=false", areaId);
+    if (areaRows.isEmpty()) {
+      throw bad("请先选择作业区（发布任务前必须存在有效边界）");
+    }
+    Map<String, Object> wa = areaRows.get(0);
+    if (!"ADMIN".equals(a.getRole()) && !a.getOrg().equals(wa.get("org_code"))) {
+      throw denied();
+    }
+    if ("INACTIVE".equals(wa.get("state_code"))) {
+      throw bad("作业区已停用，不能在其上发布新任务");
+    }
+    Map<String, Object> sub = null;
+    String subAreaId = text(plan.getSubAreaId(), 50);
+    if (!subAreaId.isBlank()) {
+      List<Map<String, Object>> subRows =
+          db.queryForList(
+              "select * from work_sub_area where id=? and area_id=? and deleted=false",
+              subAreaId,
+              areaId);
+      if (subRows.isEmpty()) {
+        throw bad("分区不存在或不属于所选作业区");
+      }
+      sub = subRows.get(0);
+      if ("INACTIVE".equals(sub.get("state_code"))) {
+        throw bad("分区已停用，不能作为执行范围");
+      }
+    }
+    double areaCenterLat = ((Number) wa.get("center_lat")).doubleValue();
+    double areaCenterLng = ((Number) wa.get("center_lng")).doubleValue();
+    String projectId = text(plan.getProjectId(), 50);
+    if (!projectId.isBlank()) {
+      int projectOk =
+          db.queryForObject(
+              "select count(*) from project where id=? and org_code=? and deleted=false",
+              Integer.class,
+              projectId,
+              a.getOrg());
+      if (projectOk != 1) {
+        throw bad("项目不存在或不属于本单位");
+      }
+    }
+    String targetSpecies = text(plan.getTargetSpecies(), 40);
+    if (!targetSpecies.isBlank()) {
+      int speciesOk =
+          db.queryForObject(
+              "select count(*) from species where id=?", Integer.class, targetSpecies);
+      if (speciesOk != 1) {
+        throw bad("目标物种不存在，请从物种名录中选择或留空（待鉴定）");
+      }
+    }
+    String priority = text(plan.getPriority(), 10);
+    if (!Set.of("高", "中", "低").contains(priority)) {
+      priority = "中";
+    }
+    String startDate = text(plan.getStartDate(), 20);
+    String endDate = text(plan.getEndDate(), 20);
+    if (!startDate.isBlank() && !startDate.matches("\\d{4}-\\d{2}-\\d{2}")) {
+      throw bad("开始日期格式应为 yyyy-MM-dd");
+    }
+    if (!endDate.isBlank() && !endDate.matches("\\d{4}-\\d{2}-\\d{2}")) {
+      throw bad("结束日期格式应为 yyyy-MM-dd");
+    }
+    if (!startDate.isBlank() && !endDate.isBlank() && startDate.compareTo(endDate) > 0) {
+      throw bad("结束日期不能早于开始日期");
+    }
+    String worker = text(plan.getWorkerId(), 50);
+    if (worker.isBlank()) {
+      List<String> candidates =
+          db.queryForList(
+              "select id from account where role_code='RANGER' and org_code=?"
+                  + " and disabled=false and deleted=false order by id",
+              String.class,
+              wa.get("org_code"));
+      if (candidates.isEmpty()) {
+        throw bad("本单位没有可分配的队员");
+      }
+      worker = candidates.get(0);
+    }
+    requireRanger(worker, String.valueOf(wa.get("org_code")));
+    String surveyGoal = text(plan.getSurveyGoal(), 300);
+    String materialReq = text(plan.getMaterialReq(), 300);
+    String execScope = subAreaId.isBlank() ? "AREA" : "SUB";
+    String snapshot =
+        sub != null
+            ? String.valueOf(sub.get("boundary_json"))
+            : String.valueOf(wa.get("boundary_json"));
+    int areaVersion = ((Number) wa.get("version")).intValue();
+    String taskBoundary = text(plan.getTaskBoundary(), 1000);
+    if (!taskBoundary.isBlank()) {
+      taskBoundary =
+          validateTaskBoundary(taskBoundary, wa, sub, areaCenterLat, areaCenterLng);
+    }
+    String censusBoundary = "";
+    Double takeoffLat = null;
+    Double takeoffLng = null;
+    String flightLines = "";
+    String imageReq = "";
+    String execTime = "";
+    if (drone) {
+      String censusRaw = required(plan.getCensusBoundary(), 1000, "请设置普查区域多边形");
+      censusBoundary =
+          validateCensusBoundary(
+              censusRaw, wa, sub, areaCenterLat, areaCenterLng, taskBoundary);
+      if (plan.getTakeoffLat() == null || plan.getTakeoffLng() == null) {
+        throw bad("请设置起降点坐标（纬度与经度）");
+      }
+      takeoffLat = coord(plan.getTakeoffLat(), -90, 90);
+      takeoffLng = coord(plan.getTakeoffLng(), -180, 180);
+      if (!insideBoundary(
+          json, (String) wa.get("boundary_json"), areaCenterLat, areaCenterLng, takeoffLat, takeoffLng)) {
+        throw bad("起降点超出授权作业区边界，请重新选取");
+      }
+      if (sub != null
+          && !insideBoundary(
+              json, (String) sub.get("boundary_json"), areaCenterLat, areaCenterLng, takeoffLat, takeoffLng)) {
+        throw bad("起降点超出所选分区边界，请重新选取");
+      }
+      flightLines =
+          validateFlightLines(
+              plan.getFlightLines(), wa, sub, areaCenterLat, areaCenterLng, taskBoundary);
+      imageReq = required(plan.getImageReq(), 300, "请填写影像要求");
+      execTime = required(plan.getExecTime(), 200, "请填写执行时间");
+    }
+    String sampleReq = text(plan.getSampleReq(), 200);
+    int updated =
+        db.update(
+            "update field_task set title=?,area_name=?,worker_id=?,brief=?,task_mode=?,area_id=?,"
+                + "sub_area_id=?,project_id=?,target_species=?,priority=?,start_date=?,end_date=?,"
+                + "survey_goal=?,material_req=?,area_version=?,exec_scope=?,boundary_snapshot=?,"
+                + "task_boundary_json=?,survey_boundary_json=?,takeoff_lat=?,takeoff_lng=?,"
+                + "flight_lines_json=?,image_req=?,exec_time=?,sample_req=?"
+                + " where id=? and state_code='DRAFT'",
+            title,
+            wa.get("name"),
+            worker,
+            text(plan.getNote(), 400),
+            taskMode,
+            areaId,
+            subAreaId.isBlank() ? null : subAreaId,
+            projectId.isBlank() ? null : projectId,
+            targetSpecies.isBlank() ? null : targetSpecies,
+            priority,
+            startDate.isBlank() ? null : java.sql.Date.valueOf(startDate),
+            endDate.isBlank() ? null : java.sql.Date.valueOf(endDate),
+            surveyGoal,
+            materialReq,
+            areaVersion,
+            execScope,
+            snapshot,
+            taskBoundary,
+            censusBoundary,
+            takeoffLat,
+            takeoffLng,
+            flightLines,
+            imageReq,
+            execTime,
+            sampleReq,
+            id);
+    if (updated != 1) {
+      throw conflict("任务不存在或已不是草稿");
+    }
+    db.update("delete from field_point where task_id=?", id);
+    int ord = 0;
+    for (PlanPoint p : plan.getPoints() == null ? List.<PlanPoint>of() : plan.getPoints()) {
+      if (p == null) {
+        throw bad("计划点不能为空");
+      }
+      int radius = p.getRadius() == null ? 80 : p.getRadius();
+      if (radius < 30 || radius > 300) {
+        throw bad("到达半径为 30–300 米");
+      }
+      boolean mustVisit = p.getMustVisit() == null || p.getMustVisit();
+      int minPhotos = p.getMinPhotos() == null ? 1 : p.getMinPhotos();
+      if (minPhotos < 0 || minPhotos > 20 || (mustVisit && minPhotos < 1)) {
+        throw bad("点位「" + p.getName() + "」的最低照片数：可选点为 0–20，必到点至少 1 张");
+      }
+      double lat = coord(p.getLat(), -90, 90);
+      double lng = coord(p.getLng(), -180, 180);
+      if (!insideBoundary(json, (String) wa.get("boundary_json"), areaCenterLat, areaCenterLng, lat, lng)) {
+        throw bad("计划点「" + p.getName() + "」超出作业区边界");
+      }
+      if (sub != null
+          && !insideBoundary(json, (String) sub.get("boundary_json"), areaCenterLat, areaCenterLng, lat, lng)) {
+        throw bad("计划点「" + p.getName() + "」超出分区边界");
+      }
+      if (!taskBoundary.isBlank()
+          && !insideBoundary(json, taskBoundary, areaCenterLat, areaCenterLng, lat, lng)) {
+        throw bad("计划点「" + p.getName() + "」超出任务多边形边界");
+      }
+      db.update(
+          "insert into field_point(id,task_id,ord,label,lat,lng,radius,must_visit,min_photos,note)"
+              + " values(?,?,?,?,?,?,?,?,?,?)",
+          UUID.randomUUID().toString(),
+          id,
+          ++ord,
+          required(p.getName(), 100, "请填写点位名称"),
+          lat,
+          lng,
+          radius,
+          mustVisit,
+          minPhotos,
+          text(p.getNote(), 300));
+    }
+    int version = ((Number) t.get("plan_version")).intValue();
+    event(
+        id,
+        a,
+        "调整计划",
+        "计划已按草稿 v" + version + " 修改："
+            + (drone ? "普查区域、起降点、计划样线与影像要求已更新" : "计划点与到达要求已更新")
+            + "；任务仍为草稿，发布后生效");
+    return Map.of("ok", true, "planVersion", version);
   }
 }
