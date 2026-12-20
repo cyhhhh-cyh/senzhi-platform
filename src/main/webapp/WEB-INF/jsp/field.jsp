@@ -148,9 +148,14 @@
       <div class="cand">
         <span><strong><a href="${ctx}/field/projects/${p.id}"><c:out value="${p.name}"/></a></strong>
           <small class="meta">负责人 <c:out value="${p.manager_name}"/> · <c:out value="${p.note}"/> · 关联任务 ${p.task_count} 项 · ${p.created}</small></span>
+        <form class="inline" method="post" action="${ctx}/field/projects/${p.id}/archive"
+              data-site-confirm="确认归档该项目？归档后不再出现在项目列表；项目下还有未归档任务时会被拒绝。">
+          <button class="danger" type="submit">归档项目</button>
+        </form>
       </div>
     </c:forEach>
     <c:if test="${empty projects}"><p class="empty">本单位还没有调查项目。</p></c:if>
+    <p class="meta">项目归档为软删除，不删除历史数据；项目下还有未归档任务时会被拒绝，请先归档任务。</p>
   </section>
   </c:if>
 
