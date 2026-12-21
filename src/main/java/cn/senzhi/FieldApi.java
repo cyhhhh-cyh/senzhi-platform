@@ -809,7 +809,7 @@ public class FieldApi {
     double lat = coord(f.getCenterLat(), -90, 90);
     double lng = coord(f.getCenterLng(), -180, 180);
     String raw = validateAreaBoundary(required(f.getBoundary(), 1000, "请填写边界参数"));
-    // 负责人（任务书 7(3)）：新建时默认当前操作者，也可在下拉里指定同单位有效账号。
+    // 新建时默认当前操作者，也可在下拉里指定同单位有效账号。
     String managerId = text(f.getManagerId(), 50);
     if (managerId.isBlank()) {
       managerId = a.getId();
