@@ -85,7 +85,7 @@
       <p class="actions">
         <button class="danger" type="submit" disabled>批量归档任务</button>
         <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
-        <span class="meta" data-selected-count>已选 0 项</span>
+        <span class="meta" data-selected-count>已选 0 项</span><span class="meta">归档=逻辑删除，不删除历史数据。</span>
       </p>
     </c:if>
     <section class="card">
@@ -116,7 +116,7 @@
           --%>
           <span class="status ${t.state_code == 'RETURNED' || t.state_code == 'REJECTED' || t.state_code == 'CANCELLED' ? 'warn' : ''}">${empty states[t.state_code] ? t.state_code : states[t.state_code]}</span>
           <c:if test="${mgr}">
-            <button class="danger" type="submit" form="archiveTask-${t.id}">归档</button>
+            <button class="danger" type="submit" form="archiveTask-${t.id}" title="归档=逻辑删除，不删除历史数据">归档</button>
           </c:if>
         </div>
       </c:forEach>
@@ -161,7 +161,7 @@
         <p class="actions">
           <button class="danger" type="submit" disabled>批量归档项目</button>
           <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
-          <span class="meta" data-selected-count>已选 0 项</span>
+          <span class="meta" data-selected-count>已选 0 项</span><span class="meta">归档=逻辑删除，不删除历史数据。</span>
         </p>
       </form>
     </c:if>
@@ -173,7 +173,7 @@
           <small class="meta">负责人 <c:out value="${p.manager_name}"/> · <c:out value="${p.note}"/> · 关联任务 ${p.task_count} 项 · ${p.created}</small></span>
         <form class="inline" method="post" action="${ctx}/field/projects/${p.id}/archive"
               data-site-confirm="确认归档该项目？归档后不再出现在项目列表；项目下还有未归档任务时会被拒绝。">
-          <button class="danger" type="submit">归档项目</button>
+          <button class="danger" type="submit" title="归档=逻辑删除，不删除历史数据">归档项目</button>
         </form>
       </div>
     </c:forEach>
@@ -239,7 +239,7 @@
           <p class="actions">
             <button class="danger" type="submit" disabled>批量归档作业区</button>
             <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
-            <span class="meta" data-selected-count>已选 0 项</span>
+            <span class="meta" data-selected-count>已选 0 项</span><span class="meta">归档=逻辑删除，不删除历史数据。</span>
           </p>
         </c:if>
         <section class="card">
@@ -260,7 +260,7 @@
               <c:if test="${mgr}">
                 <a class="button secondary" href="${ctx}/field/area?editId=${a.id}">编辑</a>
                 <button class="secondary" type="submit" form="stateForm-${a.id}">${a.state_code == 'ACTIVE' ? '停用' : '启用'}</button>
-                <button class="danger" type="submit" form="archiveArea-${a.id}">归档</button>
+                <button class="danger" type="submit" form="archiveArea-${a.id}" title="归档=逻辑删除，不删除历史数据">归档</button>
               </c:if>
             </div>
           </c:forEach>
