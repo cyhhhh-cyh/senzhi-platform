@@ -10,11 +10,12 @@
 //   改成：JSP 只写 data-* 标记属性，行为由这个外部脚本统一绑定。
 //   这样 CSP 只需放行同源脚本，页面也更好维护（改一处全站生效）。
 //
-// 这个文件通过 4 个 data-* 属性提供 4 种通用交互：
+// 这个文件通过 5 组 data-* 属性提供 5 种通用交互：
 //   data-select-page      —— 全选本页复选框
 //   data-submit-on-change —— 下拉框选完立即提交表单
 //   data-site-confirm     —— 提交前弹确认框
 //   data-prompt-field     —— 提交前弹输入框，把输入值塞进隐藏字段
+//   data-batch-form       —— 批量归档：统计已选数量，未选择时禁用提交按钮
 //
 // 因为它和具体的业务模块无关，所以任何页面只要写上对应的 data-* 属性
 // 就能获得这些行为，不需要再写 JS。
@@ -30,11 +31,8 @@
 // （比如筛选条件），不能一起勾。
 for (const selectAll of document.querySelectorAll("[data-select-page]")) {
   selectAll.addEventListener("change", function () {
-    // selectAll.form 直接拿到它所属的表单，不用按 id 查找
-    for (const field of selectAll.form.elements) {
-      if (field.name === "ids" && field.type === "checkbox") {
-        field.checked = selectAll.checked;
-      }
+    for (const field of document.querySelectorAll('input[name="ids"][type="checkbox"]')) {
+      if (field.form === selectAll.form) field.checked = selectAll.checked;
     }
   });
 }
@@ -92,3 +90,31 @@ for (const form of document.querySelectorAll("form[data-prompt-field]")) {
     form.elements.namedItem(form.dataset.promptField).value = value;
   });
 }
+
+// ------------------------------------------------------------
+// 5) 批量归档控件（data-batch-form / data-selected-count）
+// ------------------------------------------------------------
+// 批量表单里勾选 name="ids" 后更新“已选 N 项”，未选择时禁用提交按钮。
+function syncBatchForm(form) {
+  const boxes = Array.from(document.querySelectorAll('input[name="ids"][type="checkbox"]'))
+    .filter((box) => box.form === form);
+  const checked = boxes.filter((box) => box.checked).length;
+  const counter = form.querySelector("[data-selected-count]");
+  if (counter) counter.textContent = "已选 " + checked + " 项";
+  for (const button of form.querySelectorAll('button[type="submit"]')) {
+    if (button.form === form) button.disabled = checked === 0;
+  }
+  const all = form.querySelector("[data-select-page]");
+  if (all) {
+    all.checked = boxes.length > 0 && checked === boxes.length;
+    all.indeterminate = checked > 0 && checked < boxes.length;
+  }
+}
+document.addEventListener("change", function (event) {
+  const target = event.target;
+  if (!target || !target.form || !target.form.matches("form[data-batch-form]")) return;
+  if (target.name === "ids" || (target.matches && target.matches("[data-select-page]"))) {
+    syncBatchForm(target.form);
+  }
+});
+for (const form of document.querySelectorAll("form[data-batch-form]")) syncBatchForm(form);

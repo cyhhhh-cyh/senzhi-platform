@@ -79,13 +79,13 @@
     不能写 onsubmit="return confirm(...)"，CSP 会拦内联事件）。
     归档是逻辑删除：tasks.deleted 置 1，点位、采集证据、事件记录都保留。
   --%>
-  <form method="post" action="${ctx}/field/tasks/batch-delete">
+  <form method="post" action="${ctx}/field/tasks/batch-delete" data-batch-form
+        data-site-confirm="确认归档已勾选的任务？归档后任务不再显示，点位、采集证据与事件记录保留。">
     <c:if test="${mgr and not empty tasks}">
       <p class="actions">
-        <button class="danger" type="submit"
-                data-site-confirm="确认归档已勾选的任务？归档后任务不再显示，点位、采集证据与事件记录保留。">批量归档任务</button>
-        <%-- data-select-page：勾上这个，本表单内所有 name="ids" 的复选框全被勾选 --%>
+        <button class="danger" type="submit" disabled>批量归档任务</button>
         <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
+        <span class="meta" data-selected-count>已选 0 项</span>
       </p>
     </c:if>
     <section class="card">
@@ -115,11 +115,23 @@
             异常状态加 warn 样式（红色），让带队人一眼看到要处理的任务。
           --%>
           <span class="status ${t.state_code == 'RETURNED' || t.state_code == 'REJECTED' || t.state_code == 'CANCELLED' ? 'warn' : ''}">${empty states[t.state_code] ? t.state_code : states[t.state_code]}</span>
+          <c:if test="${mgr}">
+            <button class="danger" type="submit" form="archiveTask-${t.id}">归档</button>
+          </c:if>
         </div>
       </c:forEach>
       <c:if test="${empty tasks}"><p class="empty">没有符合条件的任务。</p></c:if>
     </section>
   </form>
+  <%-- 单条归档：独立表单 + 按钮的 form 属性，避免嵌套在批量表单里 --%>
+  <c:if test="${mgr}">
+    <c:forEach var="t" items="${tasks}">
+      <form id="archiveTask-${t.id}" method="post" action="${ctx}/field/tasks/batch-delete"
+            data-site-confirm="确认归档该任务？归档后不再显示，点位、采集证据与事件记录保留。" style="display:none">
+        <input type="hidden" name="ids" value="${t.id}">
+      </form>
+    </c:forEach>
+  </c:if>
   <%-- 分页：保留筛选条件；每页固定 10 条 --%>
   <p class="actions pager">
     <c:if test="${taskPage.page > 1}">
@@ -143,9 +155,20 @@
         <button type="submit">新建项目</button>
       </p>
     </form>
+    <c:if test="${not empty projects}">
+      <form method="post" action="${ctx}/field/projects/batch-delete" id="projectBatchForm" data-batch-form
+            data-site-confirm="确认归档已勾选的项目？归档后不再出现在项目列表；项目下还有未归档任务时会被拒绝。">
+        <p class="actions">
+          <button class="danger" type="submit" disabled>批量归档项目</button>
+          <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
+          <span class="meta" data-selected-count>已选 0 项</span>
+        </p>
+      </form>
+    </c:if>
     <%-- 项目列表：显示负责人、说明、关联任务数、创建时间；点击项目名进入项目详情（成员/关联作业区） --%>
     <c:forEach var="p" items="${projects}">
       <div class="cand">
+        <label><input type="checkbox" name="ids" value="${p.id}" form="projectBatchForm"></label>
         <span><strong><a href="${ctx}/field/projects/${p.id}"><c:out value="${p.name}"/></a></strong>
           <small class="meta">负责人 <c:out value="${p.manager_name}"/> · <c:out value="${p.note}"/> · 关联任务 ${p.task_count} 项 · ${p.created}</small></span>
         <form class="inline" method="post" action="${ctx}/field/projects/${p.id}/archive"
@@ -210,12 +233,13 @@
     </c:when>
     <c:otherwise>
       <%-- 名录视图：批量归档 + 每行状态/版本/任务数/空间边界类型；点击任务数进入该区任务列表 --%>
-      <form method="post" action="${ctx}/field/areas/batch-delete">
+      <form method="post" action="${ctx}/field/areas/batch-delete" data-batch-form
+            data-site-confirm="确认归档已勾选的作业区？归档后不再显示，边界与历史调查记录保留。">
         <c:if test="${mgr and not empty areas}">
           <p class="actions">
-            <button class="danger" type="submit"
-                    data-site-confirm="确认归档已勾选的作业区？归档后不再显示，边界与历史调查记录保留。">批量归档作业区</button>
+            <button class="danger" type="submit" disabled>批量归档作业区</button>
             <label style="margin:0"><input type="checkbox" data-select-page> 全选本页</label>
+            <span class="meta" data-selected-count>已选 0 项</span>
           </p>
         </c:if>
         <section class="card">
@@ -236,6 +260,7 @@
               <c:if test="${mgr}">
                 <a class="button secondary" href="${ctx}/field/area?editId=${a.id}">编辑</a>
                 <button class="secondary" type="submit" form="stateForm-${a.id}">${a.state_code == 'ACTIVE' ? '停用' : '启用'}</button>
+                <button class="danger" type="submit" form="archiveArea-${a.id}">归档</button>
               </c:if>
             </div>
           </c:forEach>
@@ -247,6 +272,10 @@
         <c:forEach var="a" items="${areas}">
           <form id="stateForm-${a.id}" method="post" action="${ctx}/field/areas/${a.id}/state" style="display:none">
             <input type="hidden" name="state" value="${a.state_code == 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'}">
+          </form>
+          <form id="archiveArea-${a.id}" method="post" action="${ctx}/field/areas/batch-delete"
+                data-site-confirm="确认归档该作业区？归档后不再显示，边界与历史调查记录保留。" style="display:none">
+            <input type="hidden" name="ids" value="${a.id}">
           </form>
         </c:forEach>
       </c:if>
