@@ -1,4 +1,4 @@
 <%@ page pageEncoding="UTF-8" %>
-<label>图片或录音（选填，JPG、PNG、WAV、MP3、WebM，最大 10 MB）
+<label>图片或录音 <span class="field-note">选填 · JPG、PNG、WAV、MP3、WebM，最大 10 MB</span>
   <input type="file" name="file" accept="image/jpeg,image/png,audio/wav,audio/mpeg,audio/webm,.wav,.mp3,.webm">
 </label>
