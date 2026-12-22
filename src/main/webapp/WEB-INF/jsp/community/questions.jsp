@@ -2,17 +2,14 @@
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <c:set var="pageTitle" value="专家问答"/>
 <c:set var="communitySection" value="questions"/>
+<c:set var="showCover" value="true"/>
 <%@ include file="header.jspf" %>
   <div class="community-title">
-    <div>
-      <p class="eyebrow">EXPERT Q&amp;A</p>
-      <h1><ui:icon name="question"/>专家问答</h1>
-    </div>
+    <h2>问答动态</h2>
     <c:if test="${not empty actor}">
-      <a class="button" href="${ctx}/community/questions/new"><ui:icon name="edit"/>我要提问</a>
+      <a class="button primary-action" href="${ctx}/community/questions/new"><ui:icon name="edit"/>我要提问</a>
     </c:if>
   </div>
-  <p class="intro">带上现场照片或录音，向专家请教观察中遇到的问题。</p>
   <c:if test="${not empty actor and not empty questions}">
     <form id="question-batch" class="actions batch" method="post" action="${ctx}/community/questions/batch-delete"
           data-confirm="确认删除已勾选的问题？只能删除自己提出的问题。">
@@ -29,7 +26,7 @@
       <div class="entry-body">
         <div class="entry-heading">
           <h2><a id="question-${question.id}" href="${ctx}/community/questions/${question.id}"><c:out value="${question.title}"/></a></h2>
-          <span class="status"><c:out value="${questionStates[question.state_code]}"/></span>
+          <span class="status" data-state="${question.state_code}"><c:out value="${questionStates[question.state_code]}"/></span>
         </div>
         <div class="entry-meta">
           <span><ui:icon name="user"/><c:out value="${question.asker}"/></span>
@@ -38,4 +35,5 @@
       </div>
     </section>
   </c:forEach>
+</div>
 <%@ include file="../common/footer.jspf" %>

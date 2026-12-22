@@ -2,6 +2,27 @@
 <%@ taglib prefix="ui" tagdir="/WEB-INF/tags" %>
 <c:set var="section" value="${communitySection == 'notices' ? 'notices' : 'community'}"/>
 <%@ include file="../common/header.jspf" %>
+<c:if test="${showCover}">
+  <aside class="journal-cover ${communitySection == 'questions' ? 'pond' : ''}" aria-label="本期自然观察志">
+    <div class="cover-type">
+      <p class="eyebrow">SENZHI　/　FIELD JOURNAL</p>
+      <h1><c:out value="${pageTitle}"/></h1>
+      <p class="cover-note">${communitySection == 'questions' ? '带上照片或录音，向专家请教自然之谜。' : '在这里，分享你与自然的相遇。'}</p>
+    </div>
+    <c:set var="plant" value="${communitySection == 'questions'}"/>
+    <div class="lens"><img src="${ctx}/photos/${plant ? 'lotus' : 'kingfisher'}.jpg" alt="${plant ? '莲' : '普通翠鸟'}"></div>
+    <svg class="contours" viewBox="0 0 700 560" aria-hidden="true">
+      <c:forEach begin="0" end="12" var="i">
+        <ellipse cx="415" cy="385" rx="${212+i*12}" ry="${110+i*10}"/>
+      </c:forEach>
+    </svg>
+    <a class="plate" href="${ctx}/species/${plant ? 'lotus' : 'kingfisher'}">
+      <span>${plant ? '莲' : '普通翠鸟'} <i lang="la">${plant ? 'Nelumbo nucifera' : 'Alcedo atthis'}</i></span>
+      <span>森知图鉴　↗</span>
+    </a>
+  </aside>
+</c:if>
+<div class="journal-page ${showCover ? 'split' : 'desk'} ${communitySection}">
   <nav class="community-nav" aria-label="社区导航">
     <a class="${communitySection == 'posts' ? 'current' : ''}" href="${ctx}/community">社区动态</a>
     <a class="${communitySection == 'questions' ? 'current' : ''}" href="${ctx}/community/questions">专家问答</a>
@@ -11,6 +32,9 @@
       <c:if test="${actor.role == 'ADMIN'}">
         <a class="${communitySection == 'moderation' ? 'current' : ''}" href="${ctx}/community/moderation">社区审核</a>
       </c:if>
+    </c:if>
+    <c:if test="${isBoard and not mine}">
+      <a class="search-link" href="#post-keyword" aria-label="搜索帖子"><ui:icon name="search"/></a>
     </c:if>
   </nav>
   <c:if test="${not empty message}">

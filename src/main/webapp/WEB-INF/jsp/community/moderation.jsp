@@ -6,13 +6,13 @@
   <div class="community-title">
     <div>
       <p class="eyebrow">MODERATION</p>
-      <h1><ui:icon name="shield"/>社区审核</h1>
+      <h1>社区审核</h1>
     </div>
-    <a href="<c:url value='/admin'/>">返回系统概览</a>
+    <a class="button secondary" href="<c:url value='/admin'/>">返回系统概览</a>
   </div>
-  <nav class="pager" aria-label="审核栏目">
-    <a href="#posts">待审帖子</a><a href="#comments">评论管理</a>
-    <a href="#reports">举报处理</a><a href="#questions">问题分派</a>
+  <nav class="review-nav" aria-label="审核栏目">
+    <a href="#posts">待审帖子 <strong>${fn:length(pendingPosts)}</strong></a><a href="#comments">评论管理 <strong>${fn:length(comments)}</strong></a>
+    <a href="#reports">举报处理 <strong>${fn:length(reports)}</strong></a><a href="#questions">问题分派 <strong>${fn:length(questions)}</strong></a>
   </nav>
   <section class="card" id="posts">
     <h2><ui:icon name="book"/>待审帖子</h2>
@@ -87,7 +87,7 @@
               <td><c:out value="${report.reporter}"/></td>
               <td class="user-text"><c:out value="${report.reason}"/></td>
               <td><c:out value="${report.created}"/></td>
-              <td>${report.state_code == 'PENDING' ? '待处理' : '已处理'}</td>
+              <td><span class="status" data-state="${report.state_code}">${report.state_code == 'PENDING' ? '待处理' : '已处理'}</span></td>
               <td>
                 <c:choose>
                   <c:when test="${report.state_code == 'PENDING'}">
@@ -130,4 +130,5 @@
       </table>
     </div>
   </section>
+</div>
 <%@ include file="../common/footer.jspf" %>

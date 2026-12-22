@@ -11,8 +11,8 @@
   <link rel="stylesheet" href="${ctx}/main.css">
   <c:choose>
     <c:when test="${not empty communitySection}">
-      <link rel="stylesheet" href="${ctx}/community.css?v=4">
-      <script defer src="${ctx}/community.js"></script>
+      <link rel="stylesheet" href="${ctx}/community.css?v=9">
+      <script defer src="${ctx}/community.js?v=8"></script>
     </c:when>
     <c:otherwise>
       <script>

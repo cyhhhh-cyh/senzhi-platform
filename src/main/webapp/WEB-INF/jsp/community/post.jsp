@@ -4,16 +4,18 @@
 <c:set var="pageTitle" value="${empty post.title ? '无标题草稿' : post.title}"/>
 <c:set var="communitySection" value="posts"/>
 <%@ include file="header.jspf" %>
-  <section class="card">
-    <p class="meta"><ui:icon name="user"/><c:out value="${categories[post.category]}"/> · <c:out value="${post.author}"/>
-       · <ui:icon name="clock"/><c:out value="${post.created}"/> · <c:out value="${postStates[post.state_code]}"/></p>
+  <a class="back-link" href="${ctx}/community">‹ 返回社区动态</a>
+  <section class="card story">
+    <p class="eyebrow"><c:out value="${categories[post.category]}"/>　/　FIELD NOTES</p>
+    <h1><c:out value="${pageTitle}"/></h1>
+    <p class="meta"><ui:icon name="user"/><c:out value="${post.author}"/>
+       · <ui:icon name="clock"/><c:out value="${post.created}"/> · <span class="status" data-state="${post.state_code}"><c:out value="${postStates[post.state_code]}"/></span></p>
     <c:if test="${post.revision}">
       <p class="notice">正在查看修改稿，社区仍展示上次通过审核的版本。<a href="?published=true">查看公开版</a></p>
     </c:if>
     <c:if test="${post.original}">
       <p class="notice">正在查看公开版。<a href="?published=false">查看修改稿</a></p>
     </c:if>
-    <h1><ui:icon name="leaf"/><c:out value="${pageTitle}"/></h1>
     <p class="user-text"><c:out value="${post.body}"/></p>
     <c:if test="${post.has_image}">
       <img src="<c:url value='/api/posts/${post.id}/image'/>?published=${not empty post.original}" alt="帖子配图">
@@ -32,7 +34,7 @@
       <c:choose>
         <c:when test="${not empty actor}">
           <form method="post" action="<c:url value='/community/posts/${post.id}/like'/>">
-            <button type="submit"><ui:icon name="like"/>${post.liked ? '取消点赞' : '点赞'} · <c:out value="${post.likes}"/></button>
+            <button aria-pressed="${post.liked}" type="submit"><ui:icon name="like"/>${post.liked ? '取消点赞' : '点赞'} · <c:out value="${post.likes}"/></button>
           </form>
           <c:if test="${actor.id != post.author_id}">
             <details>
@@ -64,11 +66,11 @@
     </c:if>
   </section>
   <c:if test="${post.state_code == 'PUBLISHED' or not empty post.comments}">
-    <section class="card" id="comments">
+    <section class="card conversation" id="comments">
       <h2><ui:icon name="comment"/>评论（${fn:length(post.comments)}）</h2>
       <c:if test="${empty post.comments}"><p class="empty">还没有评论。</p></c:if>
       <c:forEach var="comment" items="${post.comments}">
-        <article>
+        <article class="reply">
           <p class="meta"><ui:icon name="user"/><strong><c:out value="${comment.author}"/></strong> · <c:out value="${comment.created}"/></p>
           <p class="user-text"><c:out value="${comment.body}"/></p>
         </article>
@@ -81,4 +83,5 @@
       </c:if>
     </section>
   </c:if>
+</div>
 <%@ include file="../common/footer.jspf" %>

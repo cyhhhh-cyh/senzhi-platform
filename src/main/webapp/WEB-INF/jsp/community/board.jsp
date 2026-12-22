@@ -2,19 +2,25 @@
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <c:set var="pageTitle" value="${mine ? '我的发布' : '生态社区'}"/>
 <c:set var="communitySection" value="${mine ? 'mine' : 'posts'}"/>
+<c:set var="isBoard" value="true"/>
+<c:set var="showCover" value="${not mine and empty q and empty category and listing.offset == 0}"/>
 <%@ include file="header.jspf" %>
   <div class="community-title">
-    <div>
-      <p class="eyebrow">${mine ? 'MY POSTS' : 'COMMUNITY'}</p>
-      <h1><ui:icon name="${mine ? 'book' : 'community'}"/><c:out value="${pageTitle}"/></h1>
-    </div>
+    <c:choose>
+      <c:when test="${showCover}"><h2>最新观察</h2></c:when>
+      <c:when test="${mine}"><div><p class="eyebrow">MY JOURNAL</p><h1>我的发布</h1></div></c:when>
+      <c:otherwise>
+        <div><a class="back-link" href="${ctx}/community">‹ 全部动态</a>
+          <h1>${not empty q ? '搜索结果' : (empty category ? '社区动态' : categories[category])} <span class="status">${listing.total} 篇</span></h1>
+        </div>
+      </c:otherwise>
+    </c:choose>
     <c:if test="${not empty actor}">
-      <a class="button" href="${ctx}/community/posts/new"><ui:icon name="edit"/>发布分享</a>
+      <a class="button primary-action" href="${ctx}/community/posts/new"><span aria-hidden="true">＋</span> 发布分享</a>
     </c:if>
   </div>
   <c:choose>
     <c:when test="${mine}">
-      <p class="intro">查看自己的草稿、审核进度和已发布的帖子。</p>
       <c:if test="${not empty items}">
         <form class="actions batch" id="post-batch" method="post" action="${ctx}/community/posts/batch-delete"
               data-confirm="确认删除已勾选的帖子？删除后不再显示，历史评论保留。">
@@ -24,11 +30,10 @@
       </c:if>
     </c:when>
     <c:otherwise>
-      <p class="intro">分享观察笔记和科普知识，和大家一起辨认身边的动植物。</p>
-      <form method="get" action="${ctx}/community" role="search">
+      <form class="browse" method="get" action="${ctx}/community" role="search">
         <div class="post-search">
           <ui:icon name="search"/>
-          <input type="search" name="q" value="<c:out value='${q}'/>" maxlength="100"
+          <input id="post-keyword" type="search" name="q" value="<c:out value='${q}'/>" maxlength="100"
                  aria-label="搜索帖子标题或内容" placeholder="搜索帖子标题或内容…">
           <button name="category" value="<c:out value='${category}'/>">搜索</button>
         </div>
@@ -48,28 +53,30 @@
     </section>
   </c:if>
   <c:forEach var="item" items="${items}">
-    <section class="card entry">
+    <section class="card entry field-entry">
       <c:if test="${mine}">
         <input type="checkbox" form="post-batch" name="ids" value="${item.id}" aria-labelledby="post-${item.id}">
       </c:if>
       <div class="entry-body">
+        <div class="entry-meta">
+          <span class="topic" data-topic="${item.category}"><c:out value="${categories[item.category]}"/></span>
+          <c:if test="${not mine}"><span class="author"><c:out value="${item.author}"/></span></c:if>
+          <span><c:out value="${item.created}"/></span>
+        </div>
         <div class="entry-heading">
           <h2><a id="post-${item.id}" href="${ctx}/community/posts/${item.id}${mine ? '' : '?published=true'}"><c:out value="${empty item.title ? '无标题草稿' : item.title}"/></a></h2>
-          <c:if test="${mine}"><span class="status"><c:out value="${postStates[item.state_code]}"/></span></c:if>
+          <c:if test="${mine}"><span class="status" data-state="${item.state_code}"><c:out value="${postStates[item.state_code]}"/></span></c:if>
         </div>
         <c:if test="${not mine}"><p class="excerpt"><c:out value="${item.body}"/></p></c:if>
-        <div class="entry-meta">
-          <c:if test="${not mine}">
-            <span><ui:icon name="user"/><c:out value="${item.author}"/></span>
+        <c:if test="${not mine}">
+          <div class="reactions">
             <span><ui:icon name="comment"/><span class="sr-only">评论数</span>${item.comments}</span>
             <span><ui:icon name="like"/><span class="sr-only">点赞数</span>${item.likes}</span>
-          </c:if>
-          <span><ui:icon name="clock"/><c:out value="${item.created}"/></span>
-          <span class="topic"><ui:icon name="${item.category == 'NOTE' ? 'leaf' : (item.category == 'SCIENCE' ? 'book' : 'search')}"/><c:out value="${categories[item.category]}"/></span>
-        </div>
+          </div>
+        </c:if>
       </div>
       <c:if test="${not mine and item.has_image}">
-        <img loading="lazy" class="cover" alt="帖子配图" src="${ctx}/api/posts/${item.id}/image?published=true">
+        <div class="cover"><img loading="lazy" alt="帖子配图" src="${ctx}/api/posts/${item.id}/image?published=true"></div>
       </c:if>
     </section>
   </c:forEach>
@@ -94,4 +101,5 @@
       </c:if>
     </nav>
   </c:if>
+</div>
 <%@ include file="../common/footer.jspf" %>
