@@ -957,115 +957,34 @@
   }
 
   // ============================================================
-  // 五、编辑模式（和新建模式共用同一个页面、同一张表单、同一个 JS）
+  // 五、编辑模式
   // ============================================================
-  //
-  // 【第一步：先分清现在到底是“新建”还是“编辑”】
-  // 本页 field-area.jsp 实际承担 4 件事，全靠「有没有编辑数据 JSON」来区分：
-  //
-  //  (A) 新建作业区：从任务列表 field.jsp 第 164 行的「新建作业区」链接进来（GET /field/area，不带参数）。
-  //      结果：JSP 的 #areaEditData 上 data-edit-area 是空串。
-  //      → readEditArea() 返回 null；boot() 不会调 fillEditForm()。
-  //      → 左栏表单 hidden id 为空；第 174 行按钮显示「建档」；提交 POST /field/areas。
-  //      → FieldController.createArea() 看到 id 为空，走 FieldApi.createArea()（新建，版本 v1）。
-  //
-  //  (B) 编辑作业区：从 field.jsp 第 237 行每行的「编辑」链接进来（GET /field/area?editId={id}）。
-  //      结果：FieldController.newArea() 按 editId 查出该作业区，序列化成 editAreaJson 交给 JSP。
-  //      → JSP 把 JSON 写到 #areaEditData 的 data-edit-area（field-area.jsp 第 44~45 行）。
-  //      → readEditArea() 解析出对象；boot() 先 fillEditForm() 回填文字/中心点/边界坐标。
-  //      → 地图就绪后再 initEditMode() 把边界画成可拖草稿。
-  //      → 左栏 hidden id 已有值；第 174 行按钮显示「保存修改」；提交 POST /field/areas（带 id）。
-  //      → FieldController.createArea() 看到 id 非空，走 FieldApi.updateArea()（版本 +1）。
-  //
-  //  (C) 新建分区：不点已有分区的「编辑」，直接在右栏填表。
-  //      结果：页面没有 #subEditData；readEditSub() 返回 null。
-  //      → 父作业区下拉可选（JSP 第 207~219 行）；第 275 行按钮显示「建档分区」。
-  //      → 表单 action = /field/subareas（见 JSP 第 196 行的 subAction）；提交后走 FieldApi.createSubArea()。
-  //
-  //  (D) 编辑分区：点「已有分区」列表某行的「编辑」链接（field-area.jsp 第 291 行，GET /field/area?editSubId={id}）。
-  //      结果：FieldController.newArea() 按 editSubId 找到分区，序列化成 editSubJson。
-  //      → JSP 第 47~48 行输出 #subEditData 的 data-edit-sub；readEditSub() 解析出对象。
-  //      → boot() 先 fillEditSubForm() 回填边界类型与坐标；地图就绪后再 initEditSubMode() 画草稿。
-  //      → 右栏表单 action 变成 /field/subareas/{id}/update（JSP 第 196 行 subAction 决定）；
-  //        父作业区变成只读文本 + hidden areaId（JSP 第 199~206 行），编辑时不能换父区。
-  //      → 第 275 行按钮显示「保存分区修改」；提交后走 FieldApi.updateSubArea()（版本 +1）。
-  //
-  //  (E) 退出编辑改新建：field-area.jsp 第 39 行「退出编辑，改为新建」→ GET /field/area（清掉 editId/editSubId）。
-  //
-  // 【第二步：从 JSP 来的按钮/链接速查（答辩找入口时照这个看）】
-  //   入口链接在任务列表 field.jsp：
-  //     * 新建作业区：field.jsp 第 164 行 -> GET /field/area
-  //     * 编辑作业区：field.jsp 第 237 行 -> GET /field/area?editId={id}
-  //   本页 field-area.jsp 的按钮：
-  //     * 左栏作业区提交按钮（第 174 行）：无 editArea 时是「建档」，有 editArea 时是「保存修改」；
-  //       它的 form 在第 92 行：action 永远是 /field/areas；是新建还是更新由 hidden id 决定。
-  //     * 右栏分区提交按钮（第 275 行）：无 editSub 时是「建档分区」，有 editSub 时是「保存分区修改」；
-  //       它的 form 在第 197 行：action 来自第 196 行的 subAction（新建 /field/subareas，编辑 /field/subareas/{id}/update）。
-  //     * 已有分区每行「编辑」：第 291 行 -> GET /field/area?editSubId={id}
-  //     * 已有分区每行「停用/启用」：第 292~295 行 -> POST /field/subareas/{id}/state（和编辑模式无关）
-  //     * 左栏是否编辑：JSP 用 ${not empty editArea} 判断（第 85、95 行等）；
-  //       右栏是否编辑：JSP 用 ${not empty editSub} 判断（第 180、196、200 行等）。
-  //   给 JS 的编辑数据放在两个隐藏 div 里：
-  //     * field-area.jsp 第 44~45 行：#areaEditData 的 data-edit-area -> readEditArea() 读；
-  //     * field-area.jsp 第 47~48 行：#subEditData 的 data-edit-sub -> readEditSub() 读；
-  //     * 另外 #areaForm 的 hidden id（第 95 行）、#subareaForm 的 hidden id（第 200 行）作为兜底。
-  //
-  // 【第三步：这些函数在什么时候被调用（对应 boot() 里的顺序）】
-  //   1) 页面加载后，boot() 第一件事就是 readEditArea()/readEditSub()：
-  //      有 JSON = 编辑，没有 = 新建。此刻还没有初始化地图。
-  //   2) 在 initFormSwitching() 之前调 fillEditForm()/fillEditSubForm()：
-  //      先把文字、类型、坐标填好，保证地图还没加载时表单也是对的。
-  //   3) 地图 ready 后调 initEditMode()/initEditSubMode()：
-  //      把已经填好的表单边界画成地图上的可拖草稿，并定位到该作业区/分区。
-  //   → 所以即使脚本是“新建模式”，这几个函数也不会碰表单（因为 editState/editSubState 是 null）。
-  // ============================================================
-
   /**
-   * 读取「作业区编辑数据」，同时充当“新建作业区 / 编辑作业区”的开关。
-   *
-   * 谁把数据放到页面上的：
-   *   field-area.jsp 第 44~45 行
-   *     <div id="areaEditData" hidden data-edit-area="<c:out value='${editAreaJson}'/>"></div>
-   *   editAreaJson 来自 FieldController.newArea()：
-   *     只有请求带了 ?editId=xxx 才会查 field.areas() 找到对应作业区并序列化；
-   *     不带 editId 时 editAreaJson 为空 → 这里读不到数据 → 返回 null → 新建模式。
-   *
-   * 返回值：
-   *   null  ：没有编辑数据 → 新建作业区（boot 不会调 fillEditForm）。
-   *   对象  ：编辑作业区；对象的键就是数据库列名（id、name、habitat、key_species、
-   *          admin_region、center_lat、center_lng、boundary_json ...），由 fillEditForm 回填。
+   * 读编辑数据：优先 #areaEditData[data-edit-area]，
+   * 兼容直接挂在 #areaForm 上的 data-edit-area。没有 = 新建。
    */
   function readEditArea() {
-    // 优先读 JSP 专门放的 #areaEditData（这样和表单本身解耦）
     var holder = document.getElementById('areaEditData');
     var raw = holder ? (holder.getAttribute('data-edit-area') || '') : '';
     var form = document.getElementById('areaForm');
-    // 兼容旧写法：如果有人把 data-edit-area 直接挂在 #areaForm 上，也能读到
     if (!raw && form) raw = form.getAttribute('data-edit-area') || '';
     raw = String(raw || '').trim();
-    // 空串 / 字符串 null / 字符串 undefined 都视为“没有编辑数据” → 新建模式
     if (!raw || raw === 'null' || raw === 'undefined') return null;
     try {
       var data = JSON.parse(raw);
       if (!data || typeof data !== 'object') return null;
-      // 兼容：JSON 里万一只给了名字没给 id，就从表单 hidden id 补齐（编辑必须带 id，后端靠它走 update）
       if (!data.id && form) {
         var idEl = field(form, 'id');
         if (idEl && idEl.value) data.id = idEl.value;
       }
       return data;
     } catch (e) {
-      // JSON 损坏时降级为“新建”，保证页面还能用（后端仍会做完整校验，不会写入脏数据）
+      // JSON 损坏时当作没有编辑数据：页面退回新建，不至于整个脚本挂掉
       return null;
     }
   }
 
-  /**
-   * 把作业区/分区的「边界类型」下拉框（name=type，作业区是 #boundaryType，分区是 #subType）
-   * 选中成 boundary_json 里记录的类型。
-   * 只在编辑模式下用：新建时类型默认（作业区是 rect，分区是 rect），用户自己选。
-   * 如果数据里的 type 在当前下拉里找不到（例如旧数据/不支持的 circle 类型），就保持原样，不硬改。
-   */
+  /** 选中类型下拉框里对应的 option；数据里的类型不存在就不动（保留默认）。 */
   function selectType(form, type) {
     var sel = typeSelect(form);
     if (!sel || !type) return;
@@ -1077,12 +996,7 @@
     }
   }
 
-  /**
-   * 编辑模式下写隐藏 id（#areaForm/name=id 或 #subareaForm/name=id）。
-   * 新建模式下这里是空值（JSP 输出的是 '${not empty editArea ? editArea.id : ''}'）。
-   * JSP 在编辑时已经用 EL 填了这个 hidden，所以这里用「只在为空时补」的写法，
-   * 不会把 JSP 已经填好的 id 覆盖掉；也兼容只从 JSON 取 id 的页面。
-   */
+  /** 编辑时写隐藏 id：JSP 已经填了值，这里只在为空时补上。 */
   function writeHiddenId(form, id) {
     if (!form || id === undefined || id === null) return;
     var el = field(form, 'id');
@@ -1090,47 +1004,33 @@
   }
 
   /**
-   * 编辑作业区第一步：把 readEditArea() 读到的对象填回左栏表单。
-   * 注意：文字字段（name/habitat/keySpecies/adminRegion/managerId）JSP 的 value="${editArea.xxx}"
-   * 已经回填过一次；这里再写一遍是为了让 JS 自己也能独立工作（比如 JSON 有值但 JSP 没输出）。
-   * 真正必须由 JS 回填的是：
-   *   1) 中心点 centerLat/centerLng；
-   *   2) boundary_json 里的 type 与坐标：rect→lat1/lng1/lat2/lng2，circle→radius，polygon→vertices 多行文本；
-   *   3) hidden id（决定提交时走“新建”还是“更新”）；
-   *   4) 调 sync() 把对应类型的输入框显示出来、required 补上。
-   * 字段名对应关系（JSON 数据库列 → 表单 name）：
-   *   key_species -> keySpecies；admin_region -> adminRegion；center_lat -> centerLat 坐标；
-   *   center_lng -> centerLng；boundary_json -> type/lat1/lng1/lat2/lng2/radius/vertices。
+   * 编辑模式第一步：把 #areaEditData 的 SQL 列名字段还原到表单。
+   * 文本字段 JSP 已用 EL 回填，这里仍按 JSON 写一遍，保证脚本单独也可靠；
+   * 真正必须由 JS 回填的是 boundary_json 里的坐标与 type。
    */
   function fillEditForm(form, data) {
-    // 1) 文字字段（JSP 已回填，这里保证 JSON 也能独立还原）
     setField(form, 'name', data.name);
     setField(form, 'habitat', data.habitat);
-    // JSON 键是 SQL 列名 key_species / admin_region；兼容驼峰写法（keySpecies / adminRegion）
+    // JSON 键是 SQL 列名 key_species / admin_region；兼容驼峰写法
     setField(form, 'keySpecies', pick(data, 'key_species', 'keySpecies'));
     setField(form, 'adminRegion', pick(data, 'admin_region', 'adminRegion'));
-    // 2) 中心点（coordText 会把数字格式化成适合输入框的精度）
     setField(form, 'centerLat', coordText(data.center_lat));
     setField(form, 'centerLng', coordText(data.center_lng));
 
-    // 3) 边界：boundary_json 是数据库存的 JSON 文本，parseBoundary 解析成 {type, ...} 对象
     var b = parseBoundary(data.boundary_json);
-    // 类型以 boundary_json.type 为准；如果 boundary_json 缺 type（老数据/损坏），
-    // 就退回作业区行上的 type / boundaryType 字段。
+    // 类型来源：boundary_json 里的 type 最权威；若该列缺失/损坏，再退回
+    // 作业区行上的 type / boundaryType 字段（兼容以后把类型单独存列）。
     var editType = (b && b.type) || data.type || data.boundaryType || '';
     if (editType) selectType(form, editType);
     if (b) {
       if (b.type === 'rect') {
-        // 矩形：两个对角点（作业区支持矩形）
         setField(form, 'lat1', coordText(b.lat1));
         setField(form, 'lng1', coordText(b.lng1));
         setField(form, 'lat2', coordText(b.lat2));
         setField(form, 'lng2', coordText(b.lng2));
       } else if (b.type === 'circle') {
-        // 圆形：圆心不在这里填——圆心用上面回填的 centerLat/centerLng，这里只回填半径
         setField(form, 'radius', coordText(b.radius));
       } else if (b.type === 'polygon' && Array.isArray(b.vertices)) {
-        // 多边形：顶点数组 [{lat,lng},...] 还原成每行「纬度,经度」的 textarea
         var lines = [];
         for (var i = 0; i < b.vertices.length; i++) {
           var v = b.vertices[i];
@@ -1141,59 +1041,42 @@
       }
     }
 
-    // 4) hidden id：编辑必须让后端知道“更新哪一条”，所以这里再兜底写一次
     writeHiddenId(form, data.id);
 
-    // 5) 类型变好后，把对应输入框显示/隐藏、required 同步一次；
-    //    因为 boot() 里 fillEditForm 是在 initFormSwitching 之前调用的，
-    //    如果不先 sync，初始画面可能出现“类型是 polygon 但显示矩形输入框”的闪动。
+    // 类型设置好后同步一次显隐/required，避免在 initFormSwitching 之前表格是错的
     var sel = typeSelect(form);
     if (sel) sync(sel, form, document.getElementById(hintIdFor(form)), hintsFor(form));
-    // 6) 如果原来的中心点正好等于边界几何中心，就标记为“自动中心”：
-    //    之后拖边界控制点时中心点继续跟着变；若原先中心点是手填/定位来的，则不覆盖。
+    // 原中心点若正好等于边界中心，当作自动中心；拖边界时继续跟随
     markCenterAutoIfMatches(form);
   }
 
   /**
-   * 读取「分区编辑数据」，同时充当“新建分区 / 编辑分区”的开关。
-   * 谁放的数据：
-   *   field-area.jsp 第 47~48 行：编辑分区时才有 #subEditData，data-edit-sub=editSubJson。
-   *   editSubJson 来自 FieldController.newArea()：带 ?editSubId=xxx 时，在 owner 单位的分区列表里
-   *   找到该分区后序列化得到。
-   * 返回：
-   *   null  ：没有编辑数据 → 新建分区（父作业区下拉可选；提交到 /field/subareas）。
-   *   对象  ：编辑分区（包含 id、area_id、code、name、boundary_json 等）；父作业区固定。
-   * 注意和作业区的区别：分区没有“只改部分字段”的兜底 JSON 来源，
-   * 如果 #subEditData 被清掉，只剩 hidden id，就返回 {id} 这种占位对象——代表仍是编辑模式，
-   * 但边界无法从 JS 回填（正常不会发生，因为 JSP 只要 editSub 非空就会输出 subEditData）。
+   * 读分区编辑数据：优先 #subEditData[data-edit-sub]，没有再看 #subareaForm 的 hidden id。
+   * 没有 = 新建分区。
    */
   function readEditSub() {
     var holder = document.getElementById('subEditData');
     var raw = holder ? (holder.getAttribute('data-edit-sub') || '') : '';
     raw = String(raw || '').trim();
     if (!raw || raw === 'null' || raw === 'undefined') {
-      // 兜底：编辑分区时 JSP 第 200 行在表单里放了 hidden id；有 id 仍算编辑模式
+      // 兼容：编辑模式下表单里会有 hidden name="id"
       var form = document.getElementById('subareaForm');
       var idEl = form ? field(form, 'id') : null;
       if (idEl && idEl.value) return { id: idEl.value };
-      return null; // 没有编辑数据且没有 hidden id → 新建分区
+      return null;
     }
     try {
       var data = JSON.parse(raw);
       if (!data || typeof data !== 'object') return null;
       return data;
     } catch (e) {
-      // JSON 损坏时退回新建（和 readEditArea 一样的降级策略）
       return null;
     }
   }
 
   /**
-   * 编辑分区第一步：把分区边界 JSON 还原为类型与坐标。
-   * 文字字段（编号 code/名称 name/生境 habitat/负责人 managerId）由 JSP 的 value="${editSub.xxx}"
-   * 已回填；父作业区在编辑模式下是只读文本 + hidden areaId（JSP 第 199~206 行），不可改。
-   * 分区只支持矩形（rect）和多边形（polygon），没有圆形；所以这里不处理 circle。
-   * 最后同步一次显隐/required，保证刚打开页面时类型对应字段是正确的。
+   * 分区编辑：把 boundary_json 还原成类型与坐标。文字字段（编号/名称/生境/负责人）由 JSP 回填。
+   * 分区只支持矩形/多边形，且父作业区在编辑模式下固定。
    */
   function fillEditSubForm(form, data) {
     var b = parseBoundary(data.boundary_json);
@@ -1206,7 +1089,6 @@
         setField(form, 'lat2', coordText(b.lat2));
         setField(form, 'lng2', coordText(b.lng2));
       } else if (b.type === 'polygon' && Array.isArray(b.vertices)) {
-        // 分区多边形的顶点数组还原成每行「纬度,经度」
         var lines = [];
         for (var i = 0; i < b.vertices.length; i++) {
           var v = b.vertices[i];
@@ -1220,17 +1102,11 @@
     if (sel) sync(sel, form, document.getElementById(hintIdFor(form)), hintsFor(form));
   }
 
-  /**
-   * 编辑分区第二步（地图已经初始化好之后调用）：
-   *   1) 把刚回填的分区边界画成地图上可拖拽的草稿（redrawFromForm 会读 subForm 里的坐标）；
-   *   2) 用形状的包围盒中心把地图定位到该分区，zoom=17；
-   *   3) 在提示区告诉用户当前正在编辑哪个分区，以及“保存后版本 +1、不影响已发布任务快照”。
-   * 注意：这里传入的是 #subareaForm，不是作业区的 #areaForm。
-   */
+  /** 分区编辑第二步（地图就绪后）：重画分区边界草稿并把地图定位到分区。 */
   function initEditSubMode(subForm, map) {
     currentForm = subForm;
     redrawFromForm(subForm);
-    // 取当前几何形状；分区只有 rect / polygon 两种。矩形取 bounds 中心；多边形取顶点 bounds 中心
+    // 父作业区中心点：表单里父区下拉在编辑模式下是只读文本，取区数据里的中心点兜底
     var shape = shapeFromForm(subForm);
     var center = null;
     if (shape) {
@@ -1243,12 +1119,8 @@
   }
 
   /**
-   * 编辑作业区第二步（地图已经初始化好之后调用）：
-   *   1) 把 form 里的边界坐标画成可拖拽的草稿（控制点由 addHandle/applyHandleMarker 绑定）；
-   *   2) 把地图定位到该作业区（focusEditMap）；
-   *   3) 提示用户当前编辑的作业区名称、可以拖控制点、保存后版本 +1。
-   * 为什么不在 fillEditForm 里画：fillEditForm 在 initFormSwitching 之前执行，
-   * 那时地图还没有创建（L 可能未加载/地图容器还没初始化），所以画图必须延后到地图 ready 之后。
+   * 编辑模式第二步（地图就绪后）：把表单里的边界画成可拖草稿，
+   * 并把地图定位到该作业区（有完整边界就 fitBounds 居中；只有中心点就 setView）。
    */
   function initEditMode(areaForm, map) {
     redrawFromForm(areaForm);
@@ -1258,15 +1130,11 @@
   }
 
   /**
-   * 编辑作业区时把地图视野对准这块地。
-   * 规则：
-   *   - 地图中心：优先用中心点输入框 centerLat/centerLng（即数据库的 center_lat/center_lng；
-   *     它可能是手填、GPS、或按边界自动算的）；只有中心点无效时才用形状包围盒中心；
-   *   - 缩放：按完整边界算「能看全」的 zoom（getBoundsZoom），最多放大到 17；
-   *     但画面中心始终用 center（不是包围盒中心），这样打开编辑页第一眼看到的就是这块地；
-   *   - 矩形/多边形用 latLngBounds；圆形用 L.latLng(center).toBounds(radius*2.4) 近似范围。
-   * 注意过滤 Infinity：退化边界（单点/极窄）getBoundsZoom 可能返回 Infinity，
-   * 这时保留 zoom=17，避免 setView 抛错/地图消失。
+   * 编辑时把地图定位到该作业区的中心。
+   * 中心优先用 centerLat/centerLng（作业区行上的 center_lat/center_lng），
+   * 它们无效时才退回边界包围盒中心。
+   * 缩放按完整边界算「能看全」的级别（最多 17），但视野中心始终是作业区中心，
+   * 这样打开编辑页第一眼看到的就是这块地。
    */
   function focusEditMap(map, form) {
     var shape = shapeFromForm(form);

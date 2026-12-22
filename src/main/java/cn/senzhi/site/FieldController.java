@@ -786,7 +786,7 @@ public class FieldController {
       @RequestParam(required = false) List<String> ids, RedirectAttributes redirect) {
     Map<String, Object> out = field.archiveAreas(request, Map.of("ids", ids == null ? List.of() : ids));
     redirect.addFlashAttribute(
-        "flash", "已归档 " + out.get("okCount") + " 个，失败 " + out.get("failCount") + " 个。");
+        "flash", "已归档 " + out.get("okCount") + " 个，失败 " + out.get("failCount") + " 个。" + batchFailures(out));
     return "redirect:/field";
   }
 
@@ -974,7 +974,7 @@ public class FieldController {
       @RequestParam(required = false) List<String> ids, RedirectAttributes redirect) {
     Map<String, Object> out = field.deleteTasks(request, Map.of("ids", ids == null ? List.of() : ids));
     redirect.addFlashAttribute(
-        "flash", "已归档 " + out.get("okCount") + " 个，失败 " + out.get("failCount") + " 个。");
+        "flash", "已归档 " + out.get("okCount") + " 个，失败 " + out.get("failCount") + " 个。" + batchFailures(out));
     return "redirect:/field";
   }
 
@@ -1105,5 +1105,49 @@ public class FieldController {
     }
     String s = String.valueOf(raw);
     return s.length() >= 10 ? s.substring(0, 10) : s;
+  }
+
+  /** 批量归档项目（任务书统一批量删除规范）。 */
+  @PostMapping("/field/projects/batch-delete")
+  public String archiveProjects(HttpServletRequest request,
+      @RequestParam(required = false) List<String> ids, RedirectAttributes redirect) {
+    Map<String, Object> out =
+        field.archiveProjects(request, Map.of("ids", ids == null ? List.of() : ids));
+    redirect.addFlashAttribute(
+        "flash", "已归档 " + out.get("okCount") + " 个项目，失败 " + out.get("failCount") + " 个。" + batchFailures(out));
+    return "redirect:/field";
+  }
+
+  /** 汇总批量归档的失败原因（最多 3 条），没有失败返回空串。 */
+  private String batchFailures(Map<String, Object> out) {
+    Object rows = out.get("results");
+    if (!(rows instanceof List)) {
+      return "";
+    }
+    List<String> reasons = new ArrayList<>();
+    for (Object row : (List<?>) rows) {
+      if (!(row instanceof Map)) {
+        continue;
+      }
+      Map<?, ?> item = (Map<?, ?>) row;
+      Object reason = item.get("reason");
+      if (!Boolean.TRUE.equals(item.get("ok")) && reason != null) {
+        String message = String.valueOf(reason);
+        if (!reasons.contains(message)) {
+          reasons.add(message);
+        }
+      }
+    }
+    if (reasons.isEmpty()) {
+      return "";
+    }
+    StringBuilder sb = new StringBuilder(" 失败原因：");
+    for (int i = 0; i < reasons.size() && i < 3; i++) {
+      if (i > 0) {
+        sb.append("；");
+      }
+      sb.append(reasons.get(i));
+    }
+    return sb.toString();
   }
 }

@@ -809,7 +809,7 @@ public class FieldApi {
     double lat = coord(f.getCenterLat(), -90, 90);
     double lng = coord(f.getCenterLng(), -180, 180);
     String raw = validateAreaBoundary(required(f.getBoundary(), 1000, "请填写边界参数"));
-    // 负责人（任务书 7(3)）：新建时默认当前操作者，也可在下拉里指定同单位有效账号。
+    // 新建时默认当前操作者，也可在下拉里指定同单位有效账号。
     String managerId = text(f.getManagerId(), 50);
     if (managerId.isBlank()) {
       managerId = a.getId();
@@ -4576,5 +4576,51 @@ public class FieldApi {
             + (drone ? "普查区域、起降点、计划样线与影像要求已更新" : "计划点与到达要求已更新")
             + "；任务仍为草稿，发布后生效");
     return Map.of("ok", true, "planVersion", version);
+  }
+
+  /** 批量归档项目：逐项校验单位权限与未归档任务；逻辑删除，历史保留。 */
+  @PostMapping("/projects/batch-delete")
+  @Transactional
+  @Audited("批量归档调查项目")
+  public Map<String, Object> archiveProjects(
+      HttpServletRequest r, @RequestBody Map<String, Object> b) {
+    Accounts.Actor a = require(r, "MANAGER", "ADMIN");
+    Object ids = b.get("ids");
+    if (!(ids instanceof List) || ((List<?>) ids).isEmpty() || ((List<?>) ids).size() > 200) {
+      throw bad("请先勾选要归档的项目");
+    }
+    List<Map<String, Object>> results = new ArrayList<>();
+    int ok = 0;
+    for (Object raw : (List<?>) ids) {
+      String id = text(raw, 50);
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("id", id);
+      try {
+        project(id, a, true);
+        Integer tasks =
+            db.queryForObject(
+                "select count(*) from field_task where project_id=? and deleted=false",
+                Integer.class,
+                id);
+        if (tasks != null && tasks > 0) {
+          throw conflict("项目下还有 " + tasks + " 个未归档任务，请先归档这些任务后再归档项目");
+        }
+        int n = db.update("update project set deleted=true where id=? and deleted=false", id);
+        if (n != 1) {
+          throw conflict("项目不存在或已归档");
+        }
+        item.put("ok", true);
+        ok++;
+      } catch (ResponseStatusException e) {
+        item.put("ok", false);
+        item.put("reason", e.getReason() == null ? "处理失败" : e.getReason());
+      }
+      results.add(item);
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("results", results);
+    out.put("okCount", ok);
+    out.put("failCount", results.size() - ok);
+    return out;
   }
 }
