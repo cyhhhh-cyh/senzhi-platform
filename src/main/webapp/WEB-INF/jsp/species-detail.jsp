@@ -36,6 +36,7 @@
             <form class="inline" method="post" action="${ctx}/species/${sp.id}/favorite">
               <button class="secondary" type="submit">${favorited ? '取消收藏' : '收藏'}</button>
             </form>
+            <a class="button secondary" href="${ctx}/favorites">我的收藏</a>
           </c:otherwise>
         </c:choose>
       </p>
@@ -76,17 +77,55 @@
 
   <div class="two-cols">
     <section class="card">
-      <h2>物种样本（${samples.size()}）</h2>
-      <c:if test="${empty samples}"><p class="empty">还没有人为这个物种上传样本。</p></c:if>
+      <h2>物种样本（${sampleTotal}）</h2>
+      <p class="meta">图像 ${imgCount} · 音频 ${audCount} · 用户上传样本，仅供学习参考，未经专家鉴定。</p>
+      <form class="form" method="get" action="${ctx}/species/${sp.id}">
+        <div class="actions">
+          <label style="margin:0">类型
+            <select name="sampleMedia">
+              <option value="">全部</option>
+              <option value="IMAGE" ${sampleMedia == 'IMAGE' ? 'selected' : ''}>图像（${imgCount}）</option>
+              <option value="AUDIO" ${sampleMedia == 'AUDIO' ? 'selected' : ''}>音频（${audCount}）</option>
+            </select>
+          </label>
+          <label style="margin:0">来源
+            <select name="sampleSource">
+              <option value="">全部</option>
+              <option value="识别" ${sampleSource == '识别' ? 'selected' : ''}>识别</option>
+              <option value="观察" ${sampleSource == '观察' ? 'selected' : ''}>观察</option>
+              <option value="录入" ${sampleSource == '录入' ? 'selected' : ''}>录入</option>
+            </select>
+          </label>
+          <button type="submit">筛选样本</button>
+          <c:if test="${not empty sampleMedia or not empty sampleSource}"><a class="textlink" href="${ctx}/species/${sp.id}">清空筛选</a></c:if>
+        </div>
+      </form>
+      <c:if test="${empty samples}"><p class="empty">${empty sampleMedia and empty sampleSource ? '还没有人为这个物种上传样本。' : '当前筛选条件下没有样本。'}</p></c:if>
       <c:forEach var="s" items="${samples}">
-        <div class="cand">
-          <span><strong>${s.media_type == 'IMAGE' ? '图像' : '音频'}</strong>
-            <small class="meta">${s.source_type} · ${s.created}</small></span>
-          <c:if test="${s.has_file}">
-            <a href="${ctx}/api/samples/${s.id}/file" target="_blank">查看 / 播放</a>
-          </c:if>
+        <div class="cand sample-item">
+          <c:choose>
+            <c:when test="${s.has_file and s.media_type == 'IMAGE'}">
+              <a href="${ctx}/api/samples/${s.id}/file" target="_blank" rel="noopener">
+                <img class="sample-thumb" src="${ctx}/api/samples/${s.id}/file" alt="${s.source_type}·图像样本" loading="lazy">
+              </a>
+            </c:when>
+            <c:when test="${s.has_file and s.media_type == 'AUDIO'}">
+              <audio controls preload="none" src="${ctx}/api/samples/${s.id}/file"></audio>
+            </c:when>
+            <c:otherwise><span class="status">无文件</span></c:otherwise>
+          </c:choose>
+          <span class="names">
+            <strong>${s.media_type == 'IMAGE' ? '图像' : '音频'} · ${s.source_type}</strong>
+            <small class="meta">上传者：${empty s.uploader_name ? s.uploader_id : s.uploader_name}<c:if test="${not empty roleName[s.uploader_role]}">（${roleName[s.uploader_role]}）</c:if> · ${s.created}</small>
+            <c:if test="${not empty s.file_name}"><small class="meta">${s.file_name}</small></c:if>
+          </span>
+          <c:if test="${s.has_file}"><a class="textlink" href="${ctx}/api/samples/${s.id}/file" target="_blank" rel="noopener">查看原文件</a></c:if>
         </div>
       </c:forEach>
+      <p class="pager">
+        <c:if test="${sampleOffset > 0}"><a href="${ctx}/species/${sp.id}?sampleMedia=${sampleMedia}&sampleSource=${sampleSource}&sampleOffset=${sampleOffset - 12}">上一页</a></c:if>
+        <c:if test="${sampleHasMore}"><a href="${ctx}/species/${sp.id}?sampleMedia=${sampleMedia}&sampleSource=${sampleSource}&sampleOffset=${sampleOffset + 12}">下一页</a></c:if>
+      </p>
     </section>
     <section class="card">
       <h2>上传样本</h2>
@@ -103,7 +142,8 @@
             <label>来源
               <select name="source"><option>识别</option><option>观察</option><option selected>录入</option></select>
             </label>
-            <label>文件<input type="file" name="file" required></label>
+            <label>文件<input type="file" name="file" required accept="image/jpeg,image/png,audio/wav,audio/mpeg,audio/webm"></label>
+            <small class="meta">支持 JPG/PNG 图片或 WAV/MP3/WebM 音频，单个文件不超过 10 MB。</small>
             <button type="submit">上传样本</button>
           </form>
         </c:otherwise>

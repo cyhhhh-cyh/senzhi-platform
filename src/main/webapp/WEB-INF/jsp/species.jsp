@@ -5,7 +5,9 @@
 <%@ include file="common/header.jspf" %>
   <h1>物种图鉴</h1>
   <p class="meta">共收录教学演示物种，可按类别与关键词筛选。<a href="${ctx}/taxonomy">分类目录</a></p>
+  <c:if test="${not empty taxon}"><p class="meta">当前只显示该分类节点下的物种；<a href="${ctx}/species">查看全部物种</a></p></c:if>
   <form class="form card filter-panel" method="get" action="${ctx}/species">
+    <input type="hidden" name="taxon" value="${taxon}">
     <div class="actions">
       <label style="margin:0">关键词<input name="q" value="${q}" placeholder="中文名 / 学名 / 科名" style="width:260px"></label>
       <label style="margin:0">类别
@@ -30,8 +32,8 @@
         </c:forEach>
       </div>
       <p class="pager">
-        <c:if test="${offset > 0}"><a href="${ctx}/species?q=${q}&kind=${kind}&offset=${offset - 20}">上一页</a></c:if>
-        <c:if test="${hasNext}"><a href="${ctx}/species?q=${q}&kind=${kind}&offset=${offset + 20}">下一页</a></c:if>
+        <c:if test="${offset > 0}"><a href="${ctx}/species?q=${q}&kind=${kind}&taxon=${taxon}&offset=${offset - 20}">上一页</a></c:if>
+        <c:if test="${hasNext}"><a href="${ctx}/species?q=${q}&kind=${kind}&taxon=${taxon}&offset=${offset + 20}">下一页</a></c:if>
       </p>
     </c:otherwise>
   </c:choose>

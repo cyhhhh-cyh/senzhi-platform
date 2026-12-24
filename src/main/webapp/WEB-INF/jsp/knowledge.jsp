@@ -22,36 +22,15 @@
   <c:if test="${not empty nodes}">
     <section class="card">
       <h2>关系图</h2>
-      <svg viewBox="0 0 620 340" style="width:100%;max-width:680px;background:#fbfdfb;border-radius:4px">
-        <c:forEach var="e" items="${edges}">
-          <c:forEach var="n" items="${nodes}">
-            <c:if test="${n.id == e.to}">
-              <line x1="300" y1="170" x2="${n.x}" y2="${n.y}" stroke="#8fb3a2" stroke-width="2"/>
-            </c:if>
-          </c:forEach>
-        </c:forEach>
-        <c:forEach var="n" items="${nodes}">
-          <g>
-            <c:if test="${n.type != 'SPECIES'}">
-              <a href="${ctx}/knowledge/entity?id=${n.id}">
-                <circle cx="${n.x}" cy="${n.y}" r="24" fill="#e6f0ea" stroke="#305847" stroke-width="2"/>
-                <text x="${n.x}" y="${n.y}" text-anchor="middle" dominant-baseline="middle" font-size="13"
-                      fill="#202821">${n.name}</text>
-              </a>
-            </c:if>
-            <c:if test="${n.type == 'SPECIES'}">
-              <circle cx="${n.x}" cy="${n.y}" r="30" fill="#305847" stroke="#24402f" stroke-width="2"/>
-              <text x="${n.x}" y="${n.y}" text-anchor="middle" dominant-baseline="middle" font-size="13"
-                    fill="#fff">${n.name}</text>
-            </c:if>
-          </g>
-        </c:forEach>
-      </svg>
+      <div id="kgraph" class="kgraph-box" data-species-id="<c:out value='${speciesId}'/>" data-ctx="${ctx}"></div>
+      <p class="meta">可拖拽节点调整布局、滚轮缩放；点击实体节点可查看与它关联的物种。鼠标悬停边可看关系说明。</p>
       <c:forEach var="e" items="${edges}">
         <p class="meta">${e.rel} —— ${e.note}</p>
       </c:forEach>
     </section>
   </c:if>
+  <script defer src="${ctx}/echarts.min.js"></script>
+  <script defer src="${ctx}/knowledge-graph.js"></script>
 
   <c:if test="${not empty related}">
     <section class="card">

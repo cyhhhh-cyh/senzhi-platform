@@ -31,16 +31,18 @@ public class SpeciesController {
     this.db = db;
   }
 
-  /** 图鉴列表：关键词 + 类别筛选 + 分页。 */
+  /** 图鉴列表：关键词 + 类别筛选 + 分类节点筛选 + 分页。 */
   @GetMapping("/species")
   public String atlas(@RequestParam(defaultValue = "") String q,
       @RequestParam(defaultValue = "") String kind,
+      @RequestParam(defaultValue = "") String taxon,
       @RequestParam(defaultValue = "0") int offset, Model model) {
     model.addAttribute("section", "species");
     model.addAttribute("q", q);
     model.addAttribute("kind", kind);
+    model.addAttribute("taxon", taxon);
     model.addAttribute("offset", offset);
-    List<Map<String, Object>> items = nature.species(q, kind, "", 21, offset);
+    List<Map<String, Object>> items = nature.species(q, kind, taxon, 21, offset);
     boolean hasNext = items.size() > 20;
     model.addAttribute("items", items.subList(0, Math.min(items.size(), 20)));
     model.addAttribute("hasNext", hasNext);
@@ -49,18 +51,47 @@ public class SpeciesController {
 
   /** 物种详情：档案 + 分类路径 + 该物种样本 + 经审核观察记录 + 收藏状态。 */
   @GetMapping("/species/{id}")
-  public String detail(HttpServletRequest request, @PathVariable String id, Model model) {
+  public String detail(HttpServletRequest request, @PathVariable String id, Model model,
+      @RequestParam(defaultValue = "") String sampleMedia,
+      @RequestParam(defaultValue = "") String sampleSource,
+      @RequestParam(defaultValue = "0") int sampleOffset) {
     model.addAttribute("section", "species");
     Map<String, Object> item = nature.speciesOne(id);
     model.addAttribute("sp", item);
     // 完整分类路径：从种级节点沿父链走到根，例如 植物界 > 种子植物门 > ... > 银杏
     model.addAttribute("taxonPath", taxonPathOf(item));
     Accounts.Actor actor = Accounts.current(request);
-    List<Map<String, Object>> samples = (List<Map<String, Object>>) knowledge.samples(id, "", 0).get("items");
+    String mediaFilter = Accounts.text(sampleMedia, 10);
+    String sourceFilter = Accounts.text(sampleSource, 20);
+    int offset = Math.max(0, sampleOffset);
+    Map<String, Object> samplePage = knowledge.samples(id, mediaFilter, sourceFilter, offset);
+    List<Map<String, Object>> samples = (List<Map<String, Object>>) samplePage.get("items");
     for (Map<String, Object> sample : samples) {
       sample.put("has_file", Accounts.truthy(sample.get("has_file")));
     }
     model.addAttribute("samples", samples);
+    model.addAttribute("sampleMedia", mediaFilter);
+    model.addAttribute("sampleSource", sourceFilter);
+    model.addAttribute("sampleOffset", offset);
+    model.addAttribute("sampleTotal", samplePage.get("total"));
+    model.addAttribute("sampleHasMore", samplePage.get("hasMore"));
+    // 图像、音频各自的总数（来自统计接口，供筛选标签显示）
+    int imgCount = 0;
+    int audCount = 0;
+    Object bySpeciesRaw = knowledge.stats().get("bySpecies");
+    if (bySpeciesRaw instanceof List) {
+      for (Object rowRaw : (List<?>) bySpeciesRaw) {
+        if (!(rowRaw instanceof Map)) continue;
+        Map<?, ?> row = (Map<?, ?>) rowRaw;
+        if (!id.equals(String.valueOf(row.get("species_id")))) continue;
+        Object qtyRaw = row.get("qty");
+        int qty = qtyRaw instanceof Number ? ((Number) qtyRaw).intValue() : 0;
+        if ("IMAGE".equals(row.get("media_type"))) imgCount += qty;
+        else if ("AUDIO".equals(row.get("media_type"))) audCount += qty;
+      }
+    }
+    model.addAttribute("imgCount", imgCount);
+    model.addAttribute("audCount", audCount);
     // 经审核的观察记录：专家确认过（conclusion_id 指向本物种）的记录，按时间倒序
     model.addAttribute(
         "reviewedObservations",
@@ -190,11 +221,15 @@ public class SpeciesController {
   @SuppressWarnings("unchecked")
   private void walkTaxon(Map<String, Object> node, int depth, List<Map<String, Object>> flat) {
     Map<String, Object> row = new LinkedHashMap<>(node);
+    List<Map<String, Object>> children = (List<Map<String, Object>>) node.get("children");
     row.remove("children");
     row.put("depth", depth);
+    row.put("hasChildren", children != null && !children.isEmpty());
     flat.add(row);
-    for (Map<String, Object> child : (List<Map<String, Object>>) node.get("children")) {
-      walkTaxon(child, depth + 1, flat);
+    if (children != null) {
+      for (Map<String, Object> child : children) {
+        walkTaxon(child, depth + 1, flat);
+      }
     }
   }
 

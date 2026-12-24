@@ -103,40 +103,60 @@ public class KnowledgeApi {
 
   // ==================== 物种样本 ====================
 
-  /** 样本列表：按物种/介质筛选 + 分页；species=__none__ 只看待鉴定样本。 */
+  /** 样本列表：按物种/介质/来源筛选 + 分页；species=__none__ 只看待鉴定样本。 */
   @GetMapping("/samples")
   public Map<String, Object> samples(
       @RequestParam(defaultValue = "") String species,
       @RequestParam(defaultValue = "") String media,
+      @RequestParam(defaultValue = "") String source,
       @RequestParam(defaultValue = "0") int offset) {
     String sid = text(species, 40);
     String mt = text(media, 10);
+    String src = text(source, 20);
     int start = Math.max(0, offset);
-    StringBuilder sql =
+    StringBuilder where =
         new StringBuilder(
-            "select s.id,s.species_id,sp.cn,s.media_type,s.file_name,s.source_type,"
-                + " s.file_data is not null as has_file,"
-                + " date_format(s.created_at,'%Y-%m-%d %H:%i') as created"
-                + " from species_sample s left join species sp on sp.id=s.species_id"
+            " from species_sample s left join species sp on sp.id=s.species_id"
+                + " left join account a on a.id=s.uploader_id"
                 + " where s.deleted=false");
     List<Object> args = new ArrayList<>();
     if ("__none__".equals(sid)) {
-      sql.append(" and s.species_id is null");
+      where.append(" and s.species_id is null");
     } else if (!sid.isBlank()) {
-      sql.append(" and s.species_id=?");
+      where.append(" and s.species_id=?");
       args.add(sid);
     }
     if (!mt.isBlank()) {
-      sql.append(" and s.media_type=?");
+      where.append(" and s.media_type=?");
       args.add(mt);
     }
-    sql.append(" order by s.created_at desc limit 12 offset ?");
-    args.add(start);
-    List<Map<String, Object>> items = db.queryForList(sql.toString(), args.toArray());
+    if (!src.isBlank()) {
+      where.append(" and s.source_type=?");
+      args.add(src);
+    }
+    int total = db.queryForObject("select count(*)" + where, Integer.class, args.toArray());
+    List<Object> pageArgs = new ArrayList<>(args);
+    pageArgs.add(start);
+    List<Map<String, Object>> items =
+        db.queryForList(
+            "select s.id,s.species_id,sp.cn,s.media_type,s.file_name,s.source_type,"
+                + " s.uploader_id,a.display_name as uploader_name,a.role_code as uploader_role,"
+                + " s.file_data is not null as has_file,"
+                + " date_format(s.created_at,'%Y-%m-%d %H:%i') as created"
+                + where
+                + " order by s.created_at desc limit 12 offset ?",
+            pageArgs.toArray());
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("items", items);
     out.put("offset", start);
+    out.put("total", total);
+    out.put("hasMore", start + items.size() < total);
     return out;
+  }
+
+  /** 兼容旧调用（管理员样本管理只按物种/介质筛选）。 */
+  public Map<String, Object> samples(String species, String media, int offset) {
+    return samples(species, media, "", offset);
   }
 
   /** 样本计数（概览与物种详情用）：按物种、介质分组 + 待鉴定数。 */
