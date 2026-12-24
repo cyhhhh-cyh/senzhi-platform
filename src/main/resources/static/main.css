@@ -270,3 +270,16 @@ footer.site-footer p { margin: 3px 0; }
   .home-hero + .metrics > div:nth-child(2) { border-inline-end: 0; }
   .home-hero + .metrics > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
 }
+
+/* 物种样本：缩略图 / 音频播放器 / 筛选 */
+.sample-item { align-items: center; gap: 12px; }
+.sample-item .sample-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; display: block; }
+.sample-item audio { max-width: 240px; }
+.sample-item .names { flex: 1; min-width: 0; }
+
+/* 分类目录折叠按钮 */
+.taxon-toggle { border: 0; background: transparent; cursor: pointer; padding: 0 4px; color: var(--forest); font-size: 13px; }
+.taxon-toggle.taxon-leaf { display: inline-block; width: 17px; }
+
+/* 知识关系图谱（ECharts） */
+.kgraph-box { width: 100%; height: 420px; }
