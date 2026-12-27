@@ -1,85 +1,125 @@
 # 森知 · 野生动植物识别与知识服务平台
 
-这是 Java Web 课设选题一的可运行演示。一个人就能完成“现场传图 → 查看候选 → 请专家复核 → 收到答复”，也能演示一次两点校园调查。
+北京林业大学 Java Web 技术课程设计（任务书题目一）小组项目。系统兼顾普通公众的识图/知音、图鉴科普、社区交流、专家问答，以及单位/项目/作业区/任务/现场采集/验收导出的野外调查协作流程。
 
-## 下载并启动
+## 技术栈
 
-从发布页下载文件名以 `windows-x64.zip` 结尾的演示包，完整解压后双击 **启动森知.cmd**。浏览器会打开本机的森知观察台。包内有 Java 运行时、离线模型、30 种动植物图鉴和试传照片。结束后双击 **停止森知.cmd**。[下载演示包与 Android 安装包](https://github.com/LINRUILIU/senzhi/releases/latest) · [打开已启动的森知](http://127.0.0.1:18761/)
+- 后端：Java 17、Spring Boot 3.5.8（war，内嵌 Tomcat）、Spring MVC、Spring AOP、MyBatis（注解 Mapper）+ JdbcTemplate、声明式事务
+- 数据库：MySQL 8.4（库名 `senzhi`，账号 `senzhi`，密码 `123456`）
+- 页面：JSP + JSTL + EL 服务端渲染，本地 JavaScript / CSS / 本地 Leaflet 地图，无前端构建步骤
+- 识别：ONNX Runtime 本地推理 CLIP ViT-B/32（INT8）模型（`models/clip-vision-int8.onnx`）
+- 移动端：`android/` Android WebView 容器工程（系统选图 + GPS 定位桥接）
+- 课程基础组件：Servlet（PreferenceServlet）、JSP + JavaBean + JDBC PreparedStatement（观察手记 Notebook）、过滤器（BrowserHeaders、SessionGuard）、AOP 操作日志（Audit）
 
-记录、原图、专家意见和调查任务都保存在本机的 `var/senzhi.mv.db`。下次启动可以接着演。要备份记录，先正常停止服务，再复制整个 `var` 目录。要换电脑演示，把整个项目文件夹复制到另一台 Windows x64 电脑上。
+## 目录结构
 
-## 三分钟演示
+| 路径 | 说明 |
+| --- | --- |
+| `src/main/java/cn/senzhi/` | 后端源码（账号权限、`NatureApi`、`FieldApi`、识图/知音、社区、知识、系统管理后台等） |
+| `src/main/resources/schema.sql` | MySQL 建表脚本（38 张表，`IF NOT EXISTS` 可重复执行） |
+| `src/main/resources/application.properties` | 端口 18761、数据源（默认 `senzhi/123456`）、JSP 前缀后缀等 |
+| `src/main/resources/static/` | 样式、脚本、本地 Leaflet 与演示照片/音频 |
+| `src/main/webapp/WEB-INF/jsp/` | 全部 JSP 页面 |
+| `src/main/resources/catalog.json`、`taxon.json`、`chat-qa.json` | 30 种物种、120 个分类节点、20 组问答样例 |
+| `scripts/start.ps1`、`stop.ps1`、`fetch-model.ps1` | 启动、停止、模型校验下载 |
+| `启动森知.cmd`、`停止森知.cmd` | 一键启动/停止（内部调用 scripts） |
+| `tools/` | 接口冒烟与页面/业务回归脚本、Android 构建脚本、素材准备脚本 |
+| `android/` | 移动端 Android WebView 容器源代码 |
+| `models/` | CLIP 模型来源与许可说明（模型文件 `clip-vision-int8.onnx` 随提交包放在此目录） |
+| `reset_demo.sql` | 演示数据一键复位脚本（任务、作业区、项目、采集、验收、日志等） |
+| `试传照片/`、`试传音频/` | 演示用样例媒体及来源说明 |
 
-1. **传一张现场照片。** 首页点「上传照片」，选择「试传照片」文件夹里的「普通翠鸟.jpg」。也可以现场选老师的 JPG 或 PNG，每张最多 10 MB。点「以观察者身份识别」，看候选照片、名称和分数。还可以点候选，比对图鉴里的辨认线索。
-2. **演示模型拿不准的情况。** 再点「上传照片」，在弹窗点「种子特写」，或自己选「试传照片/银杏.jpg」。这是一张只有萌发种子的照片，原观察记录将它记作银杏。系统会给出三个候选和复核提示。输入「只有一粒种子，还需要补拍什么？」，点「请专家复核」。
-3. **一个人完成交接。** 在同一详情页点「以专家身份处理」，在「处理方式」选「请观察者补材料」，填入「请补拍周围的整株和叶片」，提交意见。切回观察者就能读到答复，补图后可以再审。如果材料依然不足，专家可以选「暂无法确定」。系统有鉴定依据时也能保存专家确认的物种，同时保留原始模型排名。演示中的“鉴定专家”由切换到该身份的操作人扮演。
+## 环境要求
 
-在「我的观察」能重新打开整条记录。专家在「专家复核」能看到分给自己的记录。每张课堂试传图均附作者与物种原记录。[试传照片来源](试传照片/来源.md)
+- Windows 10/11 x64
+- JDK 17（classpath 编译运行）、Maven 3.6+
+- MySQL Server 8.4（默认 `127.0.0.1:3306`，数据库账号 `senzhi`，密码 `123456`）
+- 移动端构建可选：Android SDK（`android.jar` 与 `build-tools`）
+- 测试脚本：Python 3 + requests
 
-## 调查任务怎么演
+## 数据库初始化
 
-例如，带队老师想了解“林缘和水岸分别能看到什么”，先给两个地方各设一个采集点。队员到每个点拍照、记下看见的东西，再把两份记录交给老师。系统里的「校园林地两点走查」就是这样的教学任务，点位使用示例坐标。
+1. 启动 MySQL 8.4（数据目录可用 `mysql/my.ini` 模板，本机示例为 `D:\senzhi-mysql\my.ini`）。
+2. 创建数据库与账号（密码按课程要求统一为 `123456`）：
 
-- **调查队员**打开「调查任务」，进入「校园林地两点走查」，点「接单并开始走查」。逐个点填照片和观察说明。手机端可申请系统定位，电脑演示可点「使用教学坐标」。
-- **带队人**逐点查看照片、距离、定位来源和时间。教学坐标、手工补位或定位异常会被列为例外，带队人可写明意见后接受。如果队员刚换过照片，带队人要刷新后再核对新照片。
-- **调查队员**在各点材料齐全并经必要核验后提交。**带队人**可以退回补充，或验收并导出包含计划点、实际坐标、距离、观察说明和核验意见的 CSV。「发布走查任务」可以另建点位，不必复用样例。
- 
-## 演示身份
-
-首页右上角的「演示登录」可直接选择身份。登录后点同一位置的角色名即可切换。使用账号表单时，下列演示账号的密码均为 `SenZhi2026!`。个人注册创建独立观察者账号。
-
-| 身份 | 账号 | 可以演示什么 |
-| --- | --- | --- |
-| 观察者 | observer | 上传新照片、查看自己的记录、请专家复核及补材料 |
-| 鉴定专家 | expert | 查看分给自己的观察，确认物种、要求补充或保留疑问 |
-| 调查队员 | ranger | 接受任务、到点采集、提交成果 |
-| 带队人 | manager | 建任务、核验点位例外、审批和导出 |
-| 管理员 | admin | 查看系统统计和操作日志 |
-
-## 识别范围与实际结果
-
-本地 CLIP ViT-B/32 用照片像素计算图像向量，与 30 种已收录动植物的文字向量比较，按余弦相似度列出前三名。图鉴收录 15 种植物和 15 种动物。候选分数接近、整体匹配偏弱或画面更像库外对象时，界面会提示复核。相似度不能当成正确率。现场可以上传其他花鸟照片，库外物种目前只能从库内获得候选，专家可记录「暂无法确定」。使用本功能无需账号密钥和联网推理。
-
-本机用图鉴之外的「普通翠鸟.jpg」试传，普通翠鸟排第一。「银杏.jpg」是种子特写，依次得到柿、石榴、银杏，并触发不确定提示。这些结果用于复现演示。图鉴样图与试传图均有单独的原始记录和许可信息。[模型与图像说明](models/NOTICE.md)
-
-## Android 端
-
-`dist/senzhi-mobile.apk` 是带系统选图和定位桥接的 Android 客户端，连接电脑上同一个 Java 服务。Windows 浏览器也能演示两条流程。手机可通过 USB 调试连到电脑，使用已安装的 Android 平台工具执行下列命令。打开手机端后保留默认服务地址。
-
-```powershell
-adb install -r dist/senzhi-mobile.apk
-adb reverse tcp:18761 tcp:18761
+```sql
+CREATE DATABASE IF NOT EXISTS senzhi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'senzhi'@'127.0.0.1' IDENTIFIED BY '123456';
+GRANT ALL PRIVILEGES ON *.* TO 'senzhi'@'127.0.0.1';
+FLUSH PRIVILEGES;
 ```
 
-标准 Android 模拟器可在应用的「服务地址」中填写 `http://10.0.2.2:18761`。真机到点时允许应用读取位置。APK 已完成签名校验，交付时没有连接真实手机，实际定位与拍摄仍需在设备上验证。
+3. 初始化数据二选一：
+   - 直接启动应用：`spring.sql.init.mode=always` 会自动执行 `schema.sql` 建表，`FieldSchemaInit` 幂等补列，`SeedData` 写入演示账号、30 种物种、分类树、知识关系、任务等种子数据；
+   - 或在已建好的空库导入完整初始化脚本（提交包中的 `03_数据库脚本/senzhi_init.sql`）。
 
-## 后续对照正式课设
+> 旧版本数据库启动时会由 `FieldSchemaInit` 自动补齐新增列与新表，无需手工改表。
+> 演示数据被改乱后可执行 `reset_demo.sql` 复位任务/作业区/项目/采集/验收/日志等演示数据。
 
-这版实现了图片识别与专家复核、物种图鉴、两点走查、位置来源核验、验收导出和基础管理。课设正式交付还要对照任务书补做鸟鸣识别、社区互动、无人机航拍影像处理与相关样本数量验收，并按课程模板准备报告。图鉴图和试传图是有出处的公开教学素材。做校园实地调查时，再逐点采集本校照片。
-
-## 源码与复现
-
-Java 17、Spring Boot、Spring MVC、MyBatis 和 H2 文件库提供业务与持久化。JDBC 事务处理专家与调查流转，Spring AOP 记录操作。Servlet 处理显示偏好。JSP / JavaBean 的「观察手记」位于 `/notebook`，登录观察者后可以查询和编辑说明。模型用 ONNX Runtime 的 Java 接口在 CPU 上推理。数据库首次启动自动建表导入资料。
-
-从 Git 克隆后，使用 JDK 17 和 Maven 在项目根目录执行下列命令。第一次构建会下载 Maven 依赖及固定版本的 CLIP 权重。模型脚本优先尝试用已登录的 GitHub CLI 读取发布附件，也可以从原模型库下载。如果已有便携包，可以在脚本命令末尾添加 `-From '便携包路径\models\clip-vision-int8.onnx'` 直接复用。三种方式均核对同一 SHA-256。源码树保留了模型提示向量、教学样片和 Android 工程。
+## 构建与启动
 
 ```powershell
+# 首次构建前如缺少模型文件，可执行（需联网或使用 -From 指定本地模型路径）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-model.ps1
-mvn package
+
+# 编译打包
+mvn clean package -DskipTests
 New-Item -ItemType Directory -Force dist | Out-Null
 Copy-Item target/senzhi.war dist/senzhi.war
-.\启动森知.cmd
 ```
 
-独立测试可用下列命令另起服务。当前 PowerShell 的这三个环境变量只对测试启动有效，平时演示直接双击启动脚本。测试会创建观察、专家答复和走查任务，写入单独的测试数据库。
+启动方式（任选其一）：
+
+1. 双击项目根目录 **启动森知.cmd**（推荐）：自动检查/启动 MySQL、运行 `dist/senzhi.war`、等待 `/api/bootstrap` 就绪并打开 `http://127.0.0.1:18761`；停止双击 **停止森知.cmd**。
+2. 命令行：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1`（加 `-NoBrowser` 不自动打开浏览器）；项目路径含中文时脚本会自动用 `subst` 映射临时英文盘符以兼容 JVM/ONNX 原生库，停止时自动清理。
+3. 在 IDEA 中运行 `cn.senzhi.SenzhiApplication` 的 `main`，或手动执行 `java -jar dist\senzhi.war`。首次启动会自动建表并写入种子数据。
+
+常用环境变量：`SENZHI_PORT`（默认 18761）、`SENZHI_URL`（默认 `jdbc:mysql://127.0.0.1:3306/senzhi?...`）、`SENZHI_DB_USER`、`SENZHI_DB_PASSWORD`（默认 123456）、`SENZHI_DATA`（上传目录，默认 `./var`）、`SENZHI_MODEL`（模型路径，默认 `./models/clip-vision-int8.onnx`）。
+
+## 演示账号
+
+所有演示账号登录密码均为 `SenZhi2026!`（与数据库连接密码 `123456` 不同）；前台注册只能创建观察者账号。
+
+| 角色 | 账号 | 单位 | 说明 |
+| --- | --- | --- | --- |
+| 观察者 | `observer` / `observer2` | public / wetland | 识图知音、提交观察、收藏、社区发帖、问答、申请专家 |
+| 鉴定专家 | `expert` / `expert2` | campus / wetland | 观察复核、专家问答、物种资料建议 |
+| 调查队员 | `ranger` / `ranger2` | campus / wetland | 接收任务、现场定位采集、提交验收、拒收 |
+| 带队人（单位管理者） | `manager` / `manager2` | campus / wetland | 管理本单位项目、作业区/分区、任务发布分派、验收导出 |
+| 管理员（含超级管理员） | `admin` / `sysadmin` | campus | 系统概览、账号与权限管理、专家审核、内容审核、样本/物种、日志、数据库浏览 |
+
+## 移动端（Android WebView 容器工程）
+
+`android/` 为无需 Gradle 的轻量 Android 工程（`AndroidManifest.xml`、`res/`、`MainActivity.java`），通过 `tools/build_android.py` 使用 Android SDK 的 `android.jar` 与 `build-tools` 编译签名 APK：
 
 ```powershell
-$env:SENZHI_PORT = '18762'
-$env:SENZHI_DATA = './var-qa'
-$env:SENZHI_RUN_DIR = Join-Path $PWD 'var-qa'
+python tools/build_android.py --jdk "D:\jdk17\jdk17-link" --platform "<Android SDK>\platforms\android-33\android.jar" --tools "<Android SDK>\build-tools\33.0.2" --work build-tmp
+```
+
+真机调试：`adb install -r dist/senzhi-mobile.apk`，`adb reverse tcp:18761 tcp:18761`；Android 模拟器在应用连接设置中填写 `http://10.0.2.2:18761`。桌面端页面与移动端共用同一后端、数据与权限规则。
+
+## 测试（独立 QA 库）
+
+```powershell
+# 重置独立测试库（密码 123456）
+& 'C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe' -h 127.0.0.1 -u senzhi -p123456 -e "DROP DATABASE IF EXISTS senzhi_qa; CREATE DATABASE senzhi_qa CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+
+# 启动 QA 实例（18762 端口，使用 senzhi_qa）
+$env:SENZHI_PORT='18762'
+$env:SENZHI_URL='jdbc:mysql://127.0.0.1:3306/senzhi_qa?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false'
+$env:SENZHI_RUN_DIR=(Join-Path $PWD 'var-qa-final'); $env:SENZHI_DATA='./var-qa-data'
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1 -NoBrowser
-python tools/smoke.py --url http://127.0.0.1:18762
+
+# 依次执行五套回归（在全新 QA 库上全部通过）
+$env:PYTHONIOENCODING='utf-8'
+python -X utf8 tools/smoke.py --url http://127.0.0.1:18762
+python -X utf8 tools/jsp-pages.py http://127.0.0.1:18762
+python -X utf8 tools/community-regression.py http://127.0.0.1:18762
+python -X utf8 tools/taskbook-gaps.py http://127.0.0.1:18762
+python -X utf8 tools/taskbook-gaps2.py http://127.0.0.1:18762
+
+# 停止 QA 实例
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stop.ps1
 ```
 
-`tools/smoke.py` 使用 Python 的 `requests` 包。浏览器回归脚本覆盖快速换图、延迟定位、切换采集点和 Android 定位回调。在上述测试服务运行期间，使用已安装的 Node.js、Playwright 和 Chromium 执行 `node tools/ui-regression.cjs http://127.0.0.1:18762`。
+更详细的部署、演示与测试说明见 `部署与演示说明.md` 与提交包中的 `04_部署说明/`、`06_测试材料/`。

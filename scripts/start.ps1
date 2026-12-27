@@ -5,7 +5,7 @@ $port = if ($env:SENZHI_PORT) { [int]$env:SENZHI_PORT } else { 18761 }
 $url = "http://127.0.0.1:$port"
 
 # ---- 课程环境：MySQL 8.4 数据库 ----
-# 数据库默认连接 jdbc:mysql://127.0.0.1:3306/senzhi，账号 senzhi / SenZhi2026（见 application.properties）。
+# 数据库默认连接 jdbc:mysql://127.0.0.1:3306/senzhi，账号 senzhi / 123456（见 application.properties）。
 # 数据目录与配置放在 D:\senzhi-mysql（纯英文路径），未运行时自动拉起 mysqld。
 $mysqlIni = 'D:\senzhi-mysql\my.ini'
 $mysqlRunning = [bool](Get-NetTCPConnection -LocalPort 3306 -State Listen -ErrorAction SilentlyContinue)
