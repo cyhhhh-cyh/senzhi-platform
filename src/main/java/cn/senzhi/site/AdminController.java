@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -249,20 +248,27 @@ public class AdminController {
     return corners;
   }
 
-  /** 账号管理：搜索 + 分页 + 停用恢复 + 重置密码 + 批量删除。 */
+  /** 账号管理：筛选（关键词/角色/状态/单位）+ 分页 + 统计 + 停用恢复 + 重置密码 + 批量删除。 */
   @GetMapping("/admin/accounts")
   public String accounts(HttpServletRequest request,
-      @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "0") int offset,
-      Model model) {
+      @RequestParam(defaultValue = "") String q,
+      @RequestParam(defaultValue = "") String role,
+      @RequestParam(defaultValue = "") String status,
+      @RequestParam(defaultValue = "") String org,
+      @RequestParam(defaultValue = "0") int offset, Model model) {
     Accounts.require(request, "ADMIN");
     model.addAttribute("section", "admin");
-    Map<String, Object> data = nature.accountsAdmin(request, q, offset);
+    Map<String, Object> data = nature.accountsAdmin(request, q, role, status, org, offset);
     model.addAttribute("acc", data);
     model.addAttribute("q", q);
-    model.addAttribute("offset", offset);
+    model.addAttribute("role", role);
+    model.addAttribute("status", status);
+    model.addAttribute("org", org);
+    model.addAttribute("offset", data.get("offset"));
     model.addAttribute("roleName",
         Map.of("OBSERVER", "观察者", "EXPERT", "鉴定专家", "RANGER", "调查队员",
             "MANAGER", "带队人", "ADMIN", "管理员"));
+    model.addAttribute("applies", nature.applies(request));
     return "admin-accounts";
   }
 
@@ -347,14 +353,14 @@ public class AdminController {
     return "redirect:/admin/species";
   }
 
-  /** 专家申请审核。 */
+  /** 专家申请审核（from=accounts 时处理完回账号管理页）。 */
   @PostMapping("/admin/applies/{id}/review")
   public String reviewApply(HttpServletRequest request, @PathVariable long id,
       @RequestParam boolean approve, @RequestParam(defaultValue = "") String note,
-      RedirectAttributes redirect) {
+      @RequestParam(defaultValue = "") String from, RedirectAttributes redirect) {
     nature.reviewApply(request, id, Map.of("approve", approve, "note", note));
     redirect.addFlashAttribute("flash", approve ? "已授权为鉴定专家。" : "申请已退回。");
-    return "redirect:/admin";
+    return "accounts".equals(from) ? "redirect:/admin/accounts" : "redirect:/admin";
   }
 
   /** 审核物种条目修改建议：通过则更新公开资料，退回则记录原因。 */
@@ -392,34 +398,12 @@ public class AdminController {
     return "redirect:/admin";
   }
 
-  /** 角色授权：管理员调整账号角色（不能降级最后一个有效超级管理员）。 */
+  /** 角色授权（增加/删除权限）：委托 NatureApi.changeRole 统一校验并记录操作日志。 */
   @PostMapping("/admin/accounts/{id}/role")
   public String changeRole(HttpServletRequest request, @PathVariable String id,
       @RequestParam String roleCode, RedirectAttributes redirect) {
-    Accounts.Actor admin = Accounts.require(request, "ADMIN");
-    if (!Set.of("OBSERVER", "EXPERT", "RANGER", "MANAGER", "ADMIN").contains(roleCode)) {
-      throw Accounts.bad("未知的角色");
-    }
-    List<Map<String, Object>> rows =
-        db.queryForList("select * from account where id=? and deleted=false", id);
-    if (rows.isEmpty()) {
-      throw Accounts.missing();
-    }
-    Map<String, Object> row = rows.get(0);
-    if (id.equals(admin.getId()) && !"ADMIN".equals(roleCode)) {
-      throw Accounts.conflict("不能调整自己的角色");
-    }
-    if ("ADMIN".equals(row.get("role_code")) && !"ADMIN".equals(roleCode)) {
-      int adminCount =
-          db.queryForObject(
-              "select count(*) from account where role_code='ADMIN' and deleted=false and disabled=false",
-              Integer.class);
-      if (adminCount <= 1) {
-        throw Accounts.conflict("不能降级最后一个有效超级管理员");
-      }
-    }
-    db.update("update account set role_code=? where id=?", roleCode, id);
-    redirect.addFlashAttribute("flash", "角色已调整。");
+    nature.changeRole(request, id, Map.of("roleCode", roleCode));
+    redirect.addFlashAttribute("flash", "权限已更新。");
     return "redirect:/admin/accounts";
   }
 

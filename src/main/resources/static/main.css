@@ -270,3 +270,83 @@ footer.site-footer p { margin: 3px 0; }
   .home-hero + .metrics > div:nth-child(2) { border-inline-end: 0; }
   .home-hero + .metrics > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
 }
+
+/* 账号管理页：角色标签、用户头像、行内操作、统计与重置密码弹窗 */
+.status.muted { background: #eceeed; color: #77837c; }
+
+.role-OBSERVER { background: #eef2ee; color: #526559; }
+.role-EXPERT { background: #e3f0e8; color: #2a5c3d; }
+.role-RANGER { background: #e6eff5; color: #2f5d7a; }
+.role-MANAGER { background: #f5eedf; color: #7a5b1e; }
+.role-ADMIN { background: #f7e8e3; color: #8a362c; }
+
+.role-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.role-list a.status { text-decoration: none; }
+
+.table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 6px 0 12px;
+}
+
+.accounts-table { min-width: 900px; }
+
+.user-cell { display: flex; align-items: center; gap: 9px; }
+.avatar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #e1efe6;
+  color: var(--forest-dark);
+  font-weight: 700;
+  font-size: .88rem;
+}
+
+.row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.row-actions form { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.row-actions select { min-height: 30px; padding: 3px 6px; font-size: .82rem; }
+.row-actions button { padding: 4px 9px; font-size: .82rem; }
+
+dialog.modal {
+  width: min(92vw, 360px);
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: var(--white);
+  color: var(--ink);
+  box-shadow: 0 18px 40px #193b3033;
+}
+dialog.modal::backdrop { background: #193b3066; }
+dialog.modal h3 { margin: 0 0 6px; color: var(--forest-dark); }
+dialog.modal label { display: block; margin: 12px 0; font-weight: 600; font-size: .9rem; }
+dialog.modal input { width: 100%; margin-top: 5px; }
+dialog.modal .actions { margin: 16px 0 0; justify-content: flex-end; }
+dialog.modal.wide { width: min(94vw, 580px); max-height: 88vh; overflow-y: auto; }
+
+.role-options { display: grid; gap: 8px; margin: 12px 0; }
+dialog.modal label.role-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 400;
+  cursor: pointer;
+}
+dialog.modal label.role-option:hover { border-color: #9dbfae; background: var(--mist); }
+dialog.modal .role-option:has(input:checked) { border-color: var(--forest); background: #eef6f0; }
+dialog.modal .role-option input { width: auto; margin: 3px 0 0; flex: 0 0 auto; }
+.role-option span { display: block; }
+.role-option strong { display: block; font-size: .92rem; color: var(--forest-dark); }
+.role-option small { display: block; margin-top: 2px; color: var(--muted); font-size: .82rem; font-weight: 400; line-height: 1.45; }
+
+details.card > summary { cursor: pointer; color: var(--forest-dark); font-weight: 600; }

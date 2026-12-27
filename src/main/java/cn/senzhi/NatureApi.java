@@ -820,43 +820,103 @@ public class NatureApi {
 
   // ==================== 11. 账号管理（蔡元涵） ====================
 
-  /** 账号列表：支持按账号/姓名搜索 + 分页（每页 20 条）。 */
+  /** 账号列表：支持关键词、角色、状态、单位筛选 + 分页（每页 20 条），并返回统计卡片数据。 */
   @GetMapping("/admin/accounts")
   public Map<String, Object> accountsAdmin(
       HttpServletRequest r,
       @RequestParam(defaultValue = "") String q,
+      @RequestParam(defaultValue = "") String role,
+      @RequestParam(defaultValue = "") String status,
+      @RequestParam(defaultValue = "") String org,
       @RequestParam(defaultValue = "0") int offset) {
     require(r, "ADMIN");
     String query = text(q, 50);
-    int start = Math.max(0, offset);
-    List<Map<String, Object>> items;
-    int total;
-    if (query.isBlank()) {
-      items =
-          db.queryForList(
-              "select id,username,display_name,role_code,org_code,disabled,deleted,"
-                  + " date_format(created_at,'%Y-%m-%d %H:%i') as created"
-                  + " from account order by deleted,disabled desc,id limit 20 offset ?",
-              start);
-      total = db.queryForObject("select count(*) from account", Integer.class);
-    } else {
-      items =
-          db.queryForList(
-              "select id,username,display_name,role_code,org_code,disabled,deleted,"
-                  + " date_format(created_at,'%Y-%m-%d %H:%i') as created"
-                  + " from account where username like ? or display_name like ?"
-                  + " order by deleted,disabled desc,id limit 20 offset ?",
-              "%" + query + "%",
-              "%" + query + "%",
-              start);
-      total =
-          db.queryForObject(
-              "select count(*) from account where username like ? or display_name like ?",
-              Integer.class,
-              "%" + query + "%",
-              "%" + query + "%");
+    String roleFilter =
+        Set.of("OBSERVER", "EXPERT", "RANGER", "MANAGER", "ADMIN").contains(role) ? role : "";
+    String statusFilter = Set.of("active", "disabled", "deleted").contains(status) ? status : "";
+    String orgFilter = text(org, 50);
+
+    StringBuilder where = new StringBuilder(" where 1=1");
+    List<Object> args = new ArrayList<>();
+    if (!query.isBlank()) {
+      where.append(" and (a.username like ? or a.display_name like ?)");
+      args.add("%" + query + "%");
+      args.add("%" + query + "%");
     }
-    return Map.of("items", items, "total", total, "offset", start);
+    if (!roleFilter.isBlank()) {
+      where.append(" and a.role_code=?");
+      args.add(roleFilter);
+    }
+    if ("active".equals(statusFilter)) {
+      where.append(" and a.deleted=false and a.disabled=false");
+    } else if ("disabled".equals(statusFilter)) {
+      where.append(" and a.deleted=false and a.disabled=true");
+    } else if ("deleted".equals(statusFilter)) {
+      where.append(" and a.deleted=true");
+    }
+    if (!orgFilter.isBlank()) {
+      where.append(" and a.org_code=?");
+      args.add(orgFilter);
+    }
+
+    int total =
+        db.queryForObject(
+            "select count(*) from account a" + where, Integer.class, args.toArray());
+    int pages = Math.max(1, (total + 19) / 20);
+    int start = Math.max(0, offset);
+    if (start >= pages * 20) {
+      start = (pages - 1) * 20;
+    }
+    List<Object> pageArgs = new ArrayList<>(args);
+    pageArgs.add(start);
+    List<Map<String, Object>> items =
+        db.queryForList(
+            "select a.id,a.username,a.display_name,a.role_code,a.org_code,a.disabled,a.deleted,"
+                + " left(a.display_name,1) as initial,"
+                + " date_format(a.created_at,'%Y-%m-%d %H:%i') as created,"
+                + " coalesce(u.name,a.org_code) as org_name"
+                + " from account a left join unit u on u.org_code=a.org_code"
+                + where
+                + " order by a.deleted,a.disabled desc,a.id limit 20 offset ?",
+            pageArgs.toArray());
+
+    Map<String, Object> stats = new LinkedHashMap<>();
+    stats.put("all", db.queryForObject("select count(*) from account", Integer.class));
+    stats.put(
+        "active",
+        db.queryForObject(
+            "select count(*) from account where deleted=false and disabled=false", Integer.class));
+    stats.put(
+        "disabled",
+        db.queryForObject(
+            "select count(*) from account where deleted=false and disabled=true", Integer.class));
+    stats.put(
+        "deleted",
+        db.queryForObject("select count(*) from account where deleted=true", Integer.class));
+    stats.put(
+        "pendingApply",
+        db.queryForObject(
+            "select count(*) from expert_apply where state_code='PENDING'", Integer.class));
+    stats.put(
+        "roles",
+        db.queryForList(
+            "select role_code,count(*) as qty from account where deleted=false"
+                + " group by role_code order by role_code"));
+    List<Map<String, Object>> orgs =
+        db.queryForList(
+            "select a.org_code,coalesce(u.name,a.org_code) as org_name"
+                + " from (select distinct org_code from account) a"
+                + " left join unit u on u.org_code=a.org_code order by a.org_code");
+
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("items", items);
+    out.put("total", total);
+    out.put("offset", start);
+    out.put("page", start / 20 + 1);
+    out.put("pages", pages);
+    out.put("stats", stats);
+    out.put("orgs", orgs);
+    return out;
   }
 
   /** 账号停用 / 恢复：停用后 SessionGuard 会把该账号的在线会话踢下线。 */
@@ -878,6 +938,31 @@ public class NatureApi {
       throw conflict("不能停用最后一个有效的超级管理员");
     }
     db.update("update account set disabled=? where id=?", disable, id);
+    return Map.of("ok", true);
+  }
+
+  /** 角色授权（增加/删除权限）：管理员调整账号角色，不能改自己、不能降级最后一个有效超级管理员。 */
+  @PostMapping("/admin/accounts/{id}/role")
+  @Transactional
+  @Audited("角色授权")
+  public Map<String, Boolean> changeRole(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor admin = require(r, "ADMIN");
+    String roleCode = text(b.get("roleCode"), 20);
+    if (!Set.of("OBSERVER", "EXPERT", "RANGER", "MANAGER", "ADMIN").contains(roleCode)) {
+      throw bad("未知的角色");
+    }
+    Map<String, Object> row = accountRow(id);
+    if (row == null || Accounts.truthy(row.get("deleted"))) {
+      throw missing();
+    }
+    if (id.equals(admin.getId()) && !"ADMIN".equals(roleCode)) {
+      throw conflict("不能调整自己的角色");
+    }
+    if ("ADMIN".equals(row.get("role_code")) && !"ADMIN".equals(roleCode) && adminCount() <= 1) {
+      throw conflict("不能降级最后一个有效超级管理员");
+    }
+    db.update("update account set role_code=? where id=?", roleCode, id);
     return Map.of("ok", true);
   }
 

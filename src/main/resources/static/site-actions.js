@@ -118,3 +118,63 @@ document.addEventListener("change", function (event) {
   }
 });
 for (const form of document.querySelectorAll("form[data-batch-form]")) syncBatchForm(form);
+
+// ------------------------------------------------------------
+// 6) 重置密码弹窗（data-reset-password）
+// ------------------------------------------------------------
+// 用法：按钮写 data-reset-password="提交地址" data-account="账号名"，
+// 页面里放一个 <dialog id="resetPwdDialog"> + <form id="resetPwdForm">。
+// 点击按钮时把表单 action 指向该账号的重置密码地址，输入新密码后提交。
+const resetDialog = document.getElementById("resetPwdDialog");
+const resetForm = document.getElementById("resetPwdForm");
+if (resetDialog && resetForm) {
+  const resetUser = document.getElementById("resetPwdUser");
+  const resetInput = resetForm.querySelector('input[name="password"]');
+  for (const btn of document.querySelectorAll("[data-reset-password]")) {
+    btn.addEventListener("click", function () {
+      resetForm.action = btn.dataset.resetPassword;
+      if (resetUser) resetUser.textContent = btn.dataset.account || "";
+      if (resetInput) resetInput.value = "";
+      resetDialog.showModal();
+      if (resetInput) resetInput.focus();
+    });
+  }
+  for (const btn of resetDialog.querySelectorAll("[data-close-dialog]")) {
+    btn.addEventListener("click", function () {
+      resetDialog.close();
+    });
+  }
+}
+
+// ------------------------------------------------------------
+// 7) 权限管理弹窗（data-manage-role）
+// ------------------------------------------------------------
+// 用法：按钮写 data-manage-role="角色授权提交地址"、data-account、data-name、
+// data-role（当前角色编码）、data-role-name（当前角色中文名），
+// 页面里放 <dialog id="roleDialog"> + <form id="roleForm"> 与 roleCode 单选框。
+const roleDialog = document.getElementById("roleDialog");
+const roleForm = document.getElementById("roleForm");
+if (roleDialog && roleForm) {
+  const roleUser = document.getElementById("roleUser");
+  const roleCurrent = document.getElementById("roleCurrent");
+  for (const btn of document.querySelectorAll("[data-manage-role]")) {
+    btn.addEventListener("click", function () {
+      roleForm.action = btn.dataset.manageRole;
+      if (roleUser) {
+        const name = btn.dataset.name || "";
+        const account = btn.dataset.account || "";
+        roleUser.textContent = (name ? name + " " : "") + "（@" + account + "）";
+      }
+      if (roleCurrent) roleCurrent.textContent = btn.dataset.roleName || btn.dataset.role || "";
+      for (const radio of roleForm.querySelectorAll('input[name="roleCode"]')) {
+        radio.checked = radio.value === btn.dataset.role;
+      }
+      roleDialog.showModal();
+    });
+  }
+  for (const btn of roleDialog.querySelectorAll("[data-close-role-dialog]")) {
+    btn.addEventListener("click", function () {
+      roleDialog.close();
+    });
+  }
+}
