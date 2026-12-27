@@ -13,9 +13,10 @@
 -- 重置目标：4 个任务回到干净状态 + 清掉演示时产生的所有派生数据
 --
 -- 用法：
---   cd "C:\Users\29578\Desktop\Java web\senzhi-latest"
+--   在项目根目录执行（数据库密码 123456，端口 3306）：
 --   Get-Content reset_demo.sql -Raw -Encoding UTF8 |
---     & "D:\senzhi-mysql\bin\mysql.exe" -u senzhi -pSenZhi2026 -h 127.0.0.1 -P 3307 --default-character-set=utf8mb4
+--     & "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe" -u senzhi -p123456 -h 127.0.0.1 -P 3306 --default-character-set=utf8mb4 senzhi
+--   也可以直接执行：mysql -h 127.0.0.1 -u senzhi -p123456 senzhi < reset_demo.sql
 -- ============================================================
 
 SET NAMES utf8mb4;
