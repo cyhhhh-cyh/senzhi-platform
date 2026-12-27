@@ -49,8 +49,8 @@ task=call(manager,'POST','/api/field/tasks',json={'title':'点位验收测试','
 tp='/api/field/tasks/'+task; t=call(ranger,'GET',tp).json(); point=t['points'][0]['id']; pp=tp+'/points/'+point
 call(other,'GET',tp,status=403);call(ranger,'POST',tp+'/start',json={})
 call(ranger,'POST',tp+'/submit',status=409,json={})
-form={'source':'DEMO','lat':40.0014,'lng':116.3384,'note':'当前在电脑上使用标记的教学点位。','sample':'ginkgo'}
-assert call(ranger,'POST',pp+'/visit',data=form).json()['result']=='EXCEPTION'
+form={'source':'DEMO','lat':40.0014,'lng':116.3384,'note':'当前在电脑上使用标记的教学点位。','fixReason':'教学模拟定位（课堂坐标）'}
+assert call(ranger,'POST',pp+'/visit',files={'file':('v1.jpg',(photos/'lotus.jpg').read_bytes(),'image/jpeg')},data=form).json()['result']=='EXCEPTION'
 call(ranger,'POST',tp+'/submit',status=409,json={})
 call(manager,'POST',pp+'/approve',json={'note':'核对来源，接受本次教学补位。'})
 call(ranger,'POST',tp+'/submit',json={});call(manager,'POST',tp+'/review',json={'result':'RETURNED','note':'请补一张清晰的照片。'})
@@ -60,10 +60,10 @@ call(ranger,'POST',tp+'/submit',status=409,json={})
 # A second window can still have the previous photo open when a worker replaces it.
 first_visit = call(manager,'GET',tp).json()['points'][0]['visit_id']
 first_photo = call(manager,'GET',pp+'/photo',params={'visit':first_visit}).content
-call(ranger,'POST',pp+'/visit',data={**form, 'sample':'lotus', 'note':'补交另一张现场照片。'})
+call(ranger,'POST',pp+'/visit',files={'file':('v2.jpg',(photos/'ginkgo.jpg').read_bytes(),'image/jpeg')},data={**form, 'note':'补交另一张现场照片。'})
 current_visit = call(manager,'GET',tp).json()['points'][0]['visit_id']
 assert current_visit != first_visit
-assert call(manager,'GET',pp+'/photo',params={'visit':first_visit}).content == first_photo
+assert call(manager,'GET',pp+'/photo',params={'visit':first_visit,'archived':'1'}).content == first_photo
 current_photo = call(manager,'GET',pp+'/photo',params={'visit':current_visit}).content
 assert current_photo != first_photo and current_photo == call(manager,'GET',pp+'/photo').content
 call(manager,'GET',pp+'/photo',params={'visit':'missing-visit'},status=404)

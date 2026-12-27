@@ -89,7 +89,7 @@ assert r.status_code == 200, (r.status_code, r.text[:300])
 m = re.search(r"/field/tasks/([0-9a-f-]{36})", r.url)
 assert m, r.url
 task = m.group(1)
-assert "待接单" in r.text
+assert "待接收" in r.text
 print("field task create: OK", task)
 
 ranger = login("ranger")
@@ -100,7 +100,8 @@ m2 = re.findall(r"/field/tasks/" + task + r"/points/([0-9a-f-]{36})/visit", r.te
 assert len(m2) >= 2, "no visit forms"
 for point in m2:
     r = ranger.post(base + f"/field/tasks/{task}/points/{point}/visit",
-        data={"source": "DEMO", "lat": "40.0014", "lng": "116.3384", "note": "教学模拟定位"},
+        data={"source": "DEMO", "lat": "40.0014", "lng": "116.3384", "note": "教学模拟定位",
+              "fixReason": "教学模拟定位（课堂坐标）"},
         files={"file": ("f.jpg", open(photos + r"\lotus.jpg", "rb").read(), "image/jpeg")},
         allow_redirects=True)
     assert r.status_code == 200 and "EXCEPTION" in r.text
@@ -116,7 +117,7 @@ for point in m2:
 r = ranger.post(base + f"/field/tasks/{task}/submit", allow_redirects=True)
 assert r.status_code == 200
 r = manager.post(base + f"/field/tasks/{task}/review", data={"result": "DONE", "note": "资料齐全"}, allow_redirects=True)
-assert r.status_code == 200 and "已验收" in r.text
+assert r.status_code == 200 and "验收通过" in r.text
 print("approve -> submit -> review DONE: OK")
 
 r = manager.get(base + f"/field/tasks/{task}/export")

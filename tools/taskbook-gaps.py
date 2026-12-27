@@ -57,12 +57,13 @@ print("reject/reassign/cancel flow: OK")
 
 # 5. 新建分区（顶点在父区内）成功 + 顶点越界被拒
 r = manager.post(base + "/field/subareas",
-    data={"name": "北侧备用区", "areaId": "area-forest", "type": "rect",
-          "lat1": "40.0010", "lng1": "116.3376", "lat2": "40.0016", "lng2": "116.3386"},
+    data={"name": "北侧备用区", "areaId": "area-forest", "type": "rect", "code": "N1",
+          "lat1": "40.0010", "lng1": "116.3376", "lat2": "40.0016", "lng2": "116.3386",
+          "confirmOverlap": "true"},
     allow_redirects=True)
 assert r.status_code == 200 and "分区已建档" in r.text
 r = manager.post(base + "/field/subareas",
-    data={"name": "越界分区", "areaId": "area-forest", "type": "rect",
+    data={"name": "越界分区", "areaId": "area-forest", "type": "rect", "code": "N2",
           "lat1": "40.0010", "lng1": "116.3376", "lat2": "40.0999", "lng2": "116.3386"},
     allow_redirects=True)
 assert "超出父作业区边界" in r.text, r.text[:300]
