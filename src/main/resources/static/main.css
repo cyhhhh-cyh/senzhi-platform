@@ -326,7 +326,7 @@ dialog.modal {
 dialog.modal::backdrop { background: #193b3066; }
 dialog.modal h3 { margin: 0 0 6px; color: var(--forest-dark); }
 dialog.modal label { display: block; margin: 12px 0; font-weight: 600; font-size: .9rem; }
-dialog.modal input { width: 100%; margin-top: 5px; }
+dialog.modal input, dialog.modal select { width: 100%; margin-top: 5px; }
 dialog.modal .actions { margin: 16px 0 0; justify-content: flex-end; }
 dialog.modal.wide { width: min(94vw, 580px); max-height: 88vh; overflow-y: auto; }
 

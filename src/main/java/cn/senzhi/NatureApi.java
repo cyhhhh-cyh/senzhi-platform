@@ -904,9 +904,7 @@ public class NatureApi {
                 + " group by role_code order by role_code"));
     List<Map<String, Object>> orgs =
         db.queryForList(
-            "select a.org_code,coalesce(u.name,a.org_code) as org_name"
-                + " from (select distinct org_code from account) a"
-                + " left join unit u on u.org_code=a.org_code order by a.org_code");
+            "select org_code,name as org_name from unit where deleted=false order by org_code");
 
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("items", items);
@@ -963,6 +961,57 @@ public class NatureApi {
       throw conflict("不能降级最后一个有效超级管理员");
     }
     db.update("update account set role_code=? where id=?", roleCode, id);
+    return Map.of("ok", true);
+  }
+
+  /** 编辑账号资料（登录名、姓名、所属单位）：管理员修改，含格式、唯一性与单位有效性校验。 */
+  @PostMapping("/admin/accounts/{id}/update")
+  @Transactional
+  @Audited("修改账号资料")
+  public Map<String, Boolean> updateAccount(
+      HttpServletRequest r, @PathVariable String id, @RequestBody Map<String, Object> b) {
+    Accounts.Actor admin = require(r, "ADMIN");
+    Map<String, Object> row = accountRow(id);
+    if (row == null || Accounts.truthy(row.get("deleted"))) {
+      throw missing();
+    }
+    String username = text(b.get("username"), 32);
+    if (!username.matches("[A-Za-z0-9_]{3,32}")) {
+      throw bad("账号可用 3–32 位字母、数字或下划线");
+    }
+    String name = required(b.get("displayName"), 80, "请填写显示姓名");
+    String org = text(b.get("orgCode"), 50);
+    int unitOk =
+        db.queryForObject(
+            "select count(*) from unit where org_code=? and deleted=false",
+            Integer.class,
+            org);
+    if (unitOk != 1) {
+      throw bad("请选择有效的所属单位");
+    }
+    try {
+      int n =
+          db.update(
+              "update account set username=?,display_name=?,org_code=? where id=? and deleted=false",
+              username,
+              name,
+              org,
+              id);
+      if (n != 1) {
+        throw conflict("账号不存在或已删除");
+      }
+    } catch (org.springframework.dao.DuplicateKeyException e) {
+      throw conflict("这个账号已被使用");
+    }
+    // 修改的是当前登录管理员自己时，同步刷新 Session 中的用户信息
+    if (id.equals(admin.getId())) {
+      jakarta.servlet.http.HttpSession session = r.getSession(false);
+      if (session != null) {
+        session.setAttribute(
+            "actor",
+            new Accounts.Actor(admin.getId(), username, name, admin.getRole(), org));
+      }
+    }
     return Map.of("ok", true);
   }
 

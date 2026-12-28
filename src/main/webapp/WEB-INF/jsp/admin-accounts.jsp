@@ -172,6 +172,11 @@
                     <c:otherwise>
                       <div class="row-actions">
                         <button type="button" class="secondary"
+                                data-edit-account="${ctx}/admin/accounts/${a.id}/update"
+                                data-username="<c:out value='${a.username}'/>"
+                                data-name="<c:out value='${a.display_name}'/>"
+                                data-org="${a.org_code}">编辑资料</button>
+                        <button type="button" class="secondary"
                                 data-manage-role="${ctx}/admin/accounts/${a.id}/role"
                                 data-account="<c:out value='${a.username}'/>"
                                 data-name="<c:out value='${a.display_name}'/>"
@@ -255,6 +260,30 @@
       <p class="actions">
         <button type="submit">确认重置</button>
         <button type="button" class="secondary" data-close-dialog>取消</button>
+      </p>
+    </form>
+  </dialog>
+
+  <dialog id="editAccountDialog" class="modal" aria-labelledby="editAccountTitle">
+    <form method="post" id="editAccountForm">
+      <h3 id="editAccountTitle">编辑账号资料</h3>
+      <label>账号（登录名）
+        <input name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="off">
+      </label>
+      <label>姓名
+        <input name="displayName" required maxlength="80">
+      </label>
+      <label>所属单位
+        <select name="orgCode" required>
+          <c:forEach var="o" items="${acc.orgs}">
+            <option value="${o.org_code}"><c:out value="${o.org_name}"/></option>
+          </c:forEach>
+        </select>
+      </label>
+      <p class="meta">修改登录名后需用新账号名登录；角色权限请使用“权限管理”调整。</p>
+      <p class="actions">
+        <button type="submit">保存修改</button>
+        <button type="button" class="secondary" data-close-edit-dialog>取消</button>
       </p>
     </form>
   </dialog>

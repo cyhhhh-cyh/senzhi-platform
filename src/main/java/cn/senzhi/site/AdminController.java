@@ -407,6 +407,18 @@ public class AdminController {
     return "redirect:/admin/accounts";
   }
 
+  /** 编辑账号资料（登录名、姓名、所属单位）：委托 NatureApi.updateAccount 校验并写操作日志。 */
+  @PostMapping("/admin/accounts/{id}/update")
+  public String updateAccount(HttpServletRequest request, @PathVariable String id,
+      @RequestParam String username, @RequestParam String displayName,
+      @RequestParam String orgCode, RedirectAttributes redirect) {
+    nature.updateAccount(
+        request, id,
+        Map.of("username", username, "displayName", displayName, "orgCode", orgCode));
+    redirect.addFlashAttribute("flash", "账号资料已更新。");
+    return "redirect:/admin/accounts";
+  }
+
   /** 新建单位。 */
   @PostMapping("/admin/units")
   public String createUnit(HttpServletRequest request, @RequestParam String orgCode,

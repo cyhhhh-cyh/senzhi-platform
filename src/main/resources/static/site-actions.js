@@ -178,3 +178,28 @@ if (roleDialog && roleForm) {
     });
   }
 }
+
+// ------------------------------------------------------------
+// 8) 编辑账号资料弹窗（data-edit-account）
+// ------------------------------------------------------------
+// 按钮写 data-edit-account="提交地址"、data-username、data-name、data-org，
+// 页面里放 <dialog id="editAccountDialog"> + <form id="editAccountForm">
+// （字段 username、displayName、orgCode），点击按钮回填后弹出编辑。
+const editAccountDialog = document.getElementById("editAccountDialog");
+const editAccountForm = document.getElementById("editAccountForm");
+if (editAccountDialog && editAccountForm) {
+  for (const btn of document.querySelectorAll("[data-edit-account]")) {
+    btn.addEventListener("click", function () {
+      editAccountForm.action = btn.dataset.editAccount;
+      editAccountForm.elements.namedItem("username").value = btn.dataset.username || "";
+      editAccountForm.elements.namedItem("displayName").value = btn.dataset.name || "";
+      editAccountForm.elements.namedItem("orgCode").value = btn.dataset.org || "";
+      editAccountDialog.showModal();
+    });
+  }
+  for (const btn of editAccountDialog.querySelectorAll("[data-close-edit-dialog]")) {
+    btn.addEventListener("click", function () {
+      editAccountDialog.close();
+    });
+  }
+}
